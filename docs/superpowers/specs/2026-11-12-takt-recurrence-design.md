@@ -82,15 +82,17 @@ If A7 or A8 turn out to be something the web does with calls of its own, those c
 ```rust
 pub struct Rule { pub freq: Freq, pub interval: u32, pub on: On, pub end: End }
 pub enum Freq { Daily, Weekly, Monthly, Yearly }
-pub enum On { Start, Weekdays(Vec<Weekday>), NthWeekday(i8, Weekday) }
+pub enum On { Start, Weekdays(Vec<Weekday>), Nth, Last }
 pub enum End { Never, Until(NaiveDate), Count(u32) }
 pub enum Repeat { None, Simple(Rule), Other }
 ```
 
-- `Repeat::read(recurrence, start)` reads an event's `recurrence` lines. `Simple` needs exactly one `RRULE` line that fits `Rule`: weekly on listed weekdays or, with no `BYDAY`, on the start's weekday; monthly on the start's day or on its nth or last weekday; daily and yearly on the start. `EXDATE` lines do not make a rule `Other`. Anything else does: two rules, `RDATE`, `BYSETPOS`, `BYMONTH`, a frequency below daily.
+`On` is relative to the event's start: `Start` is the start's weekday, day of the month or date; `Nth` and `Last` are the start's weekday counted within its month. So moving an occurrence to another day does not count as a change of the rule, and the `RRULE` text is worked out from the rule and the start it is written for.
+
+- `Repeat::read(recurrence, anchor)` reads an event's `recurrence` lines. `anchor` is the date the rule placed the occurrence on (its `originalStartTime`, else its start). `Simple` needs exactly one `RRULE` line that fits `Rule`: weekly on listed weekdays or, with no `BYDAY`, on the start's weekday; monthly on the start's day or on its nth or last weekday; daily and yearly on the start. `EXDATE` lines do not make a rule `Other`. Anything else does: two rules, `RDATE`, `BYSETPOS`, `BYMONTH`, a frequency below daily.
 - `rule.to_rrule(start)` writes the line as the web writes it (A1, A2). Reading a line the web wrote and writing it again gives the same text.
 - `presets(start_date)` gives the select's entries for a start date: Daily, Weekly on Tue, Monthly on the 27th, Monthly on the fourth Tue (and "last" when it is the month's last), Annually on 27 Oct, Every weekday.
-- `shortened(recurrence, before, start)` gives the lines with the rule ending before an occurrence (A3, A4), and `remaining(rule, split, start)` the rule a split's new series gets. Both work on any single `RRULE`, so an end can be set on a rule the form cannot show; with more than one rule or an `RDATE` they return nothing.
+- `shortened(recurrence, split, zone)` gives the lines with the rule ending before an occurrence (A3, A4), and `with_count(recurrence, n)` the lines with the count a split's new series gets. Both work on the text of any single `RRULE`, so an end can be set on a rule the form cannot show; with more than one rule or an `RDATE`, `shortened` returns nothing.
 
 Lines other than the `RRULE` are kept as they are when the rule is rewritten. The words under the form and in the detail panel still come from `describe_recurrence_line`.
 
@@ -143,8 +145,6 @@ WriteOp::Split {
     etag: Option<String>,
     /// The old series' new `recurrence`, as a patch.
     shorten: Value,
-    /// `recurrence` as it was when the edit started.
-    base: Value,
     /// The new series, with an `id` the UI chose.
     body: Value,
 }
@@ -207,7 +207,7 @@ Repeats  [ Custom…                v ]
 
 ### When a split is left unfinished
 
-The UI keeps the request. The status bar says that both series exist and offers Retry, which sends the same request again; step 1 then finds the inserted series and goes on. An open editor is read-only until then, with "Finish saving" in place of Save. Cancel leaves both series.
+The UI keeps the request. A bar above the status bar says that both series exist and offers Retry, which sends the same request again; step 1 then finds the inserted series and goes on. "Leave both" drops the request. An open editor shows "Finish saving" in place of Save, which does the same as Retry; anything typed after the failure is not part of it, and the editor says so. Cancel leaves both series.
 
 ### Demo
 
