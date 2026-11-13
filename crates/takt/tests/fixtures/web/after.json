@@ -1,0 +1,1924 @@
+{
+  "events": [
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106250168414\"",
+      "id": "0l66er3hk0rpdivo08hgt76aj0",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:58:43.000Z",
+      "updated": "2026-11-13T06:58:45.084Z",
+      "summary": "S12 weekdays",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-02T09:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-02T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;BYDAY=FR,MO,TH,TU,WE"
+      ],
+      "iCalUID": "0l66er3hk0rpdivo08hgt76aj0@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106505968926\"",
+      "id": "2501sm8cttlv6nvtcaeo5mdaha",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:00:52.000Z",
+      "updated": "2026-11-13T07:00:52.984Z",
+      "summary": "S12 custom count",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-02T09:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-02T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=DAILY;WKST=SU;COUNT=5"
+      ],
+      "iCalUID": "2501sm8cttlv6nvtcaeo5mdaha@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105752135038\"",
+      "id": "2jtltg2ssuuk1knru6qpcqu9tc",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:44.000Z",
+      "updated": "2026-11-13T06:54:36.067Z",
+      "summary": "S05 move 4th an hour later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-26T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-26T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=7;BYDAY=TU"
+      ],
+      "iCalUID": "2jtltg2ssuuk1knru6qpcqu9tc@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105995562270\"",
+      "id": "2um9ne0m8k2l3ju6tj33rqo3ph",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:08.000Z",
+      "updated": "2026-11-13T06:56:37.781Z",
+      "summary": "S10 move 4th a day later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "date": "2027-01-05"
+      },
+      "end": {
+        "date": "2027-01-06"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;UNTIL=20270125;BYDAY=TU"
+      ],
+      "iCalUID": "2um9ne0m8k2l3ju6tj33rqo3ph@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105995562270\"",
+      "id": "2um9ne0m8k2l3ju6tj33rqo3ph_20270209",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:08.000Z",
+      "updated": "2026-11-13T06:56:37.781Z",
+      "summary": "S10 move 4th a day later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "date": "2027-02-10"
+      },
+      "end": {
+        "date": "2027-02-11"
+      },
+      "iCalUID": "2um9ne0m8k2l3ju6tj33rqo3ph@google.com",
+      "sequence": 2,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105995562270\"",
+      "id": "2um9ne0m8k2l3ju6tj33rqo3ph_20270216",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:08.000Z",
+      "updated": "2026-11-13T06:56:37.781Z",
+      "summary": "S10 move 4th a day later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "date": "2027-02-16"
+      },
+      "end": {
+        "date": "2027-02-17"
+      },
+      "iCalUID": "2um9ne0m8k2l3ju6tj33rqo3ph@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105995562270\"",
+      "id": "2um9ne0m8k2l3ju6tj33rqo3ph_20270223",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:08.000Z",
+      "updated": "2026-11-13T06:56:37.781Z",
+      "summary": "S10 move 4th a day later, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "date": "2027-02-23"
+      },
+      "end": {
+        "date": "2027-02-24"
+      },
+      "iCalUID": "2um9ne0m8k2l3ju6tj33rqo3ph@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106437687582\"",
+      "id": "32i2lp1cdqnk2lb4lmsmst8od2",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:00:16.000Z",
+      "updated": "2026-11-13T07:00:18.843Z",
+      "summary": "S12 custom last",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-26T09:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-26T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=MONTHLY;BYDAY=-1FR"
+      ],
+      "iCalUID": "32i2lp1cdqnk2lb4lmsmst8od2@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106125217118\"",
+      "id": "3c1tdpvf3eumgitm55t56f681g",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:57:40.000Z",
+      "updated": "2026-11-13T06:57:42.608Z",
+      "summary": "S12 daily",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-02T09:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-02T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=DAILY"
+      ],
+      "iCalUID": "3c1tdpvf3eumgitm55t56f681g@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106345748158\"",
+      "id": "4bt5jh77cqn5ihbav9cntp7q9q",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:59:32.000Z",
+      "updated": "2026-11-13T06:59:32.874Z",
+      "summary": "S12 custom until",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-02T09:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-02T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270130T235959Z;INTERVAL=2;BYDAY=MO,WE"
+      ],
+      "iCalUID": "4bt5jh77cqn5ihbav9cntp7q9q@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106151563870\"",
+      "id": "5j5jocmenvlibde80g3tmn22fj",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:57:53.000Z",
+      "updated": "2026-11-13T06:57:55.781Z",
+      "summary": "S12 weekly",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-02T09:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-02T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;BYDAY=TU"
+      ],
+      "iCalUID": "5j5jocmenvlibde80g3tmn22fj@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106220019678\"",
+      "id": "5l5o3efgl174krs2m7luvjkead",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:58:29.000Z",
+      "updated": "2026-11-13T06:58:30.009Z",
+      "summary": "S12 yearly",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-02T09:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-02T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=YEARLY"
+      ],
+      "iCalUID": "5l5o3efgl174krs2m7luvjkead@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106188093854\"",
+      "id": "5s3a49lbpq39p7f12200mhp8u4",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:58:12.000Z",
+      "updated": "2026-11-13T06:58:14.046Z",
+      "summary": "S12 monthly nth",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-02T09:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-02T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=MONTHLY;BYDAY=1TU"
+      ],
+      "iCalUID": "5s3a49lbpq39p7f12200mhp8u4@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105916713182\"",
+      "id": "7jvmetjtq74mbotommbf78rf04",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:51.000Z",
+      "updated": "2026-11-13T06:55:58.356Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-26T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-26T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;WKST=SU;BYDAY=TU,TH"
+      ],
+      "iCalUID": "7jvmetjtq74mbotommbf78rf04@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105972963518\"",
+      "id": "afac2rsa7a6adkk36btgn4pcrr",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:59.000Z",
+      "updated": "2026-11-13T06:56:26.481Z",
+      "summary": "S09 rename 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;UNTIL=20270125T235959Z;BYDAY=TU"
+      ],
+      "iCalUID": "afac2rsa7a6adkk36btgn4pcrr@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105972963518\"",
+      "id": "afac2rsa7a6adkk36btgn4pcrr_20270209T120000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:59.000Z",
+      "updated": "2026-11-13T06:56:26.481Z",
+      "summary": "S09 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "afac2rsa7a6adkk36btgn4pcrr_R20270126T120000",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "afac2rsa7a6adkk36btgn4pcrr_R20270126T120000@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105972963518\"",
+      "id": "afac2rsa7a6adkk36btgn4pcrr_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:59.000Z",
+      "updated": "2026-11-13T06:56:26.481Z",
+      "summary": "S09 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "afac2rsa7a6adkk36btgn4pcrr_R20270126T120000",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "afac2rsa7a6adkk36btgn4pcrr_R20270126T120000@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105972963518\"",
+      "id": "afac2rsa7a6adkk36btgn4pcrr_20270223T120000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:59.000Z",
+      "updated": "2026-11-13T06:56:26.481Z",
+      "summary": "S09 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "afac2rsa7a6adkk36btgn4pcrr_R20270126T120000",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "afac2rsa7a6adkk36btgn4pcrr_R20270126T120000@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105972963518\"",
+      "id": "afac2rsa7a6adkk36btgn4pcrr_R20270126T120000",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:59.000Z",
+      "updated": "2026-11-13T06:56:26.481Z",
+      "summary": "S09 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-26T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-26T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;BYDAY=TU"
+      ],
+      "iCalUID": "afac2rsa7a6adkk36btgn4pcrr_R20270126T120000@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105719008286\"",
+      "id": "bjrsssot6drmq52m9pf525m6p7",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:39.000Z",
+      "updated": "2026-11-13T06:54:19.504Z",
+      "summary": "S04 rename 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;UNTIL=20270125T235959Z;BYDAY=TU"
+      ],
+      "iCalUID": "bjrsssot6drmq52m9pf525m6p7@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105719008286\"",
+      "id": "bjrsssot6drmq52m9pf525m6p7_20270209T120000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:39.000Z",
+      "updated": "2026-11-13T06:54:19.504Z",
+      "summary": "S04 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "bjrsssot6drmq52m9pf525m6p7_R20270126T120000",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "bjrsssot6drmq52m9pf525m6p7_R20270126T120000@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105719008286\"",
+      "id": "bjrsssot6drmq52m9pf525m6p7_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:39.000Z",
+      "updated": "2026-11-13T06:54:19.504Z",
+      "summary": "S04 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "bjrsssot6drmq52m9pf525m6p7_R20270126T120000",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "bjrsssot6drmq52m9pf525m6p7_R20270126T120000@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105719008286\"",
+      "id": "bjrsssot6drmq52m9pf525m6p7_20270223T120000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:39.000Z",
+      "updated": "2026-11-13T06:54:19.504Z",
+      "summary": "S04 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "bjrsssot6drmq52m9pf525m6p7_R20270126T120000",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "bjrsssot6drmq52m9pf525m6p7_R20270126T120000@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105719008286\"",
+      "id": "bjrsssot6drmq52m9pf525m6p7_R20270126T120000",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:39.000Z",
+      "updated": "2026-11-13T06:54:19.504Z",
+      "summary": "S04 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-26T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-26T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=7;BYDAY=TU"
+      ],
+      "iCalUID": "bjrsssot6drmq52m9pf525m6p7_R20270126T120000@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105854897918\"",
+      "id": "ef7o4a459njeo872a8qhos1gqh",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:48.000Z",
+      "updated": "2026-11-13T06:55:27.448Z",
+      "summary": "S06 rule to Tue and Thu, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;WKST=SU;BYDAY=TU,TH"
+      ],
+      "iCalUID": "ef7o4a459njeo872a8qhos1gqh@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105854897918\"",
+      "id": "ef7o4a459njeo872a8qhos1gqh_20270209T120000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:48.000Z",
+      "updated": "2026-11-13T06:55:27.448Z",
+      "summary": "S06 rule to Tue and Thu, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "ef7o4a459njeo872a8qhos1gqh",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "ef7o4a459njeo872a8qhos1gqh@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105854897918\"",
+      "id": "ef7o4a459njeo872a8qhos1gqh_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:48.000Z",
+      "updated": "2026-11-13T06:55:27.448Z",
+      "summary": "S06 rule to Tue and Thu, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "ef7o4a459njeo872a8qhos1gqh",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "ef7o4a459njeo872a8qhos1gqh@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105854897918\"",
+      "id": "ef7o4a459njeo872a8qhos1gqh_20270223T120000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:48.000Z",
+      "updated": "2026-11-13T06:55:27.448Z",
+      "summary": "S06 rule to Tue and Thu, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "ef7o4a459njeo872a8qhos1gqh",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "ef7o4a459njeo872a8qhos1gqh@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105669048318\"",
+      "id": "f28gjde55iha3g7aapmup724is",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:35.000Z",
+      "updated": "2026-11-13T06:53:54.524Z",
+      "summary": "S03 move 3rd to Wednesday, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-20T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-20T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=WE"
+      ],
+      "iCalUID": "f28gjde55iha3g7aapmup724is@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105506288510\"",
+      "id": "fuvg0v87bielp3ac9ok2h04li4",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:27.000Z",
+      "updated": "2026-11-13T06:52:33.144Z",
+      "summary": "S01 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "fuvg0v87bielp3ac9ok2h04li4@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105506288510\"",
+      "id": "fuvg0v87bielp3ac9ok2h04li4_20270209T120000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:27.000Z",
+      "updated": "2026-11-13T06:52:33.144Z",
+      "summary": "S01 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "fuvg0v87bielp3ac9ok2h04li4",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "fuvg0v87bielp3ac9ok2h04li4@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105506288510\"",
+      "id": "fuvg0v87bielp3ac9ok2h04li4_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:27.000Z",
+      "updated": "2026-11-13T06:52:33.144Z",
+      "summary": "S01 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "fuvg0v87bielp3ac9ok2h04li4",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "fuvg0v87bielp3ac9ok2h04li4@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105506288510\"",
+      "id": "fuvg0v87bielp3ac9ok2h04li4_20270223T120000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:27.000Z",
+      "updated": "2026-11-13T06:52:33.144Z",
+      "summary": "S01 renamed",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurringEventId": "fuvg0v87bielp3ac9ok2h04li4",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "fuvg0v87bielp3ac9ok2h04li4@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105669048318\"",
+      "id": "j333l4d0k6rq90mcpb8ja51kv2",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:35.000Z",
+      "updated": "2026-11-13T06:53:54.524Z",
+      "summary": "S03 move 3rd to Wednesday, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;UNTIL=20270118T235959Z;BYDAY=TU"
+      ],
+      "iCalUID": "j333l4d0k6rq90mcpb8ja51kv2@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105669048318\"",
+      "id": "j333l4d0k6rq90mcpb8ja51kv2_20270209T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:35.000Z",
+      "updated": "2026-11-13T06:53:54.524Z",
+      "summary": "S03 move 3rd to Wednesday, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "j333l4d0k6rq90mcpb8ja51kv2@google.com",
+      "sequence": 2,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105669048318\"",
+      "id": "j333l4d0k6rq90mcpb8ja51kv2_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:35.000Z",
+      "updated": "2026-11-13T06:53:54.524Z",
+      "summary": "S03 move 3rd to Wednesday, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "j333l4d0k6rq90mcpb8ja51kv2@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105669048318\"",
+      "id": "j333l4d0k6rq90mcpb8ja51kv2_20270223T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:35.000Z",
+      "updated": "2026-11-13T06:53:54.524Z",
+      "summary": "S03 move 3rd to Wednesday, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "j333l4d0k6rq90mcpb8ja51kv2@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105752135038\"",
+      "id": "lslfodg1916rbu7koj9gqu8e7f",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:44.000Z",
+      "updated": "2026-11-13T06:54:36.067Z",
+      "summary": "S05 move 4th an hour later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;UNTIL=20270125T235959Z;BYDAY=TU"
+      ],
+      "iCalUID": "lslfodg1916rbu7koj9gqu8e7f@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105752135038\"",
+      "id": "lslfodg1916rbu7koj9gqu8e7f_20270209T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:44.000Z",
+      "updated": "2026-11-13T06:54:36.067Z",
+      "summary": "S05 move 4th an hour later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "lslfodg1916rbu7koj9gqu8e7f@google.com",
+      "sequence": 2,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105752135038\"",
+      "id": "lslfodg1916rbu7koj9gqu8e7f_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:44.000Z",
+      "updated": "2026-11-13T06:54:36.067Z",
+      "summary": "S05 move 4th an hour later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "lslfodg1916rbu7koj9gqu8e7f@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105752135038\"",
+      "id": "lslfodg1916rbu7koj9gqu8e7f_20270223T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:44.000Z",
+      "updated": "2026-11-13T06:54:36.067Z",
+      "summary": "S05 move 4th an hour later, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "lslfodg1916rbu7koj9gqu8e7f@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105916713182\"",
+      "id": "q7ubk81mqua81312hvviimtqdu",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:51.000Z",
+      "updated": "2026-11-13T06:55:58.356Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;UNTIL=20270125T235959Z;BYDAY=TU"
+      ],
+      "iCalUID": "q7ubk81mqua81312hvviimtqdu@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105916713182\"",
+      "id": "q7ubk81mqua81312hvviimtqdu_20270209T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:51.000Z",
+      "updated": "2026-11-13T06:55:58.356Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "q7ubk81mqua81312hvviimtqdu@google.com",
+      "sequence": 2,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105916713182\"",
+      "id": "q7ubk81mqua81312hvviimtqdu_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:51.000Z",
+      "updated": "2026-11-13T06:55:58.356Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "q7ubk81mqua81312hvviimtqdu@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105916713182\"",
+      "id": "q7ubk81mqua81312hvviimtqdu_20270223T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:51.000Z",
+      "updated": "2026-11-13T06:55:58.356Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "q7ubk81mqua81312hvviimtqdu@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106019711774\"",
+      "id": "qmld4hded98i3ojj2uf2cgl5v9",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:12.000Z",
+      "updated": "2026-11-13T06:56:49.855Z",
+      "summary": "S11 4th does not repeat, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-26T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-26T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "qmld4hded98i3ojj2uf2cgl5v9@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106019711774\"",
+      "id": "qmld4hded98i3ojj2uf2cgl5v9_20270209T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:12.000Z",
+      "updated": "2026-11-13T06:56:49.855Z",
+      "summary": "S11 4th does not repeat, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "qmld4hded98i3ojj2uf2cgl5v9@google.com",
+      "sequence": 2,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106019711774\"",
+      "id": "qmld4hded98i3ojj2uf2cgl5v9_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:12.000Z",
+      "updated": "2026-11-13T06:56:49.855Z",
+      "summary": "S11 4th does not repeat, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "qmld4hded98i3ojj2uf2cgl5v9@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589106019711774\"",
+      "id": "qmld4hded98i3ojj2uf2cgl5v9_20270223T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:12.000Z",
+      "updated": "2026-11-13T06:56:49.855Z",
+      "summary": "S11 4th does not repeat, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "qmld4hded98i3ojj2uf2cgl5v9@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105539469182\"",
+      "id": "rla5tp8g9cuido9diqgjib61q4",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:31.000Z",
+      "updated": "2026-11-13T06:52:49.734Z",
+      "summary": "S02 move 3rd an hour later, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "rla5tp8g9cuido9diqgjib61q4@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105539469182\"",
+      "id": "rla5tp8g9cuido9diqgjib61q4_20270209T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:31.000Z",
+      "updated": "2026-11-13T06:52:49.734Z",
+      "summary": "S02 move 3rd an hour later, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "rla5tp8g9cuido9diqgjib61q4@google.com",
+      "sequence": 2,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105539469182\"",
+      "id": "rla5tp8g9cuido9diqgjib61q4_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:31.000Z",
+      "updated": "2026-11-13T06:52:49.734Z",
+      "summary": "S02 move 3rd an hour later, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "rla5tp8g9cuido9diqgjib61q4@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105539469182\"",
+      "id": "rla5tp8g9cuido9diqgjib61q4_20270223T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:31.000Z",
+      "updated": "2026-11-13T06:52:49.734Z",
+      "summary": "S02 move 3rd an hour later, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "rla5tp8g9cuido9diqgjib61q4@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105995562270\"",
+      "id": "t6tol5m9u6g42uci8ic85it24f",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:51:08.000Z",
+      "updated": "2026-11-13T06:56:37.781Z",
+      "summary": "S10 move 4th a day later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "date": "2027-01-27"
+      },
+      "end": {
+        "date": "2027-01-28"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=WE"
+      ],
+      "iCalUID": "t6tol5m9u6g42uci8ic85it24f@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105933746110\"",
+      "id": "tihdpl2ckjf2cbuihl8597pnjn",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:55.000Z",
+      "updated": "2026-11-13T06:56:06.873Z",
+      "summary": "S08 delete 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;UNTIL=20270125T235959Z;BYDAY=TU"
+      ],
+      "iCalUID": "tihdpl2ckjf2cbuihl8597pnjn@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105933746110\"",
+      "id": "tihdpl2ckjf2cbuihl8597pnjn_20270209T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:55.000Z",
+      "updated": "2026-11-13T06:56:06.873Z",
+      "summary": "S08 delete 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "tihdpl2ckjf2cbuihl8597pnjn@google.com",
+      "sequence": 2,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105933746110\"",
+      "id": "tihdpl2ckjf2cbuihl8597pnjn_20270216T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:55.000Z",
+      "updated": "2026-11-13T06:56:06.873Z",
+      "summary": "S08 delete 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "tihdpl2ckjf2cbuihl8597pnjn@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589105933746110\"",
+      "id": "tihdpl2ckjf2cbuihl8597pnjn_20270223T120000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T06:50:55.000Z",
+      "updated": "2026-11-13T06:56:06.873Z",
+      "summary": "S08 delete 4th, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-web",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00Z",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00Z",
+        "timeZone": "UTC"
+      },
+      "iCalUID": "tihdpl2ckjf2cbuihl8597pnjn@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    }
+  ]
+}

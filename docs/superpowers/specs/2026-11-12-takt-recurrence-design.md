@@ -60,20 +60,20 @@ Seeding is the first time takt's write functions meet the real API. Sub-project 
 
 ### Assumptions the recording settles
 
-The sections below are written against these. Where the recording differs, the row is rewritten to what was recorded and the affected section with it, before the tasks that depend on it start.
+The rows below were recorded on 2026-11-13; `crates/takt/tests/fixtures/web/README.md` quotes the recorded text. Sections 2 to 5 were written against the earlier assumptions; where a row now differs, the section is revised before the tasks that depend on it start.
 
-| # | Assumption |
+| # | Recorded |
 |---|---|
-| A1 | Presets are written without redundant parts: `RRULE:FREQ=DAILY`, `RRULE:FREQ=WEEKLY;BYDAY=TU`, `RRULE:FREQ=MONTHLY` for "on day 27", `RRULE:FREQ=MONTHLY;BYDAY=4TU`, `RRULE:FREQ=YEARLY`, `RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR`. S12 fixes the order of `INTERVAL`, `UNTIL`, `COUNT` and `BYDAY`. |
-| A2 | "Ends on a date" is `UNTIL` at the last second of that day in the event's zone, written in UTC, for a timed event, and `UNTIL=<YYYYMMDD>` for an all-day one. |
-| A3 | A split shortens the old series with `UNTIL` at the last second of the day before the split occurrence (timed), or that day as a date (all-day). |
-| A4 | A series with `COUNT` that is split has its `COUNT` replaced by `UNTIL`; the new series gets the remaining count. |
-| A5 | The new series of a split holds everything the old one held except its identity: `id`, `etag`, `iCalUID`, `htmlLink`, `created`, `updated`, `creator`, `organizer`, `sequence`, `hangoutLink`. Guests, reminders and the Meet link carry over. |
-| A6 | "All events" with no change to time or rule leaves occurrences changed on their own as they are. |
-| A7 | "All events" with a changed time or rule discards them: moved and retitled occurrences return to the series, deleted ones come back. Google does this itself when the series is patched. |
-| A8 | A split discards the changed occurrences after the split point in the same way, whatever was changed. |
-| A9 | Moving "all events" to another weekday shifts the series' start by the same number of days and replaces that weekday in `BYDAY`. |
-| A10 | "Does not repeat" for all events leaves one event at the edited occurrence's time; the rest of the series goes. |
+| A1 | Presets: `RRULE:FREQ=DAILY`, `RRULE:FREQ=WEEKLY;BYDAY=TU`, `RRULE:FREQ=MONTHLY;BYDAY=1TU`, `RRULE:FREQ=YEARLY`, and for weekdays `RRULE:FREQ=WEEKLY;BYDAY=FR,MO,TH,TU,WE` (alphabetical). No "monthly on day N" preset. Custom daily and weekly rules add `WKST=SU`; the custom monthly one does not. Part order `FREQ;WKST;UNTIL;INTERVAL;BYDAY`, with `COUNT` where `UNTIL` would be. |
+| A2 | As assumed: "Ends on a date" is `UNTIL` at the last second of that day in the event's zone, written in UTC (`T182959Z` in `Asia/Colombo`). |
+| A3 | As assumed: the old series ends at the last second of the day before the edited occurrence, or that day as a date when all-day. |
+| A4 | `COUNT` is replaced by `UNTIL` on the old series. The new series gets the remaining count after a title or time change, the full original count after a date change, and the form's ending after a rule change. |
+| A5 | The new series keeps every key of the old one and gets a new `iCalUID`. After a title-only change its ID is `<oldId>_R<YYYYMMDDTHHMMSS>`, which an API client cannot choose; otherwise a fresh ID. |
+| A6 | "All events" with a new title keeps the changed occurrences but gives all of them the new title, own titles included. |
+| A7 | "All events" with a new time discards the changed occurrences. With a new rule (opened on an unchanged occurrence) it keeps them. |
+| A8 | A title-only split moves the changed occurrences after the split point to the new series, retitled, with their IDs kept. Any other split discards them. |
+| A9 | Moving one occurrence to another weekday with "All events" splits the series at that occurrence: the new series starts on the new day with `BYDAY` of that day and the full original `COUNT`. |
+| A10 | As assumed: the series keeps its ID and becomes one event at the edited occurrence's time; the rest goes. |
 
 If A7 or A8 turn out to be something the web does with calls of its own, those calls join the operation in §4 and the follow-up sync stays.
 
