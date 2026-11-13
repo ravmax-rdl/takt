@@ -1,7 +1,7 @@
 # takt recurrence editing: design
 
 Date: 2026-11-12
-Status: design approved, not implemented
+Status: design approved, revised on 2026-11-13 after the recording, not implemented
 Scope: sub-project 4 of 6. It builds on `2026-10-17-takt-foundation-design.md`, `2026-11-11-takt-views-design.md` and `2026-11-12-takt-editing-design.md`.
 
 ## Purpose
@@ -20,11 +20,11 @@ Google's API guide describes single-occurrence edits only. It gives no procedure
 | Which actions ask | Save, delete, drop after a drag or resize, and a reply to an invitation. |
 | Rule entry | A Repeats select with the web's presets, and a Custom form under it. Every state of the form is one rule the web also produces. |
 | Rules outside that set | Shown in words, not editable, preserved. The event's other fields stay editable for "this event" and "all events". |
-| What the web does | Recorded from the real web UI into fixtures before the series code is written. Until then §1 lists assumptions. |
-| "All events" | Sub-project 3's `Update` and `Delete`, addressed to the series ID. No new operation. |
-| "This and following" | A new `WriteOp::Split`, run by sync as two Google calls under the calendar's lock: insert the new series, then shorten the old one. |
-| Order of the two calls | Insert first. If the second call fails, the insert is undone. If the undo fails too, two series are visible and no event is lost; sending the request again finishes it. |
-| Changed occurrences | takt sends the series write and lets Google decide what happens to occurrences changed on their own. Sync then syncs that calendar before answering, so the cache shows Google's result at once. |
+| What the web does | Recorded from the real web UI into fixtures (`fixtures/web`), and compared with what Google does by itself when the same edits arrive through the API (`fixtures/api`). §1 lists the result. |
+| "All events" | Sub-project 3's `Update` and `Delete`, addressed to the series ID. No new operation. One exception, as on the web: moving a later occurrence to another day splits the series (A9). |
+| "This and following" | A new `WriteOp::Split`, run by sync under the calendar's lock: insert the new series, shorten the old one, then re-create changed occurrences when the split keeps them (below). |
+| Order of the calls | Insert first. If the shortening fails, the insert is undone. If the undo fails too, or a re-creation fails, two series are visible and no event is lost; sending the request again finishes it. |
+| Changed occurrences | takt sends the series write and lets Google decide what happens to occurrences changed on their own; the API probe showed Google does what the web does in every case but one. A split that changes neither time, date nor rule keeps the changed occurrences after the split point on the web, and Google drops them: takt re-creates each on the new series (A8). Sync then syncs that calendar before answering, so the cache shows the result at once. |
 | Replies | "This event" and "all events" only. A guest cannot split the organizer's series. |
 | A series takt could not expand | Still cannot be changed in takt. |
 
@@ -32,12 +32,14 @@ Google's API guide describes single-occurrence edits only. It gives no procedure
 
 ### The tool
 
-`crates/takt-google/examples/capture.rs` gains two modes. Both work on a scratch calendar the owner creates on the web, named `takt-web`.
+`crates/takt-google/examples/capture.rs` gains three modes. They work on a scratch calendar the owner creates on the web, named `takt-web` (`takt-api` for the probe).
 
 - `--seed` inserts one series per scenario through the API. Each is titled with its scenario ID and the edit to make, for example `S03 move all to Wed`. The base series is weekly on Tuesday, 12:00 to 13:00, 10 times unless the scenario says otherwise (`RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU`). Three of its occurrences are changed on their own: the 6th is moved an hour later, the 7th is deleted, the 8th is retitled.
 - `--snapshot <name>` writes every event of the calendar, cancelled ones included (`showDeleted=true`, `singleEvents=false`), to `crates/takt/tests/fixtures/web/<name>.json`, sorted by ID.
 
-The session: seed, snapshot `before`, make the edits below in the web UI, snapshot `after`. A series a split creates is found in `after` by its title.
+- `--probe` makes S01 to S11 through the API as the design before the recording would have: "all events" as one patch of the series, "this and following" as an insert followed by the patch that ends the old series. It sends nothing else, so a snapshot afterwards shows what Google does by itself.
+
+The session: seed, snapshot `before`, make the edits below in the web UI, snapshot `after`. A series a split creates is found in `after` by its title. The probe session is the same on `takt-api` with `--probe` in place of the web edits, into `fixtures/api`.
 
 Seeding is the first time takt's write functions meet the real API. Sub-project 3's done criteria 2 and 3 are still unchecked and can be checked in the same session.
 
@@ -75,12 +77,12 @@ The rows below were recorded on 2026-11-13; `crates/takt/tests/fixtures/web/READ
 | A9 | Moving one occurrence to another weekday with "All events" splits the series at that occurrence: the new series starts on the new day with `BYDAY` of that day and the full original `COUNT`. |
 | A10 | As assumed: the series keeps its ID and becomes one event at the edited occurrence's time; the rest goes. |
 
-If A7 or A8 turn out to be something the web does with calls of its own, those calls join the operation in §4 and the follow-up sync stays.
+The probe (`crates/takt/tests/fixtures/api/README.md`) shows Google does A6, A7 and A10 by itself, and drops the changed occurrences after a split's end. Two web behaviours take calls of takt's own, and §3 and §4 include them: a split that changes neither time, date nor rule re-creates its changed occurrences on the new series (A8), and "all events" with a later occurrence moved to another day is a split (A9). The web's `_R` IDs (A5) cannot be chosen through the API; takt's new series and re-created occurrences have IDs of their own.
 
 ## 2. The rule (`takt/src/rule.rs`, no GPUI types)
 
 ```rust
-pub struct Rule { pub freq: Freq, pub interval: u32, pub on: On, pub end: End }
+pub struct Rule { pub freq: Freq, pub interval: u32, pub on: On, pub end: End, pub week_start: Option<Weekday> }
 pub enum Freq { Daily, Weekly, Monthly, Yearly }
 pub enum On { Start, Weekdays(Vec<Weekday>), Nth, Last }
 pub enum End { Never, Until(NaiveDate), Count(u32) }
@@ -90,9 +92,10 @@ pub enum Repeat { None, Simple(Rule), Other }
 `On` is relative to the event's start: `Start` is the start's weekday, day of the month or date; `Nth` and `Last` are the start's weekday counted within its month. So moving an occurrence to another day does not count as a change of the rule, and the `RRULE` text is worked out from the rule and the start it is written for.
 
 - `Repeat::read(recurrence, anchor)` reads an event's `recurrence` lines. `anchor` is the date the rule placed the occurrence on (its `originalStartTime`, else its start). `Simple` needs exactly one `RRULE` line that fits `Rule`: weekly on listed weekdays or, with no `BYDAY`, on the start's weekday; monthly on the start's day or on its nth or last weekday; daily and yearly on the start. `EXDATE` lines do not make a rule `Other`. Anything else does: two rules, `RDATE`, `BYSETPOS`, `BYMONTH`, a frequency below daily.
-- `rule.to_rrule(start)` writes the line as the web writes it (A1, A2). Reading a line the web wrote and writing it again gives the same text.
-- `presets(start_date)` gives the select's entries for a start date: Daily, Weekly on Tue, Monthly on the 27th, Monthly on the fourth Tue (and "last" when it is the month's last), Annually on 27 Oct, Every weekday.
-- `shortened(recurrence, split, zone)` gives the lines with the rule ending before an occurrence (A3, A4), and `with_count(recurrence, n)` the lines with the count a split's new series gets. Both work on the text of any single `RRULE`, so an end can be set on a rule the form cannot show; with more than one rule or an `RDATE`, `shortened` returns nothing.
+- `rule.to_rrule(start)` writes the line as the web writes it (A1, A2): parts in the order `FREQ;WKST;UNTIL;INTERVAL;BYDAY` (`COUNT` where `UNTIL` would be), `INTERVAL` only when above 1. Reading a line the web wrote and writing it again gives the same text, so `Weekdays` keeps the order it was read in and `week_start` keeps a `WKST` that was there.
+- `presets(start_date)` gives the select's entries for a start date, as the web's menu does: Daily, Weekly on Tue, Monthly on the fourth Tue (and on the last Tue when it is the month's last), Annually on 27 Oct, Every weekday. There is no "monthly on the 27th" preset (A1). Presets have no `WKST`, and Every weekday is written `BYDAY=FR,MO,TH,TU,WE`.
+- The Custom form gives `week_start` the `[view]` setting's first day for daily and weekly rules, and none for monthly and yearly ones (A1 records `WKST=SU` on custom daily and weekly rules only). It lists weekdays in week order.
+- `shortened(recurrence, split, zone)` gives the lines with the rule ending before an occurrence (A3), and `with_count(recurrence, n)` the lines with the count a split's new series gets (A4). Both work on the text of any single `RRULE`, so an end can be set on a rule the form cannot show; with more than one rule or an `RDATE`, `shortened` returns nothing.
 
 Lines other than the `RRULE` are kept as they are when the rule is rewritten. The words under the form and in the detail panel still come from `describe_recurrence_line`.
 
@@ -119,6 +122,7 @@ A scope is offered when every row that applies allows it. An event that does not
 | Rule changed, or set to "Does not repeat" | no | yes | yes |
 | Calendar changed | no | no | yes |
 | The series' first occurrence | yes | no (it is "all events") | yes |
+| A later occurrence moved to another day, and the account does not organize the event | yes | no | no (it would be a split) |
 | Rule is `Other` with more than one rule or an `RDATE` | yes | no | yes |
 | The account does not organize the event | yes | no | yes |
 | A reply | yes | no | yes |
@@ -126,8 +130,10 @@ A scope is offered when every row that applies allows it. An event that does not
 ### What each scope writes
 
 - **This event.** Sub-project 3's patch to the instance ID.
-- **All events.** `WriteOp::Update` on the series ID with the series' etag. Changed fields other than the time are copied into the patch. A changed time becomes the same shift of the series: its start moves by the wall-clock difference between the occurrence's old and new start, and its end follows the new length. A shift to another weekday also rewrites `BYDAY` (A9). A changed rule replaces the `RRULE` line. A switch between all-day and timed changes the form of the series' start, end and `UNTIL`. "Does not repeat" sends `recurrence: null` with the occurrence's own times (A10). A calendar change is the existing `move_to`.
-- **This and following.** `WriteOp::Split`. The new series is the old JSON without its identity (A5), with the changes applied, starting at the occurrence's new time, with the changed rule or else the rest of the old one (`remaining`). The old series gets `shortened` lines. With "Does not repeat" the new event has no rule.
+- **All events.** `WriteOp::Update` on the series ID with the series' etag. Changed fields other than the time are copied into the patch; Google gives them to the changed occurrences too (A6). A changed time of day becomes the same shift of the series: its start moves by the wall-clock difference between the occurrence's old and new start, and its end follows the new length. A changed rule replaces the `RRULE` line. A switch between all-day and timed changes the form of the series' start, end and `UNTIL`. "Does not repeat" sends `recurrence: null` with the occurrence's own times (A10). A calendar change is the existing `move_to`.
+- **All events, moved to another day.** On the series' first occurrence, the shift above, with that weekday replaced in `BYDAY`. On a later occurrence, the web splits (A9), and so does takt: the `Split` below, whose new series keeps the old `COUNT` whole and has the new weekday in place of the old one in `BYDAY`.
+- **This and following.** `WriteOp::Split`. The new series is the old JSON without its identity (A5), with the changes applied, starting at the occurrence's new time. Its rule is the changed rule when the rule changed; otherwise the old rule with the remaining `COUNT` (`with_count`) when only fields or the time of day changed, and with the old `COUNT` whole when the day changed (A4). The old series gets `shortened` lines. With "Does not repeat" the new event has no rule.
+- **Re-created occurrences.** When a split changes neither time, day nor rule, the new series generates its occurrences at the same original starts as the old one, and the web keeps the old series' changed occurrences after the split point (A8). The split then carries one entry per such occurrence, read from the cache before the write: a deleted one becomes a delete of the new series' instance at that original start (`<newId>_<originalStart>`), and a changed one a patch of that instance with the fields it differs from its series in, its times included, overlaid with the split's own changes (the new title replaces an occurrence's own, A8).
 
 Delete, drag and reply go through the same functions:
 
@@ -147,6 +153,14 @@ WriteOp::Split {
     shorten: Value,
     /// The new series, with an `id` the UI chose.
     body: Value,
+    /// Changed occurrences to re-create on the new series, in order.
+    recreate: Vec<Recreate>,
+}
+pub enum Recreate {
+    /// Patch the new series' instance `id` with `patch`.
+    Patch { id: String, patch: Value },
+    /// Delete the new series' instance `id`.
+    Delete { id: String },
 }
 WriteError::Unfinished(String)
 ```
@@ -155,8 +169,9 @@ Under the calendar's lock:
 
 1. `events.insert` with `body`. A 409 means an earlier attempt of this request landed; the event is read and the split goes on.
 2. `events.patch` on the old series with `shorten` and `If-Match`.
-3. On 412, `events.get` and store it. If Google's copy already has the shortened rule, the split is done. Otherwise the inserted series is deleted again and the answer is `Conflict`: the body was built from a version of the series that is no longer current, so it is not sent against the new one.
+3. On 412, `events.get` and store it. If Google's copy already has the shortened rule, the split goes on to step 5. Otherwise the inserted series is deleted again and the answer is `Conflict`: the body was built from a version of the series that is no longer current, so it is not sent against the new one.
 4. Any other failure of step 2 also deletes the inserted series and reports the failure. If that delete fails too, the answer is `Unfinished` with the reason: both series exist in Google.
+5. Each `recreate` entry in order: `events.patch` or `events.delete` on the new series' instance, without `If-Match`. A delete answered 404 or 410 is already done. A failure stops here with `Unfinished`: both series are right and some occurrences are not yet re-created. Sending the request again repeats steps 1 to 3 as no-ops (409, then 412 with the rule already shortened) and redoes step 5, whose calls are safe to repeat.
 
 `WriteOutcome` names the new series.
 
@@ -202,7 +217,7 @@ Repeats  [ Custom…                v ]
 - One dialog for save, delete, drop and reply, titled by the action. It lists the scopes `scopes` returned, also when only one is left, so a write to a series is never silent.
 - `1`, `2` and `3` always mean this event, this and following, and all events; the key of a scope that is not listed does nothing. `Enter` takes the focused choice, which starts on the first one listed. `Esc` cancels: the editor stays open with what was typed, a drag's preview is removed.
 - When the account organizes the event and it has other guests, the prompt carries the "Email guests" tick box. For delete and drag it replaces sub-project 3's separate question. For a save it starts from the editor's tick box.
-- When the choice would discard occurrences changed on their own (A7, A8), a line under it says so.
+- When the choice would discard occurrences changed on their own, a line under it says so: "all events" with a changed time or day or "Does not repeat" (A7, A9, A10), and a split that changes time, day or rule (A8).
 - Delete on a repeating event shows this prompt in place of the yes/no question. A single event keeps the yes/no question.
 
 ### When a split is left unfinished
@@ -218,10 +233,10 @@ The UI keeps the request. A bar above the status bar says that both series exist
 | Where | Tests |
 |---|---|
 | `takt` `rule.rs` | Each preset and custom shape read and written back unchanged; every `RRULE` in the S12 fixture; `Other` for the shapes outside the form; `shortened` and `remaining` for never-ending, `UNTIL`, `COUNT` and all-day rules |
-| `takt` `series.rs` | One test per scenario S01 to S11: the write takt builds for that edit, applied to the `before` fixture, gives the `after` fixture's rule, times and copied fields for the old and the new series. The scopes offered for each row of the table in §3 |
-| `takt-sync` | `Split` against the fake Google: both calls and their order, the repeated insert, the stale etag with and without the shortened rule already there, the undo, `Unfinished` when the undo fails, and the sync that follows a series write |
+| `takt` `series.rs` | One test per scenario S01 to S11: the write takt builds for that edit, applied to the web's `before` fixture, gives the web's `after` fixture's rule, times and copied fields for the old and the new series, and for S04 and S09 the re-created occurrences. Where Google does the rest by itself, the API fixtures show the write is all takt needs. The scopes offered for each row of the table in §3 |
+| `takt-sync` | `Split` against the fake Google: the calls and their order, the repeated insert, the stale etag with and without the shortened rule already there, the undo, `Unfinished` when the undo fails, the re-created occurrences, `Unfinished` when one fails and the retry that finishes it, and the sync that follows a series write |
 | `takt` window | The Repeats field on a new event and the body it sends; a preset following the start date; the prompt from save, delete, drop and reply; the scopes listed per case; `1` `2` `3`, `Enter` and `Esc`; the guests tick box; Retry after `Unfinished` |
-| `takt-google` example | `capture --seed` and `--snapshot` are run by hand against the real API |
+| `takt-google` example | `capture --seed`, `--snapshot` and `--probe` are run by hand against the real API |
 
 ## Done criteria for sub-project 4
 
@@ -232,8 +247,9 @@ The UI keeps the request. A bar above the status bar says that both series exist
 
 ## Known limits
 
-- A split is two calls and can stop between them. takt then shows both series and offers Retry; it does not repair this on its own at the next start.
-- Occurrences changed on their own are lost when the series' time or rule changes, as on the web. The prompt says so; there is no undo.
+- A split is two or more calls and can stop between them. takt then shows both series and offers Retry; it does not repair this on its own at the next start.
+- Occurrences changed on their own are lost when "all events" changes the time or day, and when a split changes time, day or rule, as on the web. The prompt says so; there is no undo.
+- After a split that keeps changed occurrences, they have new IDs in takt and `_R` IDs on the web. Both read the same.
 - A rule the form cannot show can be ended by a split or a delete but not otherwise changed.
 - A reply cannot be given for "this and following".
 - A guest's copy of a series cannot be split.
