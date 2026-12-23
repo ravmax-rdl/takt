@@ -270,4 +270,5 @@ The capture keeps only an allowlist of event fields (`id`, `status`, `summary`, 
 - Focus time, out of office and working location events need a Google Workspace account and its primary calendar; elsewhere Google refuses them.
 - A description that contains HTML is edited as HTML.
 - Tasks are reordered with buttons and keys, not by dragging. The agenda shows tasks without a checkbox. Task writes, like event writes, have been tested against a fake Google only.
+- Planning counts every calendar shown in takt as busy time, and puts blocks into the account's main calendar (or the one the last block went to). The blocks are written like any other event, so they have been tested against a fake Google only. A task already planned is left out of new plans until its event is gone.
 - Logs rotate daily and only the last 14 days are kept.

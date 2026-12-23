@@ -206,6 +206,12 @@ fn dragging_a_task_onto_the_hours_makes_an_event_linked_to_it(cx: &mut TestAppCo
     rig.accept(request.id, event, cx);
     assert!(rig.planned("t1", cx));
     assert!(rig.has("task-planned-L-t1", cx));
+
+    // Clicking the label goes to the event.
+    rig.click("view-month", cx);
+    assert_eq!(rig.shown_view(cx), ViewKind::Month);
+    rig.click("task-planned-L-t1", cx);
+    assert_eq!(rig.selected(cx).as_deref(), Some("blocked1"));
 }
 
 #[gpui_kit::test]
@@ -519,6 +525,18 @@ fn while_a_mode_is_on_the_grids_own_clicks_are_off(cx: &mut TestAppContext) {
     rig.click(rig.block("lunch"), cx);
     assert_eq!(rig.selected(cx), None, "no selecting events");
     rig.drag(rig.block("lunch"), rig.slot(16), cx);
+    rig.no_write();
+}
+
+#[gpui_kit::test]
+fn opening_the_editor_ends_the_mode(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    seed_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    assert!(rig.in_mode(cx));
+    rig.press("c", cx);
+    assert!(rig.editor(cx).is_some());
+    assert!(!rig.in_mode(cx));
     rig.no_write();
 }
 

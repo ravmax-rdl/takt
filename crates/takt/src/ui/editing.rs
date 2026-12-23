@@ -743,6 +743,8 @@ impl MainView {
     }
 
     fn open_editor(&mut self, setup: EditorSetup, window: &mut Window, cx: &mut Context<Self>) {
+        // One thing at a time: the editor ends plan and share.
+        self.leave_mode(window, cx);
         let editor = cx.new(|cx| EventEditor::new(setup, window, cx));
         self.editor_events = Some(cx.subscribe_in(
             &editor,

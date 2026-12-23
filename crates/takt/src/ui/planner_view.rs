@@ -517,7 +517,7 @@ impl MainView {
             .test_support();
 
         let next = {
-            let label = match next_day_label(mode.first, mode.reach, cx) {
+            let label = match next_day_label(mode.first, cx) {
                 Some(name) => format!("Again {name}"),
                 None => "Again tomorrow".to_owned(),
             };
@@ -750,8 +750,7 @@ impl MainView {
 }
 
 /// The name of the day "Again" goes to: "tomorrow" or a weekday.
-fn next_day_label(first: NaiveDate, reach: Reach, cx: &App) -> Option<String> {
-    let _ = reach;
+fn next_day_label(first: NaiveDate, cx: &App) -> Option<String> {
     let settings = crate::ui::planner::settings(cx);
     let next = settings.hours.next_working_day(first)?;
     if (next - first).num_days() == 1 {

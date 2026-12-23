@@ -626,15 +626,7 @@ impl MainView {
         let mut failed = Vec::new();
         for placement in placements {
             let (start, end) = placement.span.local(tz);
-            match self.send_block(
-                &placement.task,
-                &placement.title,
-                start,
-                end,
-                true,
-                window,
-                cx,
-            ) {
+            match self.send_block(&placement.task, &placement.title, start, end, true, cx) {
                 Ok(()) => outstanding += 1,
                 Err(message) => failed.push((placement, message)),
             }
@@ -783,15 +775,9 @@ impl MainView {
             return;
         };
         let end = start + TimeDelta::minutes(carrying.minutes.into());
-        if let Err(message) = self.send_block(
-            &carrying.task,
-            &carrying.title,
-            start,
-            end,
-            false,
-            window,
-            cx,
-        ) {
+        if let Err(message) =
+            self.send_block(&carrying.task, &carrying.title, start, end, false, cx)
+        {
             self.notice(message, window, cx);
         }
     }
@@ -814,7 +800,6 @@ impl MainView {
     }
 
     /// Creates an event for a task, linked to it. The answer comes later.
-    #[allow(clippy::too_many_arguments)]
     fn send_block(
         &mut self,
         task: &TaskRef,
@@ -822,7 +807,6 @@ impl MainView {
         start: NaiveDateTime,
         end: NaiveDateTime,
         batch: bool,
-        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let tz = self.model.read(cx).tz;
@@ -965,7 +949,7 @@ impl MainView {
                 );
             };
             let (start, end) = slot.local(tz);
-            if let Err(message) = view.send_block(&task, &title, start, end, false, window, cx) {
+            if let Err(message) = view.send_block(&task, &title, start, end, false, cx) {
                 view.notice(message, window, cx);
             }
         });
