@@ -25,7 +25,9 @@ use crate::entry::next_half_hour;
 use crate::grid::Chip;
 use crate::model::Snapshot;
 use crate::series::{self, Edit, Facts, Occurrence, Scope, SeriesOf};
-use crate::ui::editor::{CalendarChoice, EditorEvent, EditorSetup, EventEditor, Existing};
+use crate::ui::editor::{
+    CalendarChoice, EditorEvent, EditorSetup, EventEditor, Existing, SaveRequest,
+};
 use crate::ui::main_view::{MainView, find_chip};
 use crate::ui::scope_prompt::{self, Dismissed, Picked, PromptSetup};
 use crate::ui::time_grid::HOUR_HEIGHT;
@@ -84,6 +86,16 @@ impl EventRef {
             instance_id: self.instance_id.clone(),
         }
     }
+}
+
+/// A split that created the new series but did not end the old one. The
+/// request is kept so it can be sent again as it was.
+pub(super) struct Unfinished {
+    pub request: SaveRequest,
+    /// It was a save from the editor, which waits for it.
+    pub from_editor: bool,
+    /// The write that is retrying it, while one runs.
+    pub retry: Option<u64>,
 }
 
 /// What a write was for, kept until sync answers it.
@@ -732,6 +744,7 @@ impl MainView {
                 );
             }
             EditorEvent::Close => self.close_editor(window, cx),
+            EditorEvent::Retry => self.retry_unfinished(cx),
             EditorEvent::Delete => {
                 if let Some(event) = self.editing.clone() {
                     self.delete_event(event, window, cx);
@@ -747,10 +760,21 @@ impl MainView {
         op: WriteOp,
         notify_guests: bool,
         pending: Pending,
-    ) {
+    ) -> u64 {
         self.next_write += 1;
         let id = self.next_write;
         self.pending.insert(id, pending);
+        if matches!(op, WriteOp::Split { .. }) {
+            self.splits.insert(
+                id,
+                SaveRequest {
+                    account_id: account_id.clone(),
+                    calendar_id: calendar_id.clone(),
+                    op: op.clone(),
+                    notify_guests,
+                },
+            );
+        }
         let request = WriteRequest {
             id,
             account_id,
@@ -765,6 +789,106 @@ impl MainView {
         {
             tracing::error!("sync is not running; the change was not sent");
         }
+        id
+    }
+
+    fn hold_unfinished(
+        &mut self,
+        request: SaveRequest,
+        reason: &str,
+        pending: &Pending,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let both = format!(
+            "Both the old and the new series are in Google Calendar, and the change is not finished ({reason})."
+        );
+        let from_editor = matches!(pending, Pending::Editor { .. });
+        self.drag = None;
+        self.unfinished = Some(Unfinished {
+            request,
+            from_editor,
+            retry: None,
+        });
+        if from_editor && let Some(editor) = self.editor.clone() {
+            editor.update(cx, |editor, cx| editor.unfinished(both.clone(), cx));
+        }
+        self.notice(format!("{both} Retry finishes the change."), window, cx);
+    }
+
+    /// Sends an unfinished split again, unchanged. The request is kept until
+    /// a retry succeeds or the user drops it.
+    pub(super) fn retry_unfinished(&mut self, cx: &mut Context<Self>) {
+        let Some(unfinished) = &self.unfinished else {
+            return;
+        };
+        if unfinished.retry.is_some() {
+            // One is already on its way.
+            return;
+        }
+        let (request, from_editor) = (unfinished.request.clone(), unfinished.from_editor);
+        let pending = if from_editor && self.editor.is_some() {
+            Pending::Editor {
+                account_id: request.account_id.clone(),
+                event_id: None,
+            }
+        } else {
+            Pending::Quick {
+                failed: "The series was not split",
+                closes_editor: false,
+            }
+        };
+        let id = self.send_write(
+            request.account_id,
+            request.calendar_id,
+            request.op,
+            request.notify_guests,
+            pending,
+        );
+        if let Some(unfinished) = &mut self.unfinished {
+            unfinished.retry = Some(id);
+        }
+        cx.notify();
+    }
+
+    /// "Leave both": the request is dropped and both series stay.
+    pub(super) fn drop_unfinished(&mut self, cx: &mut Context<Self>) {
+        self.unfinished = None;
+        if let Some(editor) = self.editor.clone() {
+            editor.update(cx, |editor, cx| editor.keep_editing(cx));
+        }
+        cx.notify();
+    }
+
+    /// The bar above the status bar while a split waits to be finished.
+    pub(super) fn unfinished_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.unfinished.is_some().then(|| {
+            h_flex()
+                .id("unfinished")
+                .px_3()
+                .py_1()
+                .gap_2()
+                .items_center()
+                .text_sm()
+                .child(div().flex_1().child(
+                    "A change to a repeating event stopped half way: both the old and the new series exist.",
+                ))
+                .child(
+                    Button::new("unfinished-retry")
+                        .small()
+                        .primary()
+                        .label("Retry")
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_unfinished(cx))),
+                )
+                .child(
+                    Button::new("unfinished-dismiss")
+                        .small()
+                        .ghost()
+                        .label("Leave both")
+                        .on_click(cx.listener(|this, _, _, cx| this.drop_unfinished(cx))),
+                )
+                .into_any_element()
+        })
     }
 
     pub(super) fn on_write_done(
@@ -774,9 +898,26 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let split = self.splits.remove(&id);
         let Some(pending) = self.pending.remove(&id) else {
             return;
         };
+        if let (Err(WriteError::Unfinished(reason)), Some(request)) = (result, split) {
+            return self.hold_unfinished(request, reason, &pending, window, cx);
+        }
+        // A retry that worked ends the matter. One that failed for another
+        // reason leaves the request to be tried again.
+        if self
+            .unfinished
+            .as_ref()
+            .is_some_and(|u| u.retry == Some(id))
+        {
+            if result.is_ok() {
+                self.unfinished = None;
+            } else if let Some(unfinished) = &mut self.unfinished {
+                unfinished.retry = None;
+            }
+        }
         match pending {
             Pending::Editor {
                 account_id,
@@ -955,16 +1096,18 @@ impl MainView {
             ),
         };
         match op {
-            Ok(Some(op)) => self.send_write(
-                quick.event.account_id.clone(),
-                quick.event.calendar_id.clone(),
-                op,
-                notify,
-                Pending::Quick {
-                    failed: quick.failed,
-                    closes_editor: quick.closes_editor,
-                },
-            ),
+            Ok(Some(op)) => {
+                self.send_write(
+                    quick.event.account_id.clone(),
+                    quick.event.calendar_id.clone(),
+                    op,
+                    notify,
+                    Pending::Quick {
+                        failed: quick.failed,
+                        closes_editor: quick.closes_editor,
+                    },
+                );
+            }
             Ok(None) => {
                 self.drag = None;
                 cx.notify();
@@ -1189,7 +1332,8 @@ impl MainView {
                     closes_editor: false,
                 };
                 if !guests {
-                    return view.send_write(account_id, calendar_id, op, false, pending());
+                    view.send_write(account_id, calendar_id, op, false, pending());
+                    return;
                 }
                 let this = cx.entity().downgrade();
                 let chosen: Chosen = {

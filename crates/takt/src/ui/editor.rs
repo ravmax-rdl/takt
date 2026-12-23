@@ -97,6 +97,8 @@ pub enum EditorEvent {
     Close,
     /// The Delete button, for the event being edited.
     Delete,
+    /// Send the split that stopped half way again.
+    Retry,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +171,8 @@ pub struct EventEditor {
     pub(crate) problem: Option<String>,
     pub(crate) notice: Option<String>,
     pub(crate) saving: bool,
+    /// A split from this editor stopped half way; Save sends it again.
+    finish: bool,
     requests: u32,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -426,6 +430,7 @@ impl EventEditor {
             problem: None,
             notice: None,
             saving: false,
+            finish: false,
             requests: 0,
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -720,6 +725,12 @@ impl EventEditor {
         if self.saving {
             return;
         }
+        if self.finish {
+            self.saving = true;
+            cx.emit(EditorEvent::Retry);
+            cx.notify();
+            return;
+        }
         self.align_end(window, cx);
         self.add_typed_guest(window, cx);
         if !self.value(&self.guest, cx).is_empty() {
@@ -875,6 +886,24 @@ impl EventEditor {
         cx.notify();
     }
 
+    /// A split from this editor stopped half way. Save now sends the same
+    /// request again; what is typed after this is not part of it.
+    pub fn unfinished(&mut self, message: String, cx: &mut Context<Self>) {
+        self.saving = false;
+        self.finish = true;
+        self.problem = Some(format!(
+            "{message} \"Finish saving\" sends the same change again; anything typed since is not part of it."
+        ));
+        cx.notify();
+    }
+
+    /// The unfinished split was dropped: Save builds a new request again.
+    pub fn keep_editing(&mut self, cx: &mut Context<Self>) {
+        self.finish = false;
+        self.problem = None;
+        cx.notify();
+    }
+
     /// The write was refused; the inputs stay as they are.
     pub fn write_failed(&mut self, message: String, cx: &mut Context<Self>) {
         self.saving = false;
@@ -1020,7 +1049,13 @@ impl Render for EventEditor {
                 Button::new("editor-save")
                     .primary()
                     .small()
-                    .label(if self.saving { "Saving…" } else { "Save" })
+                    .label(if self.saving {
+                        "Saving…"
+                    } else if self.finish {
+                        "Finish saving"
+                    } else {
+                        "Save"
+                    })
                     .tooltip("Save (Ctrl+Enter)")
                     .disabled(self.saving)
                     .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),

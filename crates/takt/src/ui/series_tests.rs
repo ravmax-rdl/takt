@@ -472,3 +472,105 @@ fn a_custom_rule_carries_the_weeks_first_day_for_days_and_weeks_only(cx: &mut Te
     };
     assert_eq!(body["recurrence"], json!(["RRULE:FREQ=MONTHLY"]));
 }
+
+// ---- A split that stopped half way ----
+
+use takt_sync::WriteOutcome;
+
+fn unfinished() -> Result<WriteOutcome, WriteError> {
+    Err(WriteError::Unfinished("no connection to Google".into()))
+}
+
+fn done() -> Result<WriteOutcome, WriteError> {
+    Ok(WriteOutcome {
+        calendar_id: "cal".into(),
+        event_id: "new".into(),
+    })
+}
+
+#[gpui_kit::test]
+fn an_unfinished_split_is_finished_from_the_editor(cx: &mut TestAppContext) {
+    let today = Utc::now().date_naive();
+    let (rig, _) = open(&[daily(today)], cx);
+    rig.double_click(rig.block(&instance(today)), cx);
+    rig.set(cx, |e| e.title.clone(), "Lunch out");
+    rig.click("editor-save", cx);
+    rig.press("2", cx);
+    let first = rig.write();
+    rig.answer(first.id, None, unfinished(), cx);
+
+    let editor = rig.editor(cx).expect("the editor stays open");
+    assert!(!cx.read(|cx| editor.read(cx).saving));
+    assert!(
+        rig.notice(cx).unwrap().contains("Both"),
+        "{:?}",
+        rig.notice(cx)
+    );
+
+    // What is typed now is not part of the retry.
+    rig.set(cx, |e| e.title.clone(), "Something else");
+    rig.click("editor-save", cx);
+    // No prompt this time: the click sends at once.
+    let again = rig.write();
+    assert_eq!(again.op, first.op, "the same request, with the same new ID");
+    assert_ne!(again.id, first.id);
+
+    rig.answer(again.id, None, done(), cx);
+    assert!(
+        rig.editor(cx).is_none(),
+        "a finished save closes the editor"
+    );
+    assert!(cx.read(|cx| rig.view.read(cx).unfinished.is_none()));
+}
+
+#[gpui_kit::test]
+fn an_unfinished_drop_is_retried_or_left_from_the_bar(cx: &mut TestAppContext) {
+    let today = Utc::now().date_naive();
+    let (rig, _) = open(&[daily(today)], cx);
+    rig.drag(rig.block(&instance(today)), rig.slot(15), cx);
+    rig.press("2", cx);
+    let first = rig.write();
+    rig.answer(first.id, None, unfinished(), cx);
+    assert!(
+        cx.read(|cx| rig.view.read(cx).drag.is_none()),
+        "the preview is gone"
+    );
+    assert!(cx.read(|cx| rig.view.read(cx).unfinished.is_some()));
+
+    rig.click("unfinished-retry", cx);
+    let again = rig.write();
+    assert_eq!(again.op, first.op);
+    rig.answer(again.id, None, unfinished(), cx);
+    assert!(
+        cx.read(|cx| rig.view.read(cx).unfinished.is_some()),
+        "still unfinished"
+    );
+
+    rig.click("unfinished-dismiss", cx);
+    rig.no_write();
+    assert!(cx.read(|cx| rig.view.read(cx).unfinished.is_none()));
+}
+
+#[gpui_kit::test]
+fn a_retry_that_fails_can_be_tried_again(cx: &mut TestAppContext) {
+    let today = Utc::now().date_naive();
+    let (rig, _) = open(&[daily(today)], cx);
+    rig.drag(rig.block(&instance(today)), rig.slot(15), cx);
+    rig.press("2", cx);
+    let first = rig.write();
+    rig.answer(first.id, None, unfinished(), cx);
+
+    rig.click("unfinished-retry", cx);
+    let second = rig.write();
+    rig.answer(second.id, None, Err(WriteError::Offline), cx);
+    assert!(
+        cx.read(|cx| rig.view.read(cx).unfinished.is_some()),
+        "the request is kept"
+    );
+
+    rig.click("unfinished-retry", cx);
+    let third = rig.write();
+    assert_eq!(third.op, first.op);
+    rig.answer(third.id, None, done(), cx);
+    assert!(cx.read(|cx| rig.view.read(cx).unfinished.is_none()));
+}
