@@ -143,3 +143,18 @@ Measure with `QueryProcessCycleTime`. Windows' process times are counted in cloc
 ## Order of work
 
 Themes and settings file, frosted window, top bar, components, grid, details, search, palette, settings screen, cached views, measuring again, then glass.
+
+## Second pass, 24 December
+
+Status: implemented on `feat/interface`. Measured against the Linear app as installed on this day: its create panel, an issue page, its pickers and its board.
+
+- **Properties without boxes.** Linear shows a property as an icon and a value, and only a hover or the focus shows that it can be changed. The editor does the same (`quiet_field`, `property`), its title is plain large text, and what is on or off is a pill (`pill`). The old form had eleven outlined boxes in view.
+- **Set into the window.** Linear's canvas (`#151515`) is darker than its chrome (`#1f1f1f`). A dark theme whose base is light enough (OKLCH lightness over 0.2) now gets a surface below the base instead of above. takt Dark moved from `#0d0d0f` to `#1b1b1d` for this; the old one is kept as Black.
+- **Round controls.** Buttons and segments are round at both ends; rows and fields keep small corners, so what is a button can be told from what is a place to type.
+- **What is over steps back.** `past_event` takes most of the colour out and holds the text at 4.5:1, where an opacity would have broken the promise that every theme stays readable.
+- **One menu, drawn by the main view.** The event elements live in cached panes and can go away while a menu is open, so the menu is not a child of what was clicked. Right presses stop at the event: a grid that heard them would take the focus and Escape would not reach the menu.
+- **Zoom** keeps the time under the pointer, or in the middle, where it is. What an event shows is decided by its height in pixels, not its minutes.
+- **Small windows.** With a panel open and less than 600 px left, the sidebar steps aside; under 72 px a column's weekday is one letter.
+- **One list of keys.** The sheet (`?`) reads `keys::SHEET`, next to the bindings.
+
+Not done: a card for the details that sits beside its event instead of in the corner, and dragging between the agenda's days.

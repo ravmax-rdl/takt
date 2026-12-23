@@ -7,6 +7,7 @@ mod composer_flow;
 mod composer_tests;
 pub mod controls;
 mod detail_panel;
+mod detail_place;
 pub mod editing;
 #[cfg(test)]
 mod editing_tests;
