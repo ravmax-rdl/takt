@@ -78,9 +78,13 @@ takt opens in the week view. The title bar switches between day, week, month and
 | `c` | New event |
 | `e` | Edit the selected event |
 | `Delete` / `Backspace` | Delete the selected event, after asking |
+| `Ctrl+D` | Duplicate the selected event: the editor opens on the copy |
+| `Ctrl+C` | Copy the selected event as text |
 | `g` | Show or hide the tasks panel |
 | `Ctrl+K` | Command palette: find an event, jump to a date, run a command |
 | `Ctrl+B` | Show or hide the sidebar |
+| `Ctrl+=`, `Ctrl+-`, `Ctrl+0` | Day and week: taller hours, shorter hours, the usual height. `Ctrl` with the wheel does the same around the pointer |
+| `?` | Every shortcut on one sheet |
 | `Ctrl+,` | Settings |
 | `Ctrl+R` | Sync now |
 
@@ -113,6 +117,10 @@ Set `TAKT_LOG=debug` for more detailed logs.
 With the mouse, in the day and week views: drag an event to move it, drag its bottom edge to change its end, drag on empty space to draw a new event, double-click empty space for an hour-long one. In the month and in the all-day strip, drag an event to another day.
 
 The details have Edit and Delete, and Yes / Maybe / No for an invitation.
+
+![The menu of an event](docs/images/menu-dark.png)
+
+A right click on an event opens its menu: reply, edit, duplicate, copy as text, open in Google Calendar, delete. On an empty part of the calendar the menu starts a new event at that time, or an all-day one.
 
 What to know:
 
@@ -165,12 +173,13 @@ week_start = "monday"                     # default: your Google Calendar settin
 
 `Ctrl+,`, or the gear at the bottom of the sidebar, opens the settings. Changes apply as you make them:
 
-- **Theme**: ten built in. Light and dark are chosen separately and follow the system unless you fix one. **Customize** copies the current theme so you can change its base colour, accent colour and contrast; takt works out the rest and keeps text readable.
+- **Theme**: eleven built in. Light and dark are chosen separately and follow the system unless you fix one. **Customize** copies the current theme so you can change its base colour, accent colour and contrast; takt works out the rest and keeps text readable.
 - **Material**: frosted or opaque. Auto is frosted on Windows 11, unless Transparency effects are off in Windows, and on macOS. Linux is opaque.
   - The title bar and sidebar let the desktop behind the window show, blurred.
   - The command palette, the settings and an event's details are glass: the events under them glow through.
   - Menus, dialogs and messages are slightly see-through, without a blur.
   - A frosted window has no Alt+Space menu on Windows.
+- **Hour height**: compact, default or tall, for the day and week views.
 - **Text**: any installed font, a monospaced font, and three sizes.
 
 takt writes these to `appearance.toml`, beside `config.toml`. You can edit it by hand or share a theme from it:
@@ -184,6 +193,7 @@ font = "Inter"
 mono_font = "Geist Mono"
 text_size = "default"  # small, default or large
 sidebar = true
+hour_height = 52       # pixels, 28 to 140
 
 [[theme]]
 name = "Plum"
