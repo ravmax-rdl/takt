@@ -430,6 +430,65 @@ fn a_proposal_dragged_elsewhere_stays_and_the_others_flow_around_it(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn tab_walks_the_proposals_and_alt_arrows_and_delete_change_them(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    seed_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    let cursor = |cx: &mut TestAppContext| {
+        cx.read(|cx| rig.view.read(cx).plan_mode().and_then(|mode| mode.cursor))
+    };
+    assert_eq!(cursor(cx), None);
+    rig.press("tab", cx);
+    assert_eq!(cursor(cx), Some(0));
+    rig.press("tab", cx);
+    assert_eq!(cursor(cx), Some(1));
+    rig.press("tab", cx);
+    assert_eq!(cursor(cx), Some(0), "it wraps around");
+    rig.press("shift-tab", cx);
+    assert_eq!(cursor(cx), Some(1));
+
+    // The reply, which is first, moves a quarter hour later; the report
+    // flows around it, and the keys stay with the reply.
+    rig.press("shift-tab", cx);
+    rig.press("alt-down", cx);
+    let plan = rig.plan(cx);
+    assert_eq!(plan[0], ("Reply to Priya".into(), "Mon 09:15-09:45".into()));
+    assert_eq!(
+        plan[1],
+        ("Quarterly report".into(), "Mon 09:50-10:50".into())
+    );
+    assert_eq!(cursor(cx), Some(0));
+    rig.press("alt-up", cx);
+    assert_eq!(rig.plan(cx)[0].1, "Mon 09:00-09:30");
+
+    rig.press("delete", cx);
+    let plan = rig.plan(cx);
+    assert_eq!(plan.len(), 1);
+    assert_eq!(plan[0].0, "Quarterly report");
+    rig.no_write();
+    // Delete is not "delete the selected event" here.
+    assert_eq!(rig.shown_view(cx), ViewKind::Week);
+}
+
+#[gpui_kit::test]
+fn space_takes_or_leaves_the_free_slot_the_keys_are_on(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.set_clock(at(monday(), 8, 30), cx);
+    rig.press("f", cx);
+    let before = rig.share_text(cx);
+    rig.press("tab", cx);
+    rig.press("space", cx);
+    let after = rig.share_text(cx);
+    assert_eq!(after.lines().count(), before.lines().count() - 1);
+    assert!(!after.starts_with(&before.lines().next().unwrap().to_owned()));
+    rig.press("space", cx);
+    assert_eq!(rig.share_text(cx), before);
+    // Delete leaves it too.
+    rig.press("delete", cx);
+    assert_eq!(rig.share_text(cx), after);
+}
+
+#[gpui_kit::test]
 fn the_plan_can_be_asked_again_for_another_range(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     seed_plan(&rig, cx);
@@ -643,4 +702,15 @@ fn the_contexts_of_a_mode_are_the_usual_ones_and_the_mode() {
         GRID_IN_MODE,
         format!("{} {MODE_CONTEXT}", crate::keys::GRID_CONTEXT)
     );
+}
+
+#[test]
+fn a_drawn_stretch_covers_at_least_the_step_it_began_in() {
+    use crate::ui::planner::drawn_range;
+    let time = |h: u32, m: u32| monday().and_hms_opt(h, m, 0).unwrap();
+    let start = time(9, 30);
+    assert_eq!(drawn_range(start, start), (start, time(9, 45)));
+    assert_eq!(drawn_range(start, time(10, 30)), (start, time(10, 30)));
+    // Dragging upwards keeps the step the press was in.
+    assert_eq!(drawn_range(start, time(9, 0)), (time(9, 0), time(9, 45)));
 }

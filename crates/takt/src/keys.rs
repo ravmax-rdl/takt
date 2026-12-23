@@ -45,7 +45,13 @@ gpui_kit::actions!(
         PlanDay,
         ShareFree,
         PlannerConfirm,
-        PlannerCancel
+        PlannerCancel,
+        PlannerNext,
+        PlannerPrevious,
+        PlannerToggle,
+        PlannerRemove,
+        PlannerEarlier,
+        PlannerLater
     ]
 );
 
@@ -97,6 +103,10 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("Shift P", "Plan my day"),
             ("F", "Share free time"),
             ("Enter", "Add the plan, or copy the text"),
+            ("Tab", "Next proposal or free slot"),
+            ("Space", "Take or leave a free slot"),
+            ("Alt ↑ ↓", "Move a proposal by 15 minutes"),
+            ("Del", "Drop a proposal"),
             ("Esc", "Leave plan or share"),
         ],
     ),
@@ -210,5 +220,16 @@ pub fn bind(cx: &mut App) {
             PlannerConfirm,
             Some(crate::ui::planner::MODE_CONTEXT),
         ),
+    ]);
+    // Moving through what plan and share show, by key.
+    let mode = Some(crate::ui::planner::MODE_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("tab", PlannerNext, mode),
+        KeyBinding::new("shift-tab", PlannerPrevious, mode),
+        KeyBinding::new("space", PlannerToggle, mode),
+        KeyBinding::new("delete", PlannerRemove, mode),
+        KeyBinding::new("backspace", PlannerRemove, mode),
+        KeyBinding::new("alt-up", PlannerEarlier, mode),
+        KeyBinding::new("alt-down", PlannerLater, mode),
     ]);
 }

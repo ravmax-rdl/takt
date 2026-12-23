@@ -1073,6 +1073,12 @@ impl Render for MainView {
             })
             .on_action(cx.listener(Self::on_planner_cancel))
             .on_action(cx.listener(Self::on_planner_confirm))
+            .on_action(cx.listener(Self::on_planner_next))
+            .on_action(cx.listener(Self::on_planner_previous))
+            .on_action(cx.listener(Self::on_planner_toggle))
+            .on_action(cx.listener(Self::on_planner_remove))
+            .on_action(cx.listener(Self::on_planner_earlier))
+            .on_action(cx.listener(Self::on_planner_later))
             .on_action(cx.listener(|this, _: &PlanDay, window, cx| {
                 this.start_plan(crate::plan::Reach::Day, window, cx)
             }))

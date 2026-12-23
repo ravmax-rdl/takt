@@ -55,6 +55,8 @@ pub struct Ghost {
     pub kind: GhostKind,
     pub part: Option<(u32, u32)>,
     pub pinned: bool,
+    /// The keys are on it.
+    pub focused: bool,
 }
 
 /// Free time the share mode shows.
@@ -64,6 +66,8 @@ pub struct Light {
     pub end: NaiveDateTime,
     pub picked: bool,
     pub custom: bool,
+    /// The keys are on it.
+    pub focused: bool,
 }
 
 /// What the day columns draw on top of the events, besides the events.
@@ -104,6 +108,7 @@ impl MainView {
                 kind: GhostKind::Carried,
                 part: None,
                 pinned: false,
+                focused: false,
             });
         }
         match &self.planner.mode {
@@ -123,6 +128,7 @@ impl MainView {
                         kind: GhostKind::Proposal,
                         part: placement.part,
                         pinned: placement.pinned,
+                        focused: mode.cursor == Some(index),
                     });
                 }
             }
@@ -135,6 +141,7 @@ impl MainView {
                             end,
                             picked: slot.picked,
                             custom: slot.custom,
+                            focused: mode.cursor == Some(slot.span),
                         });
                     }
                 }
@@ -189,7 +196,17 @@ pub(super) fn lights(
             format_time(light.start.time(), state.use_24h),
             format_time(light.end.time(), state.use_24h)
         );
-        let base = if light.picked {
+        let base = if light.focused {
+            // Where the keys are: a solid edge, whether taken or not.
+            base.bg(if light.picked {
+                t.accent_subtle
+            } else {
+                t.bg_hover
+            })
+            .border_color(t.accent)
+            .text_color(t.accent_text)
+            .shadow_sm()
+        } else if light.picked {
             base.bg(t.accent_subtle)
                 .border_color(t.accent.opacity(0.55))
                 .text_color(t.accent_text)
@@ -294,7 +311,9 @@ fn ghost_element(
         .map(|d| {
             // Over the surface, so what is under the block does not show.
             let fill = t.bg_surface.blend(t.accent_subtle);
-            if proposal {
+            if proposal && ghost.focused {
+                d.border_color(t.accent).bg(fill).shadow_md()
+            } else if proposal {
                 d.border_dashed().border_color(t.accent).bg(fill)
             } else {
                 d.border_color(t.accent).bg(fill).shadow_md()

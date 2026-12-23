@@ -25,7 +25,10 @@ use crate::config::PlanSettings;
 use crate::draft::{DraftTime, EventDraft, local_instant};
 use crate::entry::format_minutes;
 use crate::free::{self, Span};
-use crate::keys::{PlannerCancel, PlannerConfirm};
+use crate::keys::{
+    PlannerCancel, PlannerConfirm, PlannerEarlier, PlannerLater, PlannerNext, PlannerPrevious,
+    PlannerRemove, PlannerToggle,
+};
 use crate::plan::{self, Pin, Plan, PlanInput, Reach};
 use crate::share::{self, Format, Style};
 use crate::tasks::TaskRef;
@@ -149,6 +152,8 @@ pub(super) struct PlanMode {
     pub adding: Option<Adding>,
     /// What went wrong with the last Add.
     pub error: Option<String>,
+    /// The proposal the keys act on.
+    pub cursor: Option<usize>,
 }
 
 pub(super) struct Moving {
@@ -181,6 +186,7 @@ impl PlanMode {
             moving: None,
             adding: None,
             error: None,
+            cursor: None,
         }
     }
 
@@ -210,6 +216,8 @@ pub(super) struct ShareMode {
     pub drawing: Option<(NaiveDateTime, NaiveDateTime)>,
     /// The zones the second one cycles through.
     pub zones: Vec<Tz>,
+    /// The slot the keys act on.
+    pub cursor: Option<Span>,
 }
 
 /// Where "Share free time" starts from.
@@ -479,6 +487,8 @@ impl MainView {
             pins: &mode.pins,
             dropped: &mode.dropped,
         });
+        let count = mode.plan.placements.len();
+        mode.cursor = mode.cursor.filter(|cursor| *cursor < count);
         cx.notify();
     }
 
@@ -559,7 +569,6 @@ impl MainView {
     }
 
     fn plan_move_end(&mut self, cx: &mut Context<Self>) {
-        let tz = self.model.read(cx).tz;
         let Some(mode) = self.plan_mode_mut() else {
             return;
         };
@@ -570,20 +579,37 @@ impl MainView {
             cx.notify();
             return;
         }
-        let Some(placement) = mode.plan.placements.get(moving.index).cloned() else {
+        self.pin_to(moving.index, moving.start, cx);
+    }
+
+    /// Puts proposal `index` at `start`, where it stays whatever else changes.
+    fn pin_to(&mut self, index: usize, start: NaiveDateTime, cx: &mut Context<Self>) {
+        let tz = self.model.read(cx).tz;
+        let Some(mode) = self.plan_mode_mut() else {
             return;
         };
-        let start = instant(moving.start, tz);
+        let Some(placement) = mode.plan.placements.get(index).cloned() else {
+            return;
+        };
+        let start = instant(start, tz);
         let span = Span::new(start, start + (placement.span.end - placement.span.start));
         // The block it was, when it was one the person had placed already.
         mode.pins
             .retain(|pin| !(pin.task == placement.task && pin.span == placement.span));
         mode.pins.push(Pin {
-            task: placement.task,
+            task: placement.task.clone(),
             title: placement.title,
             span,
         });
         self.replan(cx);
+        // The cursor follows it to where it went.
+        if let Some(mode) = self.plan_mode_mut() {
+            mode.cursor = mode
+                .plan
+                .placements
+                .iter()
+                .position(|p| p.task == placement.task && p.span == span);
+        }
     }
 
     /// Enter or Add: every proposal becomes an event.
@@ -986,6 +1012,7 @@ impl MainView {
             style: Style::Plain,
             drawing: None,
             zones: share::zone_choices(tz, configured),
+            cursor: None,
         }));
         self.planner.carrying = None;
         if let Some(day) = show {
@@ -1283,5 +1310,195 @@ impl MainView {
     #[cfg(test)]
     pub(super) fn plan_days(&self) -> Option<(NaiveDate, NaiveDate)> {
         self.plan_mode().map(|mode| mode.days)
+    }
+}
+
+// ---- By key ----
+
+impl MainView {
+    /// What Tab walks over, in time order: the proposals, or the free slots
+    /// and stretches, that are on the shown days. Plan gives indexes of
+    /// placements, share of slots.
+    fn cursor_targets(&self, cx: &App) -> Vec<usize> {
+        let model = self.model.read(cx);
+        let (tz, from, to) = (model.tz, model.from, model.to);
+        let shown = |start: DateTime<Utc>| {
+            let day = start.with_timezone(&tz).date_naive();
+            day >= from && day < to
+        };
+        match &self.planner.mode {
+            Mode::Off => Vec::new(),
+            Mode::Plan(mode) => (0..mode.plan.placements.len())
+                .filter(|ix| shown(mode.plan.placements[*ix].span.start))
+                .collect(),
+            Mode::Share(mode) => (0..mode.slots.len())
+                .filter(|ix| {
+                    let slot = &mode.slots[*ix];
+                    (slot.custom || slot.span.minutes() >= i64::from(mode.min_minutes))
+                        && shown(slot.span.start)
+                })
+                .collect(),
+        }
+    }
+
+    /// Where the keys are, as an index into `cursor_targets`.
+    fn cursor_position(&self, targets: &[usize]) -> Option<usize> {
+        let at = match &self.planner.mode {
+            Mode::Off => return None,
+            Mode::Plan(mode) => mode.cursor,
+            Mode::Share(mode) => mode
+                .cursor
+                .and_then(|span| mode.slots.iter().position(|slot| slot.span == span)),
+        }?;
+        targets.iter().position(|target| *target == at)
+    }
+
+    fn step_cursor(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let targets = self.cursor_targets(cx);
+        if targets.is_empty() {
+            return;
+        }
+        let len = targets.len() as isize;
+        let next = match self.cursor_position(&targets) {
+            Some(ix) => (ix as isize + delta).rem_euclid(len),
+            None if delta >= 0 => 0,
+            None => len - 1,
+        };
+        let target = targets[next as usize];
+        match &mut self.planner.mode {
+            Mode::Plan(mode) => mode.cursor = Some(target),
+            Mode::Share(mode) => mode.cursor = Some(mode.slots[target].span),
+            Mode::Off => {}
+        }
+        self.reveal_cursor(cx);
+        cx.notify();
+    }
+
+    /// Scrolls the hours so what the keys are on can be seen.
+    fn reveal_cursor(&mut self, cx: &mut Context<Self>) {
+        let tz = self.model.read(cx).tz;
+        let start = match &self.planner.mode {
+            Mode::Plan(mode) => mode
+                .cursor
+                .and_then(|ix| mode.plan.placements.get(ix))
+                .map(|p| p.span.start),
+            Mode::Share(mode) => mode.cursor.map(|span| span.start),
+            Mode::Off => None,
+        };
+        let (Some(start), height) = (start, f32::from(self.grid_scroll.bounds().size.height))
+        else {
+            return;
+        };
+        if height <= 0. {
+            return;
+        }
+        let top = f32::from(
+            u16::try_from(start.with_timezone(&tz).time().num_seconds_from_midnight() / 60)
+                .unwrap_or(0),
+        ) / 60.
+            * crate::ui::look::hour_height(cx);
+        let seen = -f32::from(self.grid_scroll.offset().y);
+        // The bar covers the bottom of the hours.
+        if top < seen + 24. || top > seen + height - 150. {
+            self.grid_scroll
+                .set_offset(point(px(0.), px(-(top - 90.).max(0.))));
+        }
+    }
+
+    pub(super) fn on_planner_next(
+        &mut self,
+        _: &PlannerNext,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.step_cursor(1, cx);
+    }
+
+    pub(super) fn on_planner_previous(
+        &mut self,
+        _: &PlannerPrevious,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.step_cursor(-1, cx);
+    }
+
+    /// Space: takes or leaves the free slot the keys are on.
+    pub(super) fn on_planner_toggle(
+        &mut self,
+        _: &PlannerToggle,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(mode) = self.share_mode_mut()
+            && let Some(span) = mode.cursor
+            && let Some(slot) = mode.slots.iter_mut().find(|slot| slot.span == span)
+        {
+            slot.picked = !slot.picked;
+            cx.notify();
+        }
+    }
+
+    /// Delete: drops the proposal the keys are on; in share, leaves the slot,
+    /// or removes a stretch drawn by hand.
+    pub(super) fn on_planner_remove(
+        &mut self,
+        _: &PlannerRemove,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(index) = self.plan_mode().and_then(|mode| mode.cursor) {
+            return self.plan_drop(index, cx);
+        }
+        if let Some(mode) = self.share_mode_mut()
+            && let Some(span) = mode.cursor
+            && let Some(ix) = mode.slots.iter().position(|slot| slot.span == span)
+        {
+            if mode.slots[ix].custom {
+                mode.slots.remove(ix);
+                mode.cursor = None;
+            } else {
+                mode.slots[ix].picked = false;
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn on_planner_earlier(
+        &mut self,
+        _: &PlannerEarlier,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.nudge(-SNAP_MINUTES, cx);
+    }
+
+    pub(super) fn on_planner_later(
+        &mut self,
+        _: &PlannerLater,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.nudge(SNAP_MINUTES, cx);
+    }
+
+    /// Moves the proposal the keys are on, and pins it there.
+    fn nudge(&mut self, minutes: i64, cx: &mut Context<Self>) {
+        let tz = self.model.read(cx).tz;
+        let Some(mode) = self.plan_mode() else {
+            return;
+        };
+        if mode.adding.is_some() {
+            return;
+        }
+        let Some(index) = mode.cursor else {
+            return;
+        };
+        let Some(placement) = mode.plan.placements.get(index) else {
+            return;
+        };
+        let start = placement.span.start.with_timezone(&tz).naive_local();
+        self.pin_to(index, start + TimeDelta::minutes(minutes), cx);
+        self.reveal_cursor(cx);
     }
 }

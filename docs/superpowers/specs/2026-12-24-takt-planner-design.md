@@ -17,6 +17,8 @@ Three features that share one piece of logic: the free time of a working day.
 - Busy time is read on the background executor from `Store::occurrences`, which now says whether an event is free (`transparency`) or out of office. Planned tasks come from `Store::task_links`, a scan for the two private properties.
 - A press on a task only records itself in the panel (`pressed`); the main view looks at it when the pointer moves, so a click stays a click and no event has to travel in between.
 
+- By key, in the `Planning` context: Tab and Shift+Tab walk the proposals or free slots, Alt+Up/Down move a proposal by 15 minutes, Space takes or leaves a slot, Delete drops a proposal or leaves a slot. The cursor scrolls the hours to the item.
+
 ## Limits
 
 - Estimates are read from the title or notes only; a task's notes are not on the grid's chips.
@@ -24,5 +26,5 @@ Three features that share one piece of logic: the free time of a working day.
 - A split task's parts are placed together; dragging one part pins that part and re-plans the remainder.
 - Proposals are not offered over a declined event or one marked free, by the rule for busy time, so they can lie on top of one.
 - Share mode lights only the shown days. "Next 5 working days" may include days outside the shown week: they are in the text but cannot be toggled.
-- The calendar is not scrolled while dragging near its edge.
+- The calendar is not scrolled while dragging near its edge. Drawing your own stretch in share mode has no key.
 - The planner reads the clock only when it starts a plan and when a plan is worked out again.

@@ -168,6 +168,8 @@ Mon 28 Dec  09:00–12:00
 (times in GMT+5:30)
 ```
 
+Everything also works by keyboard: in plan, `Tab` walks the proposals, `Alt+↑` / `Alt+↓` moves one by 15 minutes and `Delete` drops it; in share, `Tab` walks the free slots, `Space` takes or leaves one and `Delete` leaves it. A stretch drawn by hand is removed with `Delete`.
+
 A task's time is written in its title or notes: `~45m`, `(1h)` or `1h30`. It shows as a small label in the panel and is left out of the event's title. A task with none takes 30 minutes. While plan or share is on, the calendar's own clicks and drags are off and the title bar says which mode it is.
 
 What counts as busy: a timed event you have not declined and have not marked as free. An all-day event blocks nothing, except out of office. Free time is within your working hours, from now on for today. These are the defaults, in `config.toml`:
