@@ -213,3 +213,54 @@ fn day_start_utc_skips_missing_midnight() {
         Utc.with_ymd_and_hms(2026, 9, 6, 4, 0, 0).unwrap()
     );
 }
+
+#[test]
+fn reset_account_sync_keeps_the_local_show_hide_choice() {
+    let mut store = with_account();
+    store
+        .apply_calendar_list_page(
+            "acc",
+            &[
+                cal(json!({"id": "shown", "selected": false})),
+                cal(json!({"id": "hidden_by_me", "selected": true})),
+                cal(json!({"id": "untouched", "selected": true})),
+            ],
+            Some("cl1"),
+        )
+        .unwrap();
+    store
+        .set_calendar_visible("acc", "shown", Some(true))
+        .unwrap();
+    store
+        .set_calendar_visible("acc", "hidden_by_me", Some(false))
+        .unwrap();
+    store.reset_account_sync("acc").unwrap();
+    assert_eq!(store.calendar_list_sync_token("acc").unwrap(), None);
+    // The full list that follows brings every calendar back.
+    store
+        .apply_calendar_list_page(
+            "acc",
+            &[
+                cal(json!({"id": "shown", "selected": false})),
+                cal(json!({"id": "hidden_by_me", "selected": true})),
+                cal(json!({"id": "untouched", "selected": true})),
+            ],
+            Some("cl2"),
+        )
+        .unwrap();
+    let visible: Vec<_> = store
+        .calendars(Some("acc"))
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.calendar_id, c.visible))
+        .collect();
+    assert!(visible.contains(&("shown".to_owned(), true)), "{visible:?}");
+    assert!(
+        visible.contains(&("hidden_by_me".to_owned(), false)),
+        "{visible:?}"
+    );
+    assert!(
+        visible.contains(&("untouched".to_owned(), true)),
+        "{visible:?}"
+    );
+}

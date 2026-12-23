@@ -1,7 +1,9 @@
 //! Reading and writing the dates, times and durations typed into the editor.
 //! Pure: no GPUI types.
 
-use chrono::{Datelike as _, NaiveDate, NaiveTime, TimeDelta, Timelike as _, Weekday};
+use chrono::{
+    Datelike as _, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike as _, Weekday,
+};
 
 /// "20 Oct 2026": what the editor shows, and one of the forms it reads.
 pub fn format_date(date: NaiveDate) -> String {
@@ -108,7 +110,9 @@ pub fn parse_date(text: &str, today: NaiveDate) -> Option<NaiveDate> {
             let this_year = NaiveDate::from_ymd_opt(today.year(), month, day);
             match this_year {
                 Some(date) if date >= today - TimeDelta::days(92) => Some(date),
-                _ => NaiveDate::from_ymd_opt(today.year() + 1, month, day),
+                // A leap day can be years away.
+                _ => (1..=8)
+                    .find_map(|ahead| NaiveDate::from_ymd_opt(today.year() + ahead, month, day)),
             }
         }
     }
@@ -131,13 +135,20 @@ pub fn parse_time(text: &str) -> Option<NaiveTime> {
         } else {
             (text.as_str(), None)
         };
+    // Only ASCII digits: anything else would also break the split below.
+    let number = |text: &str| {
+        text.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| text.parse::<u32>().ok())
+            .flatten()
+    };
     let (hour, minute) = match digits.split_once([':', '.']) {
-        Some((h, m)) => (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?),
-        None if digits.len() >= 3 && digits.len() <= 4 => {
+        Some((h, m)) => (number(h)?, number(m)?),
+        None if digits.is_ascii() && (3..=4).contains(&digits.len()) => {
             let (h, m) = digits.split_at(digits.len() - 2);
-            (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?)
+            (number(h)?, number(m)?)
         }
-        None => (digits.parse::<u32>().ok()?, 0),
+        None => (number(digits)?, 0),
     };
     let hour = match half {
         Some(_) if hour == 0 || hour > 12 => return None,
@@ -164,11 +175,12 @@ pub fn format_minutes(minutes: i64) -> String {
     }
 }
 
-/// The next half hour after `now`, for a new event's start.
-pub fn next_half_hour(now: NaiveTime) -> NaiveTime {
+/// The next half hour after `now`, for a new event's start. After 23:30 it is
+/// midnight of the next day.
+pub fn next_half_hour(now: NaiveDateTime) -> NaiveDateTime {
     let minutes = now.hour() * 60 + now.minute();
     let next = (minutes / 30 + 1) * 30;
-    NaiveTime::from_hms_opt((next / 60).min(23), next % 60, 0).unwrap_or(now)
+    now.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(next.into())
 }
 
 /// A reminder's lead time split into the largest unit that divides it.
@@ -338,11 +350,17 @@ mod tests {
 
     #[test]
     fn new_events_start_on_the_next_half_hour() {
-        assert_eq!(next_half_hour(t(9, 0)), t(9, 30));
-        assert_eq!(next_half_hour(t(9, 29)), t(9, 30));
-        assert_eq!(next_half_hour(t(9, 30)), t(10, 0));
-        assert_eq!(next_half_hour(t(23, 10)), t(23, 30));
-        assert_eq!(next_half_hour(t(23, 45)), t(23, 0));
+        let at = |day: u32, h: u32, m: u32| d(2026, 11, day).and_time(t(h, m));
+        assert_eq!(next_half_hour(at(11, 9, 0)), at(11, 9, 30));
+        assert_eq!(next_half_hour(at(11, 9, 29)), at(11, 9, 30));
+        assert_eq!(next_half_hour(at(11, 9, 30)), at(11, 10, 0));
+        assert_eq!(next_half_hour(at(11, 23, 10)), at(11, 23, 30));
+        // Not 23:00 of the same day, which has gone by.
+        assert_eq!(next_half_hour(at(11, 23, 45)), at(12, 0, 0));
+        assert_eq!(
+            next_half_hour(at(30, 23, 30)),
+            d(2026, 12, 1).and_time(t(0, 0))
+        );
     }
 
     #[test]
@@ -358,5 +376,27 @@ mod tests {
         assert_eq!(join_minutes("5", Unit::Weeks), None);
         assert_eq!(join_minutes("x", Unit::Minutes), None);
         assert_eq!(Unit::Weeks.next(), Unit::Minutes);
+    }
+
+    #[test]
+    fn non_ascii_times_are_refused_not_a_crash() {
+        for text in [
+            "\u{e9}9",
+            "\u{e9}\u{e9}",
+            "9\u{e9}",
+            "\u{ff11}\u{ff12}",
+            "\u{663}\u{660}",
+        ] {
+            assert_eq!(parse_time(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_leap_day_finds_the_next_leap_year() {
+        // 2025 and 2026 and 2027 have no 29 Feb; 2028 does.
+        assert_eq!(parse_date("29 Feb", d(2025, 3, 15)), Some(d(2028, 2, 29)));
+        // After this year's 29 Feb is more than three months back.
+        assert_eq!(parse_date("29 Feb", d(2024, 6, 1)), Some(d(2028, 2, 29)));
+        assert_eq!(parse_date("29 Feb", d(2024, 2, 1)), Some(d(2024, 2, 29)));
     }
 }
