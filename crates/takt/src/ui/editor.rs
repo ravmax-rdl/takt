@@ -29,6 +29,7 @@ use crate::entry::{
     Unit, format_date, format_time, join_minutes, parse_date, parse_time, split_minutes,
 };
 use crate::keys::{CancelEdit, EDITOR_CONTEXT, SaveEdit};
+use crate::series::SeriesOf;
 
 pub const EDITOR_WIDTH: f32 = 420.;
 
@@ -54,6 +55,9 @@ pub struct Existing {
     pub original: Value,
     /// Set for an occurrence of a series.
     pub instance: Option<InstanceOf>,
+    /// Set for an occurrence whose series is in the cache: the change can
+    /// then also be made to the following or to all events.
+    pub series: Option<SeriesOf>,
 }
 
 pub struct EditorSetup {

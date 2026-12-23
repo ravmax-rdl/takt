@@ -18,13 +18,16 @@ use takt_sync::{Command, InstanceOf, WriteError, WriteOp, WriteOutcome, WriteReq
 
 use crate::agenda::{DEFAULT_COLOR, RowKey, parse_hex};
 use crate::draft::{
-    DraftTime, EventDraft, base_of, has_guests_to_notify, local_instant, occurrence_raw,
+    DraftTime, EventDraft, base_of, exception_raw, has_guests_to_notify, local_instant,
+    occurrence_raw,
 };
 use crate::entry::next_half_hour;
 use crate::grid::Chip;
 use crate::model::Snapshot;
+use crate::series::{self, Edit, Facts, Occurrence, Scope, SeriesOf};
 use crate::ui::editor::{CalendarChoice, EditorEvent, EditorSetup, EventEditor, Existing};
 use crate::ui::main_view::{MainView, find_chip};
+use crate::ui::scope_prompt::{self, Dismissed, Picked, PromptSetup};
 use crate::ui::time_grid::HOUR_HEIGHT;
 use crate::view::ViewKind;
 
@@ -233,6 +236,10 @@ fn event_colors(palettes: &HashMap<String, ColorPalette>) -> HashMap<String, Vec
 /// What a change needs from the cache.
 pub(super) struct Read {
     raw: Option<Value>,
+    /// The series of a changed occurrence, which has a row of its own.
+    series: Option<Value>,
+    /// The rows of the series' changed and deleted occurrences.
+    exceptions: Vec<Value>,
     palettes: HashMap<String, ColorPalette>,
 }
 
@@ -242,21 +249,52 @@ fn read_for_edit(
     accounts: &[String],
 ) -> Result<Read, StoreError> {
     let store = Store::open_read_only(db)?;
+    let mut series = None;
+    let mut exceptions = Vec::new();
     let raw = match event {
-        Some((account, calendar, id)) => store.event_raw(&account, &calendar, &id)?,
+        Some((account, calendar, id)) => {
+            let raw = store.event_raw(&account, &calendar, &id)?;
+            if let Some(row) = &raw {
+                // A changed occurrence has a row of its own; its series is
+                // read too, so the change can reach the other occurrences.
+                let series_id = if row["recurrence"].as_array().is_some_and(|r| !r.is_empty()) {
+                    Some(id.clone())
+                } else {
+                    row["recurringEventId"].as_str().map(str::to_owned)
+                };
+                if let Some(series_id) = series_id {
+                    if series_id != id {
+                        series = store.event_raw(&account, &calendar, &series_id)?;
+                    }
+                    exceptions = store.exception_raws(&account, &calendar, &series_id)?;
+                }
+            }
+            raw
+        }
         None => None,
     };
     let mut palettes = HashMap::new();
     for account in accounts {
         palettes.insert(account.clone(), store.palette(account)?);
     }
-    Ok(Read { raw, palettes })
+    Ok(Read {
+        raw,
+        series,
+        exceptions,
+        palettes,
+    })
 }
 
 /// The event as writes see it. An occurrence the series generates has no
 /// row of its own: it is read as the series with that occurrence's times and
-/// written through its instance ID.
-pub(super) fn prepare(raw: Option<Value>, event: &EventRef) -> Result<Existing, String> {
+/// written through its instance ID. `series` is the series of a changed
+/// occurrence, which has a row of its own.
+pub(super) fn prepare(
+    raw: Option<Value>,
+    series: Option<Value>,
+    exceptions: Vec<Value>,
+    event: &EventRef,
+) -> Result<Existing, String> {
     let raw = raw.ok_or("This event is no longer in takt's cache.")?;
     let repeats = raw["recurrence"]
         .as_array()
@@ -275,13 +313,36 @@ pub(super) fn prepare(raw: Option<Value>, event: &EventRef) -> Result<Existing, 
                 series_id: event.event_id.clone(),
                 original_start: event.start,
             }),
+            series: Some(SeriesOf {
+                id: event.event_id.clone(),
+                raw,
+                original_start: event.start,
+                exceptions,
+            }),
         });
     }
+    // Without its series in the cache, a changed occurrence is edited as
+    // the single event it also is.
+    let of = series
+        .filter(|series| series["recurrence"].is_array())
+        .and_then(|series| {
+            Some(SeriesOf {
+                id: raw["recurringEventId"].as_str()?.to_owned(),
+                original_start: series::when_of(&raw["originalStartTime"])?,
+                raw: series,
+                exceptions,
+            })
+        });
+    let original = match &of {
+        Some(of) => exception_raw(&raw, &of.raw),
+        None => raw,
+    };
     Ok(Existing {
         event_id: event.event_id.clone(),
-        etag: raw["etag"].as_str().map(str::to_owned),
-        original: raw,
+        etag: original["etag"].as_str().map(str::to_owned),
+        original,
         instance: None,
+        series: of,
     })
 }
 
@@ -381,6 +442,20 @@ fn confirm(
             )
             .on_close(on_close)
     });
+}
+
+/// A change to an occurrence of a series made without the editor, kept
+/// while the scope is asked.
+struct Quick {
+    event: EventRef,
+    existing: Existing,
+    /// The occurrence as changed. `None` deletes.
+    draft: Option<EventDraft>,
+    reply: bool,
+    title: String,
+    /// What to say when it fails, e.g. "The event was not moved".
+    failed: &'static str,
+    closes_editor: bool,
 }
 
 impl MainView {
@@ -575,15 +650,16 @@ impl MainView {
                 let model = view.model.read(cx);
                 let (tz, today, use_24h) = (model.tz, model.today(), model.snapshot.use_24h);
                 let calendars = calendar_choices(&model.snapshot, Some(&event.account_id));
-                let prepared = prepare(read.raw, &event).and_then(|existing| {
-                    let draft = EventDraft::from_raw(&existing.original, tz)
-                        .ok_or("This event has no time takt can read.")?;
-                    let calendar = calendars
-                        .iter()
-                        .position(|c| c.calendar_id == event.calendar_id)
-                        .ok_or("This calendar is read-only.")?;
-                    Ok((existing, draft, calendar))
-                });
+                let prepared =
+                    prepare(read.raw, read.series, read.exceptions, &event).and_then(|existing| {
+                        let draft = EventDraft::from_raw(&existing.original, tz)
+                            .ok_or("This event has no time takt can read.")?;
+                        let calendar = calendars
+                            .iter()
+                            .position(|c| c.calendar_id == event.calendar_id)
+                            .ok_or("This calendar is read-only.")?;
+                        Ok((existing, draft, calendar))
+                    });
                 let (existing, draft, calendar) = match prepared {
                     Ok(prepared) => prepared,
                     Err(message) => return view.notice(message, window, cx),
@@ -794,6 +870,111 @@ impl MainView {
         .detach();
     }
 
+    /// Asks which events of the series a quick change applies to, then
+    /// sends it. A dismissed prompt removes a drag's preview.
+    fn ask_scope(&mut self, quick: Quick, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(of) = quick.existing.series.clone() else {
+            return;
+        };
+        let tz = self.model.read(cx).tz;
+        let facts = match &quick.draft {
+            Some(draft) => Facts {
+                reply: quick.reply,
+                ..series::facts(&quick.existing.original, draft, tz)
+            },
+            None => Facts::default(),
+        };
+        let offered = series::scopes(&of, facts);
+        let setup = PromptSetup {
+            title: quick.title.clone(),
+            note: quick
+                .draft
+                .as_ref()
+                .and_then(|_| series::note(facts, &offered)),
+            scopes: offered,
+            guests: !quick.reply && has_guests_to_notify(&quick.existing.original),
+            notify: true,
+        };
+        let this = cx.entity().downgrade();
+        let picked: Picked = {
+            let this = this.clone();
+            Rc::new(move |scope, notify, window, cx| {
+                let _ = this.update(cx, |view, cx| {
+                    view.send_quick(&quick, &of, scope, notify, window, cx)
+                });
+            })
+        };
+        let dismissed: Dismissed = Rc::new(move |_, cx| {
+            let _ = this.update(cx, |view, cx| {
+                view.drag = None;
+                cx.notify();
+            });
+        });
+        scope_prompt::ask(setup, picked, dismissed, window, cx);
+    }
+
+    fn send_quick(
+        &mut self,
+        quick: &Quick,
+        of: &SeriesOf,
+        scope: Scope,
+        notify: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tz = self.model.read(cx).tz;
+        let existing = &quick.existing;
+        let new_id = takt_google::new_event_id();
+        let op = match &quick.draft {
+            None => match scope {
+                Scope::This => Ok(Some(WriteOp::Delete {
+                    event_id: existing.event_id.clone(),
+                    instance: existing.instance.clone(),
+                })),
+                Scope::Following => series::end_before(of, tz).map(Some).ok_or_else(|| {
+                    "takt cannot end this repeat rule. Change it in Google Calendar.".to_owned()
+                }),
+                Scope::All => Ok(Some(series::delete_all(of))),
+            },
+            Some(draft) => series::write(
+                scope,
+                &Edit {
+                    series: of,
+                    occurrence: Occurrence {
+                        id: &existing.event_id,
+                        etag: existing.etag.as_deref(),
+                        raw: &existing.original,
+                    },
+                    draft,
+                    display: tz,
+                    request_id: "",
+                    new_id: &new_id,
+                    move_to: None,
+                },
+            ),
+        };
+        match op {
+            Ok(Some(op)) => self.send_write(
+                quick.event.account_id.clone(),
+                quick.event.calendar_id.clone(),
+                op,
+                notify,
+                Pending::Quick {
+                    failed: quick.failed,
+                    closes_editor: quick.closes_editor,
+                },
+            ),
+            Ok(None) => {
+                self.drag = None;
+                cx.notify();
+            }
+            Err(message) => {
+                self.drag = None;
+                self.notice(message, window, cx);
+            }
+        }
+    }
+
     /// Asks, then deletes an event that is on screen. An occurrence of a
     /// series is deleted on its own.
     pub(crate) fn delete_event(
@@ -810,7 +991,7 @@ impl MainView {
             window,
             cx,
             move |view, read, window, cx| {
-                let existing = match prepare(read.raw, &event) {
+                let existing = match prepare(read.raw, read.series, read.exceptions, &event) {
                     Ok(existing) => existing,
                     Err(message) => return view.notice(message, window, cx),
                 };
@@ -822,6 +1003,21 @@ impl MainView {
                     "The event is deleted from Google Calendar."
                 };
                 let closes_editor = view.editing.as_ref() == Some(&event);
+                if existing.series.is_some() {
+                    return view.ask_scope(
+                        Quick {
+                            title: format!("Delete repeating event \"{}\"", event.title),
+                            event,
+                            existing,
+                            draft: None,
+                            reply: false,
+                            failed: "The event was not deleted",
+                            closes_editor,
+                        },
+                        window,
+                        cx,
+                    );
+                }
                 let op = WriteOp::Delete {
                     event_id: existing.event_id.clone(),
                     instance: existing.instance.clone(),
@@ -873,17 +1069,18 @@ impl MainView {
             cx,
             move |view, read, window, cx| {
                 let tz = view.model.read(cx).tz;
-                let prepared = prepare(read.raw, &event).and_then(|existing| {
-                    let mut draft = EventDraft::from_raw(&existing.original, tz)
-                        .ok_or("This event has no time takt can read.")?;
-                    let me = draft
-                        .guests
-                        .iter_mut()
-                        .find(|guest| guest.is_self)
-                        .ok_or("You are not a guest of this event.")?;
-                    me.response = response.to_owned();
-                    Ok((existing, draft))
-                });
+                let prepared =
+                    prepare(read.raw, read.series, read.exceptions, &event).and_then(|existing| {
+                        let mut draft = EventDraft::from_raw(&existing.original, tz)
+                            .ok_or("This event has no time takt can read.")?;
+                        let me = draft
+                            .guests
+                            .iter_mut()
+                            .find(|guest| guest.is_self)
+                            .ok_or("You are not a guest of this event.")?;
+                        me.response = response.to_owned();
+                        Ok((existing, draft))
+                    });
                 let (existing, draft) = match prepared {
                     Ok(prepared) => prepared,
                     Err(message) => return view.notice(message, window, cx),
@@ -891,6 +1088,21 @@ impl MainView {
                 let patch = draft.patch(&existing.original, tz, "");
                 if patch.as_object().is_none_or(|fields| fields.is_empty()) {
                     return;
+                }
+                if existing.series.is_some() {
+                    return view.ask_scope(
+                        Quick {
+                            title: format!("Reply to repeating event \"{}\"", event.title),
+                            event,
+                            existing,
+                            draft: Some(draft),
+                            reply: true,
+                            failed: "Your reply was not saved",
+                            closes_editor: false,
+                        },
+                        window,
+                        cx,
+                    );
                 }
                 view.send_write(
                     event.account_id.clone(),
@@ -926,12 +1138,13 @@ impl MainView {
             cx,
             move |view, read, window, cx| {
                 let tz = view.model.read(cx).tz;
-                let prepared = prepare(read.raw, &event).and_then(|existing| {
-                    let mut draft = EventDraft::from_raw(&existing.original, tz)
-                        .ok_or("This event has no time takt can read.")?;
-                    draft.time = moved.apply(draft.time, tz);
-                    Ok((existing, draft))
-                });
+                let prepared =
+                    prepare(read.raw, read.series, read.exceptions, &event).and_then(|existing| {
+                        let mut draft = EventDraft::from_raw(&existing.original, tz)
+                            .ok_or("This event has no time takt can read.")?;
+                        draft.time = moved.apply(draft.time, tz);
+                        Ok((existing, draft))
+                    });
                 let (existing, draft) = match prepared {
                     Ok(prepared) => prepared,
                     Err(message) => {
@@ -944,6 +1157,21 @@ impl MainView {
                     view.drag = None;
                     cx.notify();
                     return;
+                }
+                if existing.series.is_some() {
+                    return view.ask_scope(
+                        Quick {
+                            title: format!("Move repeating event \"{}\"", event.title),
+                            event,
+                            existing,
+                            draft: Some(draft),
+                            reply: false,
+                            failed: "The event was not moved",
+                            closes_editor: false,
+                        },
+                        window,
+                        cx,
+                    );
                 }
                 let guests = has_guests_to_notify(&existing.original);
                 let op = WriteOp::Update {
@@ -1321,12 +1549,12 @@ mod tests {
     #[test]
     fn a_single_event_is_written_by_its_own_id_and_etag() {
         let raw = json!({"id": "e1", "etag": "\"3\"", "summary": "Lunch"});
-        let existing = prepare(Some(raw.clone()), &event("e1", "e1")).unwrap();
+        let existing = prepare(Some(raw.clone()), None, Vec::new(), &event("e1", "e1")).unwrap();
         assert_eq!(existing.event_id, "e1");
         assert_eq!(existing.etag.as_deref(), Some("\"3\""));
         assert_eq!(existing.original, raw);
         assert!(existing.instance.is_none());
-        assert!(prepare(None, &event("e1", "e1")).is_err());
+        assert!(prepare(None, None, Vec::new(), &event("e1", "e1")).is_err());
     }
 
     #[test]
@@ -1337,7 +1565,7 @@ mod tests {
             "recurrence": ["RRULE:FREQ=WEEKLY"]
         });
         let occurrence = event("m", "m_20261027T120000Z");
-        let existing = prepare(Some(series.clone()), &occurrence).unwrap();
+        let existing = prepare(Some(series.clone()), None, Vec::new(), &occurrence).unwrap();
         assert_eq!(existing.event_id, "m_20261027T120000Z");
         assert_eq!(existing.etag, None);
         assert_eq!(
@@ -1350,7 +1578,7 @@ mod tests {
         assert_eq!(instance.original_start, occurrence.start);
 
         // A series takt could not expand is shown whole and is not editable here.
-        assert!(prepare(Some(series), &event("m", "m")).is_err());
+        assert!(prepare(Some(series), None, Vec::new(), &event("m", "m")).is_err());
     }
 
     #[test]
@@ -1360,7 +1588,7 @@ mod tests {
             "start": {"dateTime": "2026-10-27T14:00:00Z"}, "end": {"dateTime": "2026-10-27T15:00:00Z"}
         });
         let shown = event("m_20261027T120000Z", "m_20261027T120000Z");
-        let existing = prepare(Some(exception), &shown).unwrap();
+        let existing = prepare(Some(exception), None, Vec::new(), &shown).unwrap();
         assert_eq!(existing.etag.as_deref(), Some("\"5\""));
         assert!(existing.instance.is_none());
     }
@@ -1447,5 +1675,37 @@ mod tests {
         let choices = calendar_choices(&snapshot, Some("a"));
         assert!(choices[0].primary && !choices[1].primary);
         assert_eq!(choices[0].color, 0x9fe1e7);
+    }
+
+    #[test]
+    fn an_exception_without_its_series_is_edited_alone() {
+        let row = json!({
+            "id": "m_20261027T120000Z", "etag": "\"5\"", "recurringEventId": "m",
+            "originalStartTime": {"dateTime": "2026-10-27T12:00:00Z"},
+            "start": {"dateTime": "2026-10-28T12:00:00Z"},
+            "end": {"dateTime": "2026-10-28T13:00:00Z"}
+        });
+        let event = event("m_20261027T120000Z", "m_20261027T120000Z");
+        let alone = prepare(Some(row.clone()), None, Vec::new(), &event).unwrap();
+        assert!(alone.series.is_none() && alone.instance.is_none());
+        assert_eq!(alone.etag.as_deref(), Some("\"5\""));
+        assert!(alone.original.get("recurrence").is_none());
+
+        let series = json!({
+            "id": "m", "etag": "\"1\"",
+            "start": {"dateTime": "2026-10-06T12:00:00Z"},
+            "end": {"dateTime": "2026-10-06T13:00:00Z"},
+            "recurrence": ["RRULE:FREQ=WEEKLY"]
+        });
+        let with = prepare(Some(row), Some(series.clone()), Vec::new(), &event).unwrap();
+        let of = with.series.expect("the series is known");
+        assert_eq!(of.id, "m");
+        assert_eq!(
+            of.original_start,
+            When::At("2026-10-27T12:00:00Z".parse().unwrap()),
+            "where the rule placed it, not where it was moved to"
+        );
+        assert_eq!(with.original["recurrence"], series["recurrence"]);
+        assert_eq!(with.etag.as_deref(), Some("\"5\""), "its own etag");
     }
 }

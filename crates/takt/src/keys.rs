@@ -25,7 +25,13 @@ gpui_kit::actions!(
         EditEvent,
         DeleteEvent,
         SaveEdit,
-        CancelEdit
+        CancelEdit,
+        ScopeThis,
+        ScopeFollowing,
+        ScopeAll,
+        ScopeConfirm,
+        ScopeNext,
+        ScopePrevious
     ]
 );
 
@@ -36,6 +42,9 @@ pub const GRID_CONTEXT: &str = "Grid";
 /// Key context of the event editor. It is beside [`CONTEXT`], not inside it,
 /// so the main view's single-letter keys do not fire while typing.
 pub const EDITOR_CONTEXT: &str = "Editor";
+
+/// Key context of the prompt that asks which events of a series to change.
+pub const SCOPE_CONTEXT: &str = "ScopePrompt";
 
 pub fn bind(cx: &mut App) {
     let grid = Some("Takt > Grid");
@@ -61,6 +70,14 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", CancelEdit, Some(EDITOR_CONTEXT)),
         KeyBinding::new("secondary-enter", SaveEdit, Some(EDITOR_CONTEXT)),
         KeyBinding::new("secondary-s", SaveEdit, Some(EDITOR_CONTEXT)),
+        // The scope prompt. The digits always mean the same scope, whether
+        // or not all three are listed.
+        KeyBinding::new("1", ScopeThis, Some(SCOPE_CONTEXT)),
+        KeyBinding::new("2", ScopeFollowing, Some(SCOPE_CONTEXT)),
+        KeyBinding::new("3", ScopeAll, Some(SCOPE_CONTEXT)),
+        KeyBinding::new("enter", ScopeConfirm, Some(SCOPE_CONTEXT)),
+        KeyBinding::new("down", ScopeNext, Some(SCOPE_CONTEXT)),
+        KeyBinding::new("up", ScopePrevious, Some(SCOPE_CONTEXT)),
         KeyBinding::new("n", NextPeriod, Some(CONTEXT)),
         KeyBinding::new("p", PreviousPeriod, Some(CONTEXT)),
         // The agenda list. `k` goes through the main view so it can load

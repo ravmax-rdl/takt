@@ -336,3 +336,30 @@ fn cancelled_instance_before_its_master_in_the_same_page() {
     let starts: Vec<_> = got.iter().map(|o| o.start).collect();
     assert_eq!(starts, [When::At(at(19, 9, 0))]);
 }
+
+#[test]
+fn a_series_lists_its_changed_and_deleted_occurrences() {
+    let mut store = seeded();
+    let deleted = json!({
+        "id": "m_20261019T090000Z", "status": "cancelled", "recurringEventId": "m",
+        "originalStartTime": {"dateTime": "2026-10-19T10:00:00+01:00", "timeZone": "Europe/London"}
+    });
+    store
+        .apply_events_page(
+            "acc",
+            "cal",
+            &[
+                ev(weekly_master()),
+                ev(deleted),
+                ev(moved_exception()),
+                ev(standup()),
+            ],
+            None,
+        )
+        .unwrap();
+    let rows = store.exception_raws("acc", "cal", "m").unwrap();
+    let ids: Vec<_> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["m_20261012T090000Z", "m_20261019T090000Z"]);
+    assert_eq!(rows[1]["status"], "cancelled");
+    assert!(store.exception_raws("acc", "cal", "s1").unwrap().is_empty());
+}
