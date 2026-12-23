@@ -500,7 +500,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.take_suppressed_click() {
+        if self.take_suppressed_click() || self.in_mode() {
             return;
         }
         self.selected = Some(key.clone());

@@ -87,11 +87,6 @@ pub fn bind(cx: &mut App) {
 pub enum TasksEvent {
     /// Escape or `g` in the panel: the owner hides it.
     Close,
-    /// The button went down on a task, which may be carried to the hours.
-    Carry {
-        task: TaskRef,
-        position: Point<Pixels>,
-    },
     /// `b` on a task: put it into the next free slot.
     Block(TaskRef),
     /// The planner button in the header.
@@ -140,6 +135,12 @@ pub struct TasksPanel {
     pub lists: Vec<PanelList>,
     /// Where tasks were put on the calendar, the soonest of each.
     planned: HashMap<TaskRef, Planned>,
+    /// The task a button went down on, until the main view sees the pointer
+    /// move (it may be carried to the hours) or the button come up.
+    pressed: Option<(TaskRef, Point<Pixels>)>,
+    /// A fixed "now", for tests.
+    #[cfg(test)]
+    pub clock: Option<DateTime<Utc>>,
     /// Times are written as 13:00, not 1:00 PM.
     pub use_24h: bool,
     pub(super) selected: Option<TaskRef>,
@@ -200,6 +201,9 @@ impl TasksPanel {
             tz,
             lists: Vec::new(),
             planned: HashMap::new(),
+            pressed: None,
+            #[cfg(test)]
+            clock: None,
             use_24h: true,
             selected: None,
             done_open: HashSet::new(),
@@ -240,7 +244,7 @@ impl TasksPanel {
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
-        let (db, tz) = (self.db.clone(), self.tz);
+        let (db, tz, now) = (self.db.clone(), self.tz, self.now());
         let job = cx.background_spawn(async move {
             let store = Store::open_read_only(&db)?;
             let today = Utc::now().with_timezone(&tz).date_naive();
@@ -250,7 +254,7 @@ impl TasksPanel {
                 &store.accounts()?,
                 today,
             );
-            Ok::<_, takt_store::StoreError>((lists, store.task_links(Utc::now())?))
+            Ok::<_, takt_store::StoreError>((lists, store.task_links(now)?))
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -307,6 +311,19 @@ impl TasksPanel {
             }
         }
         cx.notify();
+    }
+
+    /// The task a button went down on, if it is still down; taken once.
+    pub fn take_pressed(&mut self) -> Option<(TaskRef, Point<Pixels>)> {
+        self.pressed.take()
+    }
+
+    fn now(&self) -> DateTime<Utc> {
+        #[cfg(test)]
+        if let Some(clock) = self.clock {
+            return clock;
+        }
+        Utc::now()
     }
 
     /// The tasks that have an event planned, from now on.
@@ -1044,11 +1061,8 @@ impl TasksPanel {
             .when(!done, |row| {
                 row.on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |_, press: &MouseDownEvent, _, cx| {
-                        cx.emit(TasksEvent::Carry {
-                            task: carry.clone(),
-                            position: press.position,
-                        })
+                    cx.listener(move |this, press: &MouseDownEvent, _, _| {
+                        this.pressed = Some((carry.clone(), press.position));
                     }),
                 )
             })

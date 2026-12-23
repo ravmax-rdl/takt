@@ -23,6 +23,8 @@ mod overlay;
 mod palette;
 mod panes;
 pub mod planner;
+#[cfg(test)]
+mod planner_tests;
 mod planner_view;
 mod repeat_fields;
 mod scope_prompt;

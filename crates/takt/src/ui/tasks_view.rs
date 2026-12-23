@@ -60,7 +60,6 @@ impl MainView {
     ) {
         match event {
             TasksEvent::Close => self.set_tasks_open(false, window, cx),
-            TasksEvent::Carry { task, position } => self.begin_carry(task.clone(), *position, cx),
             TasksEvent::Block(task) => self.block_time(task.clone(), window, cx),
             TasksEvent::Plan => self.start_plan(crate::plan::Reach::Day, window, cx),
             TasksEvent::ShowPlanned(at) => {

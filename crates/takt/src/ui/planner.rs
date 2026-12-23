@@ -81,6 +81,20 @@ pub(super) struct Planner {
     /// The read of busy time under way; a newer one replaces (cancels) it.
     load: Option<Task<()>>,
     generation: u64,
+    /// A fixed "now", for tests.
+    #[cfg(test)]
+    pub clock: Option<DateTime<Utc>>,
+}
+
+impl Planner {
+    /// The time plans and free time start from.
+    pub(super) fn now(&self) -> DateTime<Utc> {
+        #[cfg(test)]
+        if let Some(clock) = self.clock {
+            return clock;
+        }
+        Utc::now()
+    }
 }
 
 #[derive(Default)]
@@ -409,7 +423,7 @@ impl MainView {
         let settings = settings(cx);
         let model = self.model.read(cx);
         let (tz, week_start) = (model.tz, model.week_start());
-        let first = free::first_day(Utc::now(), tz, &settings.hours);
+        let first = free::first_day(self.planner.now(), tz, &settings.hours);
         let days = plan::days_for(reach, first, &settings.hours, week_start);
         self.planner.mode = Mode::Plan(Box::new(PlanMode::new(reach, days, first)));
         self.planner.carrying = None;
@@ -430,6 +444,7 @@ impl MainView {
     fn replan(&mut self, cx: &mut Context<Self>) {
         let settings = settings(cx);
         let tz = self.model.read(cx).tz;
+        let now = self.planner.now();
         let panel = self.tasks.read(cx);
         let planned = panel.planned_tasks();
         let candidates = plan::candidates(&panel.lists, settings.block_minutes, &planned);
@@ -443,7 +458,7 @@ impl MainView {
             candidates: &candidates,
             busy,
             days: mode.days,
-            now: Utc::now(),
+            now,
             tz,
             hours: &settings.hours,
             break_minutes: settings.break_minutes,
@@ -894,7 +909,7 @@ impl MainView {
         };
         let model = self.model.read(cx);
         let tz = model.tz;
-        let now = Utc::now();
+        let now = self.planner.now();
         let first = free::first_day(now, tz, &settings.hours);
         let days = (first, first + TimeDelta::days(i64::from(BLOCK_DAYS)));
         self.read_busy(days, window, cx, move |view, busy, window, cx| {
@@ -932,7 +947,7 @@ impl MainView {
         let model = self.model.read(cx);
         let tz = model.tz;
         let configured = model.secondary_tz();
-        let first = free::first_day(Utc::now(), tz, &settings.hours);
+        let first = free::first_day(self.planner.now(), tz, &settings.hours);
         let shown = model.view().has_time_grid();
         let week = crate::view::visible_days(ViewKind::Week, model.anchor(), model.week_start());
         // The days it covers, and the day to show them from, if the view
@@ -979,6 +994,7 @@ impl MainView {
     fn share_fill(&mut self, days: (NaiveDate, NaiveDate), picked: bool, cx: &mut Context<Self>) {
         let settings = settings(cx);
         let tz = self.model.read(cx).tz;
+        let now = self.planner.now();
         let Some(mode) = self.share_mode_mut() else {
             return;
         };
@@ -991,7 +1007,7 @@ impl MainView {
             days.1,
             &settings.hours,
             tz,
-            Utc::now(),
+            now,
             LIGHT_MINUTES,
         );
         for (_, slots) in free {
@@ -1196,6 +1212,11 @@ impl MainView {
         pressed: bool,
         cx: &mut Context<Self>,
     ) -> bool {
+        // A button went down on a task in the panel.
+        let down = self.tasks.update(cx, |panel, _| panel.take_pressed());
+        if let Some((task, at)) = down.filter(|_| pressed) {
+            self.begin_carry(task, at, cx);
+        }
         if self.planner.carrying.is_some() {
             self.carry_to(position, pressed, cx);
             return true;
@@ -1223,6 +1244,8 @@ impl MainView {
 
     /// The button came up; true when a mode's drag ended.
     pub(super) fn mode_drag_end(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A press on a task that never became a drag is a click.
+        self.tasks.update(cx, |panel, _| panel.take_pressed());
         if self.planner.carrying.is_some() {
             self.carry_end(window, cx);
             return true;

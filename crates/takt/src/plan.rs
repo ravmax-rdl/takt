@@ -1007,7 +1007,6 @@ mod tests {
 
     #[test]
     fn the_next_slot_is_the_first_one_that_holds_the_whole_block() {
-        let hours = WorkHours::default();
         let busy = [Span::new(at(24, 9, 40), at(24, 12, 0))];
         let tz = chrono_tz::UTC;
         // 35 minutes before the meeting, with its break, then from 12:05.

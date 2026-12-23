@@ -79,6 +79,9 @@ takt opens in the week view. The title bar switches between day, week, month and
 | `e` | Edit the selected event |
 | `Delete` / `Backspace` | Delete the selected event, after asking |
 | `g` | Show or hide the tasks panel |
+| `Shift+P` | Plan my day: propose where open tasks go; `Enter` adds them, `Esc` leaves |
+| `f` | Share free time: pick free slots and copy them as text |
+| `b` (task selected) | Block time: put the task into the next free slot |
 | `Ctrl+K` | Command palette: find an event, jump to a date, run a command |
 | `Ctrl+B` | Show or hide the sidebar |
 | `Ctrl+,` | Settings |
@@ -147,6 +150,36 @@ Limits:
 
 Tasks with a date show on the day, week and month views with a round checkbox. An open task dated before today stays on its own day, in red. Like event changes, task changes need a connection and keep what you typed when they fail.
 
+### Planning and free time
+
+![Plan my day](docs/images/plan-dark.png)
+
+Three things work from the same idea: what is free in your working day.
+
+- **Drag a task onto the hours.** In the day or week view, press on a task in the panel (or on a task chip above the hours) and drag. A block the length of its estimate follows the pointer, snapping to 15 minutes. Dropping it creates an event with the task's title in your main calendar (the one the last block went to, once there is one). The event remembers its task, so the panel shows where the task is, for example `Thu 14:00`; click that to go there. Completing the task leaves the event. `b` on a selected task puts it into the next free slot that holds it and says where.
+- **Plan my day** (`Shift+P`, the sparkles button in the tasks panel, or Ctrl+K). takt proposes blocks for your open tasks, drawn dashed on the grid: overdue first, then what is due on that day, then by date, with `Undated` to include tasks with no date. Drag a proposal to move it (the others flow around it), or press its × to leave the task out. **Again tomorrow** and **This week** change the range. Nothing is sent until **Add** (`Enter`); then every proposal becomes an event, and one that fails is named and kept. `Esc` leaves.
+- **Share free time** (`f`, or Ctrl+K). The free slots of the shown days light up. Click one to take it or leave it, drag on empty time to add your own. The card shows the text that `Enter` or **Copy** puts on the clipboard, with a minimum length (30m or 1h), plain or bullet style and an optional second time zone.
+
+```
+Thu 24 Dec  10:00–11:30, 14:00–16:00
+Mon 28 Dec  09:00–12:00
+(times in GMT+5:30)
+```
+
+A task's time is written in its title or notes: `~45m`, `(1h)` or `1h30`. It shows as a small label in the panel and is left out of the event's title. A task with none takes 30 minutes. While plan or share is on, the calendar's own clicks and drags are off and the title bar says which mode it is.
+
+What counts as busy: a timed event you have not declined and have not marked as free. An all-day event blocks nothing, except out of office. Free time is within your working hours, from now on for today. These are the defaults, in `config.toml`:
+
+```toml
+[plan]
+work_start = "09:00"
+work_end = "17:30"
+work_days = ["mon", "tue", "wed", "thu", "fri"]
+block_minutes = 30   # a task with no estimate
+break_minutes = 5    # kept free around events and between planned blocks
+max_minutes = 120    # the longest single block; a longer task goes into parts
+```
+
 ### View settings
 
 Optional, in the same `config.toml`:
@@ -200,7 +233,7 @@ takt reads the file at startup, and rewrites it without your comments when you c
 cargo run -p takt --example demo -- month
 ```
 
-This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event, `tasks` to open with the tasks panel, `first-run` to see the setup screen, and `light` or `dark` to override the system's appearance. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
+This opens the main window over made-up events (and tasks with estimates, to plan) in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event, `tasks` to open with the tasks panel, `first-run` to see the setup screen, and `light` or `dark` to override the system's appearance. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
 
 ## Tests
 

@@ -22,6 +22,7 @@ Everything so far; no version has been released yet.
 - Frosted glass on Windows 11 and macOS: the desktop shows blurred through the title bar and sidebar, and events glow through the command palette, the settings and an event's details. One setting turns it all off.
 - A command palette (`Ctrl+K`) that finds events by title, jumps to a date and runs any command.
 - Continuous integration on Windows and Ubuntu, and release archives built from a tag.
+- Planning: drag a task onto the day or week view to block time for it, `b` on a task to block the next free slot, `Shift+P` to plan your day or week from your open tasks (nothing is sent until you add it), and `f` to pick free time and copy it as text, with a second time zone if you like. Task estimates (`~45m`, `(1h)`, `1h30`) and working hours (`[plan]` in `config.toml`) set how long and when.
 - A demo with made-up events that needs no account: `cargo run -p takt --example demo`.
 
 [Unreleased]: https://github.com/ravmax-rdl/takt/commits/main

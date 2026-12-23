@@ -738,7 +738,10 @@ fn next_day_label(first: NaiveDate, reach: Reach, cx: &App) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Explicit imports: `gpui_kit::*` would shadow `#[test]` with GPUI's macro.
+    use chrono::{NaiveDate, NaiveDateTime};
+
+    use super::piece;
 
     fn at(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, day)
