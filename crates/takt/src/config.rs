@@ -340,9 +340,8 @@ week_start = \"monday\"
 
     #[test]
     fn reminder_settings_are_read() {
-        let (_dir, path) = write(
-            "[reminders]\nenabled = false\nclose_to_tray = false\nlate_minutes = 5\n",
-        );
+        let (_dir, path) =
+            write("[reminders]\nenabled = false\nclose_to_tray = false\nlate_minutes = 5\n");
         assert_eq!(
             load_reminder_settings(&path),
             ReminderSettings {

@@ -7,6 +7,7 @@
 pub mod ledger;
 pub mod popups;
 pub mod scheduler;
+pub mod service;
 pub mod text;
 
 pub use ledger::Ledger;

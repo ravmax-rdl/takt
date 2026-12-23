@@ -262,6 +262,7 @@ impl MainView {
             _tasks: vec![bridge, ticker],
         };
         view.focus_view(window, cx);
+        Self::register_as_active(cx);
         view
     }
 
@@ -302,6 +303,7 @@ impl MainView {
                 find_chip(snapshot, &key).map_or_else(|| shown.when.clone(), |c| c.when.clone());
             self.open_event_detail(key, when, cx);
         }
+        self.finish_reveal(window, cx);
         cx.notify();
     }
 
@@ -371,7 +373,7 @@ impl MainView {
     }
 
     /// Reads an event's JSON in the background and shows it in the panel.
-    fn open_event_detail(&mut self, key: RowKey, when: String, cx: &mut Context<Self>) {
+    pub(super) fn open_event_detail(&mut self, key: RowKey, when: String, cx: &mut Context<Self>) {
         let RowKey::Event {
             account_id,
             calendar_id,

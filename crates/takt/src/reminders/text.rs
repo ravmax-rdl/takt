@@ -75,13 +75,14 @@ fn day_label(date: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
     }
 }
 
-/// "Starts in 10 min", "Started 3 min ago". Rounded down to whole minutes.
+/// "Starts in 10 min", "Started 3 min ago". Time to go rounds up to whole
+/// minutes (59 s is "in 1 min"), time gone rounds down.
 fn relative(until: TimeDelta) -> String {
-    let minutes = until.num_minutes();
-    match minutes {
-        0 => "Starting now".into(),
-        m if m < 0 => format!("Started {} ago", duration(-m)),
-        m => format!("Starts in {}", duration(m)),
+    let seconds = until.num_seconds();
+    match seconds {
+        s if s > 0 => format!("Starts in {}", duration((s + 59) / 60)),
+        s if s <= -60 => format!("Started {} ago", duration(-s / 60)),
+        _ => "Starting now".into(),
     }
 }
 
@@ -107,7 +108,8 @@ mod tests {
     use super::*;
 
     fn utc(day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 12, day, hour, minute, 0).unwrap()
+        Utc.with_ymd_and_hms(2026, 12, day, hour, minute, 0)
+            .unwrap()
     }
 
     fn reminder(start: DateTime<Utc>, minutes: i64) -> Reminder {
@@ -148,7 +150,11 @@ mod tests {
     #[test]
     fn late_reminders_say_so() {
         let r = reminder(utc(23, 14, 0), 10);
-        assert!(toast_text(&r, utc(23, 14, 0), Tz::UTC, true).body.starts_with("Starting now"));
+        assert!(
+            toast_text(&r, utc(23, 14, 0), Tz::UTC, true)
+                .body
+                .starts_with("Starting now")
+        );
         assert!(
             toast_text(&r, utc(23, 14, 4), Tz::UTC, true)
                 .body
@@ -163,7 +169,10 @@ mod tests {
         assert_eq!(text.body, "Starts in 15 h · Tomorrow 09:00–09:30\nRoom 3");
         let far = reminder(utc(30, 9, 0), 2880);
         let text = toast_text(&far, utc(28, 9, 0), Tz::UTC, true);
-        assert_eq!(text.body, "Starts in 2 days · Wed 30 Dec 09:00–09:30\nRoom 3");
+        assert_eq!(
+            text.body,
+            "Starts in 2 days · Wed 30 Dec 09:00–09:30\nRoom 3"
+        );
     }
 
     #[test]
@@ -185,6 +194,17 @@ mod tests {
         let text = toast_text(&r, utc(23, 13, 50), Tz::UTC, true);
         assert_eq!(text.title, "(No title)");
         assert_eq!(text.body, "Starts in 10 min · 14:00–14:30");
+    }
+
+    #[test]
+    fn a_few_seconds_to_go_reads_as_one_minute() {
+        let r = reminder(utc(23, 14, 0), 1);
+        let now = utc(23, 13, 59) + TimeDelta::seconds(1);
+        assert!(
+            toast_text(&r, now, Tz::UTC, true)
+                .body
+                .starts_with("Starts in 1 min")
+        );
     }
 
     #[test]

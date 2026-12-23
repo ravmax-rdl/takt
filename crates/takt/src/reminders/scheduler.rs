@@ -71,10 +71,7 @@ pub fn plan(sources: &[ReminderSource], tz: Tz) -> Vec<Reminder> {
                 occurrence.account_id, occurrence.calendar_id, occurrence.event_id
             )
         });
-        for minutes in popup_minutes(
-            source.reminders.as_ref(),
-            source.default_reminders.as_ref(),
-        ) {
+        for minutes in popup_minutes(source.reminders.as_ref(), source.default_reminders.as_ref()) {
             let key = format!("{identity}|{}|{minutes}", start.timestamp());
             planned.entry(key.clone()).or_insert_with(|| Reminder {
                 key,
@@ -163,7 +160,8 @@ mod tests {
     use super::*;
 
     fn utc(day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 12, day, hour, minute, 0).unwrap()
+        Utc.with_ymd_and_hms(2026, 12, day, hour, minute, 0)
+            .unwrap()
     }
 
     fn popup(minutes: i64) -> Value {
@@ -194,26 +192,37 @@ mod tests {
     fn store() -> Store {
         let mut store = Store::open_in_memory().unwrap();
         for account in ["a", "b"] {
-            store.upsert_account(account, &format!("{account}@x.test")).unwrap();
+            store
+                .upsert_account(account, &format!("{account}@x.test"))
+                .unwrap();
             let calendar: Item<CalendarListEntry> = Item::from_value(json!({
                 "id": "cal", "summary": "Cal", "selected": true,
                 "defaultReminders": [popup(10)]
             }))
             .unwrap();
-            store.apply_calendar_list_page(account, &[calendar], None).unwrap();
+            store
+                .apply_calendar_list_page(account, &[calendar], None)
+                .unwrap();
         }
         store
     }
 
     fn put(store: &mut Store, account: &str, events: Vec<Value>) {
-        let items: Vec<Item<EventFields>> =
-            events.into_iter().map(|e| Item::from_value(e).unwrap()).collect();
-        store.apply_events_page(account, "cal", &items, None).unwrap();
+        let items: Vec<Item<EventFields>> = events
+            .into_iter()
+            .map(|e| Item::from_value(e).unwrap())
+            .collect();
+        store
+            .apply_events_page(account, "cal", &items, None)
+            .unwrap();
     }
 
     /// The reminders of everything in the cache around Christmas 2026.
     fn plan_of(store: &Store, tz: Tz) -> Vec<Reminder> {
-        let range = Range { start: utc(1, 0, 0), end: utc(31, 0, 0) };
+        let range = Range {
+            start: utc(1, 0, 0),
+            end: utc(31, 0, 0),
+        };
         plan(&store.reminder_sources(&range, tz).unwrap(), tz)
     }
 
@@ -224,13 +233,20 @@ mod tests {
     }
 
     fn keys(reminders: &[Reminder]) -> Vec<(String, DateTime<Utc>)> {
-        reminders.iter().map(|r| (r.title.clone().unwrap(), r.fire_at)).collect()
+        reminders
+            .iter()
+            .map(|r| (r.title.clone().unwrap(), r.fire_at))
+            .collect()
     }
 
     #[test]
     fn a_reminder_fires_its_minutes_before_the_start() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 60, overrides(&[30, 5]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 60, overrides(&[30, 5]))],
+        );
         let planned = plan_of(&store, Tz::UTC);
         assert_eq!(
             keys(&planned),
@@ -247,18 +263,33 @@ mod tests {
     #[test]
     fn the_calendars_defaults_apply_with_use_default() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 30, json!({"useDefault": true}))]);
-        assert_eq!(keys(&plan_of(&store, Tz::UTC)), vec![("m".into(), utc(23, 9, 50))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 30, json!({"useDefault": true}))],
+        );
+        assert_eq!(
+            keys(&plan_of(&store, Tz::UTC)),
+            vec![("m".into(), utc(23, 9, 50))]
+        );
     }
 
     #[test]
     fn a_reminder_never_fires_twice() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 60, overrides(&[10]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 60, overrides(&[10]))],
+        );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
         assert_eq!(scheduler.take_due(utc(23, 9, 50)).len(), 1);
         for minute in [0, 1, 5, 14] {
-            assert!(scheduler.take_due(utc(23, 9, 50) + TimeDelta::minutes(minute)).is_empty());
+            assert!(
+                scheduler
+                    .take_due(utc(23, 9, 50) + TimeDelta::minutes(minute))
+                    .is_empty()
+            );
         }
         // Planning again, as after a sync, changes nothing.
         scheduler.replan(plan_of(&store, Tz::UTC));
@@ -270,7 +301,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reminders.json");
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 60, overrides(&[10]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 60, overrides(&[10]))],
+        );
 
         let mut first = Scheduler::new(Ledger::load(&path), GRACE);
         first.replan(plan_of(&store, Tz::UTC));
@@ -291,40 +326,56 @@ mod tests {
             &mut store,
             "a",
             vec![
-                timed("old", (23, 9, 0), 120, overrides(&[10])),    // due 8:50
+                timed("old", (23, 9, 0), 120, overrides(&[10])), // due 8:50
                 timed("recent", (23, 10, 5), 60, overrides(&[10])), // due 9:55
-                timed("soon", (23, 10, 30), 60, overrides(&[10])),  // due 10:20
-                timed("later", (23, 12, 0), 60, overrides(&[10])),  // due 11:50
+                timed("soon", (23, 10, 30), 60, overrides(&[10])), // due 10:20
+                timed("later", (23, 12, 0), 60, overrides(&[10])), // due 11:50
             ],
         );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
         // The machine slept from 8:40 to 10:05.
         let due = scheduler.take_due(utc(23, 10, 5));
         assert_eq!(
-            due.iter().map(|r| r.title.as_deref().unwrap()).collect::<Vec<_>>(),
+            due.iter()
+                .map(|r| r.title.as_deref().unwrap())
+                .collect::<Vec<_>>(),
             vec!["recent"],
             "9:55 is 10 minutes ago and shown; 8:50 is long past and dropped"
         );
-        assert!(scheduler.take_due(utc(23, 10, 6)).is_empty(), "old stays dropped");
+        assert!(
+            scheduler.take_due(utc(23, 10, 6)).is_empty(),
+            "old stays dropped"
+        );
         assert_eq!(scheduler.take_due(utc(23, 10, 20)).len(), 1);
     }
 
     #[test]
     fn the_grace_period_is_inclusive_and_ends_after_it() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 12, 0), 120, overrides(&[10]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 12, 0), 120, overrides(&[10]))],
+        );
         let planned = plan_of(&store, Tz::UTC); // due 11:50
         let mut at_limit = scheduler(planned.clone());
         assert_eq!(at_limit.take_due(utc(23, 11, 50) + GRACE).len(), 1);
         let mut past = scheduler(planned);
-        assert!(past.take_due(utc(23, 11, 50) + GRACE + TimeDelta::seconds(1)).is_empty());
+        assert!(
+            past.take_due(utc(23, 11, 50) + GRACE + TimeDelta::seconds(1))
+                .is_empty()
+        );
     }
 
     #[test]
     fn nothing_is_shown_for_an_event_that_already_ended() {
         let mut store = store();
         // Due at the start of a 5 minute event; the machine wakes 10 minutes later.
-        put(&mut store, "a", vec![timed("short", (23, 10, 0), 5, overrides(&[0]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("short", (23, 10, 0), 5, overrides(&[0]))],
+        );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
         assert!(scheduler.take_due(utc(23, 10, 10)).is_empty());
     }
@@ -332,7 +383,11 @@ mod tests {
     #[test]
     fn a_zero_minute_reminder_shows_at_the_start() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 60, overrides(&[0]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 60, overrides(&[0]))],
+        );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
         assert!(scheduler.take_due(utc(23, 9, 59)).is_empty());
         assert_eq!(scheduler.take_due(utc(23, 10, 0)).len(), 1);
@@ -348,7 +403,13 @@ mod tests {
         let fire: Vec<_> = planned.iter().map(|r| r.fire_at).collect();
         assert_eq!(
             fire,
-            vec![utc(21, 8, 50), utc(22, 8, 50), utc(23, 8, 50), utc(24, 8, 50), utc(25, 8, 50)]
+            vec![
+                utc(21, 8, 50),
+                utc(22, 8, 50),
+                utc(23, 8, 50),
+                utc(24, 8, 50),
+                utc(25, 8, 50)
+            ]
         );
         let mut scheduler = scheduler(planned);
         assert_eq!(scheduler.take_due(utc(23, 8, 50)).len(), 1);
@@ -393,9 +454,17 @@ mod tests {
     #[test]
     fn a_deleted_event_stops_being_planned() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 60, overrides(&[10]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 60, overrides(&[10]))],
+        );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
-        put(&mut store, "a", vec![json!({"id": "m", "status": "cancelled"})]);
+        put(
+            &mut store,
+            "a",
+            vec![json!({"id": "m", "status": "cancelled"})],
+        );
         scheduler.replan(plan_of(&store, Tz::UTC));
         assert!(scheduler.take_due(utc(23, 9, 50)).is_empty());
     }
@@ -403,11 +472,19 @@ mod tests {
     #[test]
     fn an_event_moved_by_sync_is_planned_for_its_new_time() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 60, overrides(&[10]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 60, overrides(&[10]))],
+        );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
         assert_eq!(scheduler.take_due(utc(23, 9, 50)).len(), 1);
         // Moved to 11:00. The reminder for the old time stays shown; the new one is due at 10:50.
-        put(&mut store, "a", vec![timed("m", (23, 11, 0), 60, overrides(&[10]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 11, 0), 60, overrides(&[10]))],
+        );
         scheduler.replan(plan_of(&store, Tz::UTC));
         assert!(scheduler.take_due(utc(23, 9, 51)).is_empty());
         let due = scheduler.take_due(utc(23, 10, 50));
@@ -422,13 +499,21 @@ mod tests {
         put(
             &mut store,
             "a",
-            vec![all_day("holiday", "2026-12-25", "2026-12-26", overrides(&[900]))],
+            vec![all_day(
+                "holiday",
+                "2026-12-25",
+                "2026-12-26",
+                overrides(&[900]),
+            )],
         );
         let berlin = plan_of(&store, Tz::Europe__Berlin);
         // Midnight on the 25th in Berlin (UTC+1) is 23:00 UTC on the 24th; 15 h before is 08:00 UTC on the 24th.
         assert_eq!(berlin[0].fire_at, utc(24, 8, 0));
         assert!(berlin[0].all_day);
-        assert_eq!(berlin[0].start_date, NaiveDate::from_ymd_opt(2026, 12, 25).unwrap());
+        assert_eq!(
+            berlin[0].start_date,
+            NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()
+        );
         let new_york = plan_of(&store, Tz::America__New_York);
         // Midnight on the 25th in New York (UTC-5) is 05:00 UTC.
         assert_eq!(new_york[0].fire_at, utc(24, 14, 0));
@@ -452,20 +537,30 @@ mod tests {
     fn declined_events_give_no_reminder() {
         let mut store = store();
         let mut declined = timed("no", (23, 10, 0), 60, overrides(&[10]));
-        declined["attendees"] = json!([{"email": "a@x.test", "self": true, "responseStatus": "declined"}]);
+        declined["attendees"] =
+            json!([{"email": "a@x.test", "self": true, "responseStatus": "declined"}]);
         let mut accepted = timed("yes", (23, 10, 0), 60, overrides(&[10]));
-        accepted["attendees"] = json!([{"email": "a@x.test", "self": true, "responseStatus": "accepted"}]);
+        accepted["attendees"] =
+            json!([{"email": "a@x.test", "self": true, "responseStatus": "accepted"}]);
         let mut tentative = timed("maybe", (23, 10, 0), 60, overrides(&[10]));
-        tentative["attendees"] = json!([{"email": "a@x.test", "self": true, "responseStatus": "tentative"}]);
+        tentative["attendees"] =
+            json!([{"email": "a@x.test", "self": true, "responseStatus": "tentative"}]);
         put(&mut store, "a", vec![declined, accepted, tentative]);
-        let titles: Vec<_> = plan_of(&store, Tz::UTC).into_iter().filter_map(|r| r.title).collect();
+        let titles: Vec<_> = plan_of(&store, Tz::UTC)
+            .into_iter()
+            .filter_map(|r| r.title)
+            .collect();
         assert_eq!(titles, vec!["maybe", "yes"]);
     }
 
     #[test]
     fn a_hidden_calendar_gives_no_reminder() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 60, overrides(&[10]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 60, overrides(&[10]))],
+        );
         assert_eq!(plan_of(&store, Tz::UTC).len(), 1);
         store.set_calendar_visible("a", "cal", Some(false)).unwrap();
         assert!(plan_of(&store, Tz::UTC).is_empty());
@@ -489,9 +584,14 @@ mod tests {
     fn a_declined_copy_does_not_hide_the_accepted_one() {
         let mut store = store();
         let mut declined = timed("shared", (23, 10, 0), 60, overrides(&[10]));
-        declined["attendees"] = json!([{"email": "a@x.test", "self": true, "responseStatus": "declined"}]);
+        declined["attendees"] =
+            json!([{"email": "a@x.test", "self": true, "responseStatus": "declined"}]);
         put(&mut store, "a", vec![declined]);
-        put(&mut store, "b", vec![timed("shared", (23, 10, 0), 60, overrides(&[10]))]);
+        put(
+            &mut store,
+            "b",
+            vec![timed("shared", (23, 10, 0), 60, overrides(&[10]))],
+        );
         let planned = plan_of(&store, Tz::UTC);
         assert_eq!(planned.len(), 1);
         assert_eq!(planned[0].event.account_id, "b");
@@ -500,8 +600,16 @@ mod tests {
     #[test]
     fn copies_with_different_reminders_keep_all_of_them() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("shared", (23, 10, 0), 60, overrides(&[10]))]);
-        put(&mut store, "b", vec![timed("shared", (23, 10, 0), 60, overrides(&[10, 30]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("shared", (23, 10, 0), 60, overrides(&[10]))],
+        );
+        put(
+            &mut store,
+            "b",
+            vec![timed("shared", (23, 10, 0), 60, overrides(&[10, 30]))],
+        );
         let minutes: Vec<_> = plan_of(&store, Tz::UTC).iter().map(|r| r.minutes).collect();
         assert_eq!(minutes, vec![30, 10]);
     }
@@ -509,8 +617,13 @@ mod tests {
     #[test]
     fn events_with_no_reminder_or_only_email_give_none() {
         let mut store = store();
-        let mut email = timed("email", (23, 10, 0), 60, json!({"useDefault": false,
-            "overrides": [{"method": "email", "minutes": 10}]}));
+        let mut email = timed(
+            "email",
+            (23, 10, 0),
+            60,
+            json!({"useDefault": false,
+            "overrides": [{"method": "email", "minutes": 10}]}),
+        );
         email["summary"] = json!("email");
         let mut none = timed("none", (23, 10, 0), 60, json!({"useDefault": false}));
         none["summary"] = json!("none");
@@ -540,7 +653,11 @@ mod tests {
     #[test]
     fn the_ledger_is_pruned_but_never_inside_the_grace_period() {
         let mut store = store();
-        put(&mut store, "a", vec![timed("m", (23, 10, 0), 60, overrides(&[10]))]);
+        put(
+            &mut store,
+            "a",
+            vec![timed("m", (23, 10, 0), 60, overrides(&[10]))],
+        );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
         scheduler.take_due(utc(23, 9, 50));
         scheduler.take_due(utc(23, 10, 0));

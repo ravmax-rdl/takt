@@ -14,6 +14,9 @@ pub mod rule;
 pub mod series;
 pub mod tasks;
 pub mod reminders;
+pub mod shell;
+pub mod single_instance;
+pub mod tray;
 pub mod ui;
 pub mod view;
 
@@ -33,6 +36,17 @@ pub fn run() {
     let paths = config::Paths::discover().expect("cannot find the user's app-data directories");
     let _log_guard = logging::init(&paths.log_dir);
     let config = config::load(&paths.config_file);
+    let reminder_settings = config::load_reminder_settings(&paths.config_file);
+    // A second takt would start a second sync on the same cache: ask the
+    // running one to show its window instead.
+    let show_requests = match single_instance::acquire(&single_instance::name_for_user()) {
+        single_instance::Instance::Existing => {
+            tracing::info!("takt is already running; asked it to show its window");
+            return;
+        }
+        single_instance::Instance::Primary(requests) => Some(requests),
+        single_instance::Instance::Unavailable => None,
+    };
     // Create and migrate the database before any read-only connection opens it.
     // On failure the window still opens, showing the problem: a GUI launch has no terminal.
     let startup_error = takt_store::Store::open(&paths.db_file).err().map(|error| {
@@ -44,12 +58,14 @@ pub fn run() {
     });
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
+        let data_dir = paths.db_file.parent().map(std::path::Path::to_path_buf);
+        shell::init(cx, data_dir.as_deref().unwrap_or(std::path::Path::new(".")));
         keys::bind(cx);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, |window, cx| {
+        let (window, _) = gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| {
                 ui::AppView::new(
                     paths.clone(),
@@ -61,6 +77,20 @@ pub fn run() {
             })
         })
         .expect("cannot open the main window");
+        shell::install(
+            cx,
+            shell::ShellOptions {
+                settings: reminder_settings,
+                db_file: paths.db_file.clone(),
+                ledger_file: paths.db_file.with_file_name("reminders.json"),
+                window,
+                tz: config::load_view_settings(&paths.config_file)
+                    .time_zone
+                    .unwrap_or_else(display_zone),
+                show_requests,
+                test_notification: false,
+            },
+        );
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
