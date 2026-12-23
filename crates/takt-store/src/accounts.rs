@@ -187,10 +187,22 @@ impl Store {
 
     /// After a 410 on the calendar list: drop the account's calendars (and
     /// their events) and its token, so the next round is a full sync.
+    ///
+    /// A calendar with takt's own show/hide choice stays, emptied, so the
+    /// choice outlives the reset; one Google has since deleted fails its next
+    /// events sync with a 404 and goes then.
     pub fn reset_account_sync(&mut self, account_id: &str) -> Result<(), StoreError> {
         let tx = self.conn.transaction()?;
         tx.execute(
-            "DELETE FROM calendars WHERE account_id = ?1",
+            "DELETE FROM calendars WHERE account_id = ?1 AND local_visible IS NULL",
+            params![account_id],
+        )?;
+        tx.execute(
+            "DELETE FROM events WHERE account_id = ?1",
+            params![account_id],
+        )?;
+        tx.execute(
+            "UPDATE calendars SET events_sync_token = NULL WHERE account_id = ?1",
             params![account_id],
         )?;
         tx.execute(

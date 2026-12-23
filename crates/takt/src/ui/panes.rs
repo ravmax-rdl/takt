@@ -83,7 +83,7 @@ impl Render for Pane {
             PaneKind::Sidebar => sidebar::render(main.read(cx), &self.main, cx),
             PaneKind::Calendar => main.update(cx, |main, cx| main.render_calendar(window, cx)),
             PaneKind::DayHeads => main.read(cx).render_day_heads(&self.main, window, cx),
-            PaneKind::Detail => detail_panel::render(main.read(cx), &self.main, cx),
+            PaneKind::Detail => detail_panel::render(main.read(cx), &self.main, window, cx),
         }
     }
 }

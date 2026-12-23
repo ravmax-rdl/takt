@@ -220,6 +220,11 @@ impl Start {
 }
 
 fn parse_set(master: &Master, all_day: bool) -> Result<(rrule::RRuleSet, Start), RecurError> {
+    if has_sub_hourly_rule(master) {
+        return Err(RecurError::Parse(
+            "MINUTELY and SECONDLY rules are not supported".into(),
+        ));
+    }
     let rule_start = normalize::rule_start(master)?;
     let set = rrule::RRuleSet::new(rule_start)
         .set_from_string(&normalize::recurrence_text(master, all_day))
@@ -235,6 +240,19 @@ fn parse_set(master: &Master, all_day: bool) -> Result<(rrule::RRuleSet, Start),
             real_excluded,
         },
     ))
+}
+
+/// `rrule` steps from the series start one interval at a time, so a minutely or
+/// secondly rule that began years before the range takes minutes to expand.
+/// Google Calendar does not offer these frequencies.
+fn has_sub_hourly_rule(master: &Master) -> bool {
+    master.recurrence.iter().any(|line| {
+        let line = line.trim().to_ascii_uppercase();
+        line.starts_with("RRULE")
+            && line
+                .split([':', ';'])
+                .any(|part| part == "FREQ=MINUTELY" || part == "FREQ=SECONDLY")
+    })
 }
 
 fn to_rrule_tz(t: DateTime<Utc>) -> DateTime<rrule::Tz> {

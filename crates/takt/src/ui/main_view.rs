@@ -63,6 +63,8 @@ pub struct MainView {
     pub(super) detail: Option<DetailContent>,
     /// The row or event `detail` was opened from.
     pub(super) detail_key: Option<RowKey>,
+    /// Where that was drawn when the details opened: they stay beside it.
+    pub(super) detail_at: Option<Bounds<Pixels>>,
     /// What can be done with the event in `detail`.
     pub(super) detail_actions: DetailActions,
     pub(super) show_raw: bool,
@@ -106,7 +108,7 @@ pub struct MainView {
     sidebar: Entity<Pane>,
     calendar: Entity<Pane>,
     day_heads: Entity<Pane>,
-    detail_card: Entity<Pane>,
+    pub(super) detail_card: Entity<Pane>,
     _subscriptions: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -277,6 +279,7 @@ impl MainView {
             mini_month: month_start(today),
             detail: None,
             detail_key: None,
+            detail_at: None,
             detail_actions: DetailActions::default(),
             show_raw: false,
             detail_load: None,
@@ -483,6 +486,7 @@ impl MainView {
                         if view.detail_key.as_ref() != Some(&key) {
                             view.show_raw = false;
                         }
+                        view.detail_at = view.drawn_at(&key, cx);
                         view.detail_key = Some(key);
                     }
                     Ok(None) => {
@@ -908,7 +912,7 @@ impl MainView {
 
     /// Width of what is beside the calendar at its right: the editor or the
     /// tasks.
-    fn side_width(&self) -> f32 {
+    pub(super) fn side_width(&self) -> f32 {
         if self.editor.is_some() {
             EDITOR_WIDTH
         } else if self.insights_visible() {
@@ -976,30 +980,20 @@ impl MainView {
                 .iter()
                 .find(|(_, shown)| shown == key)
                 .map(|(day, _)| *day),
-            RowKey::Task {
-                account_id,
-                list_id,
-                task_id,
-            } => snapshot
-                .tasks
-                .iter()
-                .find(|(_, chips)| {
-                    chips.iter().any(|chip| {
-                        chip.task.task_id == *task_id
-                            && chip.task.list_id == *list_id
-                            && chip.task.account_id == *account_id
-                    })
-                })
-                .map(|(day, _)| *day),
+            RowKey::Task { .. } => self.task_day(key, cx),
         };
         day.filter(|day| (from..to).contains(day))
             .is_some_and(|day| (day - from).num_days() % columns * 2 >= columns)
     }
 
-    /// The details, floating over the calendar below its header.
-    fn details(&self, cx: &App) -> Option<Div> {
+    /// The details, floating over the calendar: beside their event, or where
+    /// that has no room, in a corner below the header.
+    fn details(&self, window: &Window, cx: &App) -> Option<AnyElement> {
         if self.detail.is_none() || self.editor.is_some() {
             return None;
+        }
+        if let Some(beside) = self.details_beside(window, cx) {
+            return Some(beside);
         }
         let snapshot = &self.model.read(cx).snapshot;
         let (top, left) = match snapshot.view {
@@ -1016,11 +1010,12 @@ impl MainView {
             .bottom(px(12.))
             .w(px(CARD_WIDTH))
             .child(self.detail_card.clone());
-        Some(if self.details_on_left(cx) {
+        let place = if self.details_on_left(cx) {
             place.left(px(left))
         } else {
             place.right(px(14.))
-        })
+        };
+        Some(place.into_any_element())
     }
 }
 
@@ -1078,7 +1073,7 @@ impl Render for MainView {
             })
             .overflow_hidden()
             .child(div().flex_1().min_h_0().w_full().child(self.calendar(cx)))
-            .children(self.details(cx))
+            .children(self.details(window, cx))
             // At the bottom: notifications cover the top right corner.
             .children(unfinished_bar);
         // The editor sits beside this context, not inside it: its inputs must
@@ -1375,11 +1370,11 @@ mod tests {
     fn k_below_the_first_row_moves_up(cx: &mut TestAppContext) {
         let (_dir, window, view, _commands) = open_with_selected_event(cx);
         let model = cx.read(|cx| view.read(cx).model().clone());
-        // A second event two hours after the first.
+        // A second event after the first.
         {
             let db = cx.read(|cx| model.read(cx).db().to_owned());
             let mut store = takt_store::Store::open(&db).unwrap();
-            let start = Utc::now() + TimeDelta::hours(3);
+            let start = today_at(12);
             let event: Item<EventFields> = Item::from_value(json!({
                 "id": "e2", "summary": "Later",
                 "start": {"dateTime": start.to_rfc3339()},
@@ -1435,7 +1430,7 @@ mod tests {
         {
             let db = cx.read(|cx| model.read(cx).db().to_owned());
             let mut store = takt_store::Store::open(&db).unwrap();
-            let start = Utc::now() + TimeDelta::hours(3);
+            let start = today_at(12);
             let event: Item<EventFields> = Item::from_value(json!({
                 "id": "e2", "summary": "Later",
                 "start": {"dateTime": start.to_rfc3339()},
@@ -1512,14 +1507,21 @@ mod tests {
         assert_eq!(commands.try_recv(), Ok(Command::AddAccount));
     }
 
-    /// Seeds one event an hour from now.
+    /// An hour of today in UTC, the zone the tests show: counting from now
+    /// would put an event on the next day late in the evening.
+    fn today_at(hour: u32) -> chrono::DateTime<Utc> {
+        let today = Utc::now().date_naive();
+        today.and_hms_opt(hour, 0, 0).unwrap().and_utc()
+    }
+
+    /// Seeds one event today at 10:00.
     fn seed_one_event(db: &std::path::Path) {
         let mut store = takt_store::Store::open(db).unwrap();
         store.upsert_account("acc", "me@example.com").unwrap();
         let cal: Item<CalendarListEntry> =
             Item::from_value(json!({"id": "cal", "selected": true})).unwrap();
         store.apply_calendar_list_page("acc", &[cal], None).unwrap();
-        let start = Utc::now() + TimeDelta::hours(1);
+        let start = today_at(10);
         let event: Item<EventFields> = Item::from_value(json!({
             "id": "e", "summary": "Soon",
             "start": {"dateTime": start.to_rfc3339()},
@@ -2149,6 +2151,8 @@ mod tests {
                     !card.intersects(&block),
                     "{event}: {card:?} covers {block:?}"
                 );
+                let gap = (card.left() - block.right()).max(block.left() - card.right());
+                assert!(gap < px(16.), "{event}: {card:?} is far from {block:?}");
                 card.left() < block.left()
             })
             .unwrap()

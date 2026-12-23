@@ -89,7 +89,8 @@ pub enum TasksEvent {
 /// What a write was for, kept until sync answers it.
 enum Pending {
     Add,
-    Edit,
+    /// The task whose form sent it.
+    Edit(TaskRef),
     Done(TaskRef),
     Move,
     Delete,
@@ -334,6 +335,10 @@ impl TasksPanel {
 
     // ---- Writing ----
 
+    fn is_pending(&self, kind: impl Fn(&Pending) -> bool) -> bool {
+        self.pending.values().any(kind)
+    }
+
     fn send(
         &mut self,
         account_id: String,
@@ -366,6 +371,10 @@ impl TasksPanel {
     /// Adds the typed task to the chosen list, or under the task a subtask
     /// is being added to. What was typed stays until Google accepts it.
     pub fn add_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A second Enter before the answer would add the task twice.
+        if self.is_pending(|p| matches!(p, Pending::Add)) {
+            return;
+        }
         let title = self.add_title.read(cx).value().trim().to_owned();
         if title.is_empty() {
             return;
@@ -569,6 +578,9 @@ impl TasksPanel {
     }
 
     pub fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_pending(|p| matches!(p, Pending::Edit(_))) {
+            return;
+        }
         let Some(form) = &self.edit else {
             return;
         };
@@ -598,10 +610,10 @@ impl TasksPanel {
             task.account_id.clone(),
             task.list_id.clone(),
             TaskOp::Update {
-                task_id: task.task_id,
+                task_id: task.task_id.clone(),
                 patch,
             },
-            Pending::Edit,
+            Pending::Edit(task),
             cx,
         );
     }
@@ -657,9 +669,16 @@ impl TasksPanel {
                     });
                 }
             }
-            (Pending::Edit, Ok(_)) => {
-                self.edit = None;
-                self.list_focus.focus(window, cx);
+            (Pending::Edit(task), Ok(_)) => {
+                // The form may have been closed, and another opened, since.
+                if self
+                    .edit
+                    .as_ref()
+                    .is_some_and(|form| form.task.task == task)
+                {
+                    self.edit = None;
+                    self.list_focus.focus(window, cx);
+                }
             }
             (Pending::Done(task), Ok(_)) => {
                 self.pending_done.remove(&task);
@@ -667,7 +686,7 @@ impl TasksPanel {
             (Pending::Delete, Ok(_)) => self.selected = None,
             (Pending::Move, Ok(_)) => {}
             // What was typed stays where it was typed.
-            (Pending::Add | Pending::Edit, Err(error)) => self.error = Some(error.to_string()),
+            (Pending::Add | Pending::Edit(_), Err(error)) => self.error = Some(error.to_string()),
             (Pending::Done(task), Err(error)) => {
                 self.pending_done.remove(&task);
                 self.notice(format!("The task was not changed: {error}."), window, cx);
