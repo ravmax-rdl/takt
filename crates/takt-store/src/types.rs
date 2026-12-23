@@ -71,7 +71,11 @@ impl TimeSpan {
     }
 
     pub fn overlaps(&self, start: DateTime<Utc>, end: DateTime<Utc>) -> bool {
-        self.start < end && self.end.is_none_or(|e| e > start)
+        // A zero-length span counts when it sits inside, as for `Range::overlaps`.
+        self.start < end
+            && self
+                .end
+                .is_none_or(|e| e > start || (e == self.start && e >= start))
     }
 }
 
