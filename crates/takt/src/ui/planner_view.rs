@@ -26,9 +26,11 @@ use crate::ui::theme::{RADIUS_LG, RADIUS_PILL, RADIUS_SM, TextStyles as _, Token
 /// Width of the share card.
 const CARD_WIDTH: f32 = 380.;
 /// The most the plan bar grows to.
-const BAR_WIDTH: f32 = 820.;
+const BAR_WIDTH: f32 = 1000.;
 /// Below this width of the calendar the bar's buttons go on a line of their own.
-const WIDE_SURFACE: f32 = 880.;
+const WIDE_SURFACE: f32 = 1100.;
+/// The least a block is drawn tall, so its title can be read.
+const MIN_GHOST: f32 = 16.;
 /// Room between the bar or card and the calendar's edge.
 const EDGE: f32 = 16.;
 
@@ -290,10 +292,12 @@ fn ghost_element(
         .caption_medium()
         .overflow_hidden()
         .map(|d| {
+            // Over the surface, so what is under the block does not show.
+            let fill = t.bg_surface.blend(t.accent_subtle);
             if proposal {
-                d.border_dashed().border_color(t.accent).bg(t.accent_subtle)
+                d.border_dashed().border_color(t.accent).bg(fill)
             } else {
-                d.border_color(t.accent).bg(t.accent_subtle).shadow_md()
+                d.border_color(t.accent).bg(fill).shadow_md()
             }
         })
         .child(
@@ -305,7 +309,9 @@ fn ghost_element(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .when(tight, |d| d.micro().line_height(px(height.max(13.) - 2.)))
+                        .when(tight, |d| {
+                            d.micro().line_height(px(height.max(MIN_GHOST) - 3.))
+                        })
                         .child(title),
                 )
                 .children(drop_button),
@@ -326,7 +332,7 @@ fn ghost_element(
         )))
         .absolute()
         .top(px(y_of(top, state.hour)))
-        .h(px(height.max(13.)))
+        .h(px(height.max(MIN_GHOST)))
         .left_0()
         .w_full()
         .pl(px(1.))
@@ -362,7 +368,7 @@ pub(super) fn mode_badge(main: &MainView, cx: &App) -> Option<AnyElement> {
     let (name, image) = match main.planner.mode {
         Mode::Off => return None,
         Mode::Plan(_) => ("Planning", IconName::Sparkles),
-        Mode::Share(_) => ("Sharing free time", IconName::Share),
+        Mode::Share(_) => ("Sharing", IconName::Share),
     };
     let t = tokens(cx);
     Some(

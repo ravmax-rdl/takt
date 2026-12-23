@@ -152,7 +152,9 @@ Tasks with a date show on the day, week and month views with a round checkbox. A
 
 ### Planning and free time
 
-![Plan my day](docs/images/plan-dark.png)
+| | |
+|---|---|
+| ![Plan my day, dark](docs/images/plan-dark.png) | ![Share free time, light](docs/images/share-light.png) |
 
 Three things work from the same idea: what is free in your working day.
 
