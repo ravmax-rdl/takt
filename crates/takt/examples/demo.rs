@@ -17,6 +17,7 @@ use gpui_kit::component::{ActiveTheme as _, Theme, TitleBar, v_flex};
 use gpui_kit::*;
 use serde_json::{Value, json};
 use takt::config::ViewSettings;
+use takt::draft::merge_patch;
 use takt::ui::MainView;
 use takt::view::ViewKind;
 use takt_google::model::{CalendarListEntry, Colors, EventFields, Item, Setting};
@@ -194,23 +195,6 @@ fn seed(db: &std::path::Path) {
         .unwrap();
 }
 
-/// JSON merge patch: `null` removes a member, objects merge, the rest replace.
-fn merge(target: &mut Value, patch: &Value) {
-    let (Some(target_map), Some(patch_map)) = (target.as_object_mut(), patch.as_object()) else {
-        *target = patch.clone();
-        return;
-    };
-    for (key, value) in patch_map {
-        if value.is_null() {
-            target_map.remove(key);
-        } else if value.is_object() && target_map.get(key).is_some_and(Value::is_object) {
-            merge(&mut target_map[key], value);
-        } else {
-            target_map.insert(key.clone(), value.clone());
-        }
-    }
-}
-
 /// What Google would do with one write, done to the cache instead.
 fn apply(
     store: &mut Store,
@@ -249,7 +233,7 @@ fn apply(
                 .event_raw(account, calendar, event_id)
                 .map_err(|e| e.to_string())?
                 .ok_or("the demo cannot change one occurrence of a repeating event")?;
-            merge(&mut raw, patch);
+            merge_patch(&mut raw, patch);
             if raw["conferenceData"]["createRequest"].is_object() {
                 raw["hangoutLink"] = "https://meet.google.com/demo-link".into();
             }

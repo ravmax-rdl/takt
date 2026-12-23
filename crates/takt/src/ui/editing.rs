@@ -1344,7 +1344,7 @@ mod tests {
             existing.original["start"]["dateTime"],
             "2026-10-27T12:00:00Z"
         );
-        assert!(existing.original.get("recurrence").is_none());
+        assert!(existing.original["originalStartTime"].is_object());
         let instance = existing.instance.unwrap();
         assert_eq!(instance.series_id, "m");
         assert_eq!(instance.original_start, occurrence.start);

@@ -615,6 +615,7 @@ impl EventEditor {
             reminders,
             meet: self.meet.clone(),
             kind: self.kind(cx),
+            repeat: self.initial.repeat.clone(),
         };
         match draft.problem() {
             Some(problem) => Err(problem),
