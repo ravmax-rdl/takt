@@ -628,12 +628,11 @@ impl MainView {
                     last: day,
                 };
             }
-            let from = if day == today {
-                next_half_hour(Utc::now().with_timezone(&tz).time())
+            let start = if day == today {
+                next_half_hour(Utc::now().with_timezone(&tz).naive_local())
             } else {
-                NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()
+                day.and_time(NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default())
             };
-            let start = day.and_time(from);
             DraftTime::Timed {
                 start,
                 end: start + TimeDelta::hours(1),
