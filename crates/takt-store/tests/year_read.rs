@@ -15,6 +15,17 @@ use takt_store::*;
 #[test]
 #[ignore = "takes a while; run by hand for the timing"]
 fn read_a_year_of_a_store_with_20000_events() {
+    timing(19_500 / 4, 500 / 4);
+}
+
+/// The same count, all of them single events: the usual shape of a calendar.
+#[test]
+#[ignore = "takes a while; run by hand for the timing"]
+fn read_a_year_of_a_store_with_20000_single_events() {
+    timing(20_000 / 4, 0);
+}
+
+fn timing(singles: usize, series: usize) {
     let first = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
     let mut store = Store::open_in_memory().unwrap();
     store.upsert_account("acc", "me@example.com").unwrap();
@@ -41,7 +52,7 @@ fn read_a_year_of_a_store_with_20000_events() {
     };
     for (n, id) in calendars.iter().enumerate() {
         let mut items: Vec<Item<EventFields>> = Vec::new();
-        for i in 0..4_875 {
+        for i in 0..singles {
             let day = first + TimeDelta::days(next(730) as i64);
             let mut value = timed(
                 &format!("{id}{i}"),
@@ -57,7 +68,7 @@ fn read_a_year_of_a_store_with_20000_events() {
             }
             items.push(Item::from_value(value).unwrap());
         }
-        for i in 0..125 {
+        for i in 0..series {
             let day = first + TimeDelta::days(next(300) as i64);
             let mut value = timed(&format!("{id}s{i}"), day, 9, 30);
             let rule = [

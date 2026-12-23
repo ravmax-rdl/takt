@@ -79,6 +79,8 @@ takt opens in the week view. The title bar switches between day, week, month and
 | `e` | Edit the selected event |
 | `Delete` / `Backspace` | Delete the selected event, after asking |
 | `g` | Show or hide the tasks panel |
+| `Shift+I` | Show or hide the insights panel |
+| `[` / `]` | With insights open: the year before / after in its year of squares |
 | `Ctrl+K` | Command palette: find an event, jump to a date, run a command |
 | `Ctrl+B` | Show or hide the sidebar |
 | `Ctrl+,` | Settings |
@@ -147,6 +149,27 @@ Limits:
 
 Tasks with a date show on the day, week and month views with a round checkbox. An open task dated before today stays on its own day, in red. Like event changes, task changes need a connection and keep what you typed when they fail.
 
+### Insights
+
+`Shift+I`, the chart button in the title bar, or "Insights" in the palette opens where the time goes, beside the calendar. It shows what the calendar shows (a day, a week or a month, and `j` / `k` move it) and is worked out from the local cache, so nothing leaves your machine. From the top:
+
+- The total time planned, with how far it is from the usual: the average of the four periods before (weeks that had no events are left out).
+- A thin stacked bar for each day, coloured by calendar. Point at a day for its hours; click to go there.
+- Hours by calendar. Click a calendar to take its part out of the charts and numbers (the calendar itself stays as it is); click again to bring it back.
+- Meetings, own time and free time within the working hours. An event with another guest is a meeting; one without is own time.
+- Focus: the longest stretch of working hours without a meeting (click to go there), and how many are 90 minutes or longer.
+- The five titles with the most time. Click one to search for it in the palette.
+- A year of squares, one per day, shaded by busy hours, with the week on screen outlined. Click a day to go there; the arrows or `[` / `]` change the year.
+
+Time that several events share counts once, and is split evenly between their calendars. Declined events, events shown as free, all-day events (they are only counted: "days with all-day events") and calendars hidden in the sidebar are left out. The working hours are 09:00 to 17:30 on weekdays; to change them, in `config.toml`:
+
+```toml
+[insights]
+work_start = "09:00"
+work_end = "17:30"
+work_days = ["mon", "tue", "wed", "thu", "fri"]
+```
+
 ### View settings
 
 Optional, in the same `config.toml`:
@@ -200,7 +223,7 @@ takt reads the file at startup, and rewrites it without your comments when you c
 cargo run -p takt --example demo -- month
 ```
 
-This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event, `tasks` to open with the tasks panel, `first-run` to see the setup screen, and `light` or `dark` to override the system's appearance. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
+This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event, `tasks` to open with the tasks panel, `insights` to open with where the time goes (the demo holds half a year of made-up weeks), `first-run` to see the setup screen, and `light` or `dark` to override the system's appearance. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
 
 ## Tests
 
