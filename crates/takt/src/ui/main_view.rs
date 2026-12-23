@@ -1083,61 +1083,51 @@ impl Render for MainView {
             .children(unfinished_bar);
         // The editor sits beside this context, not inside it: its inputs must
         // not trigger the single-letter keys.
-        let main =
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .items_stretch()
-                .key_context(CONTEXT)
-                .on_action(cx.listener(Self::on_new_event))
-                .on_action(cx.listener(Self::on_edit_event))
-                .on_action(cx.listener(Self::on_delete_event))
-                .on_action(cx.listener(Self::on_duplicate_event))
-                .on_action(cx.listener(Self::on_copy_event))
-                .on_action(cx.listener(Self::toggle_shortcuts))
-                .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(true), None, cx)))
-                .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(false), None, cx)))
-                .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(None, None, cx)))
-                .on_action(cx.listener(Self::close_detail))
-                .on_action(cx.listener(Self::previous_row))
-                .on_action(cx.listener(Self::jump_to_today))
-                .on_action(cx.listener(Self::sync_now))
-                .on_action(cx.listener(Self::next_period))
-                .on_action(cx.listener(Self::previous_period))
-                .on_action(cx.listener(Self::next_day))
-                .on_action(cx.listener(Self::previous_day))
-                .on_action(cx.listener(Self::grid_up))
-                .on_action(cx.listener(Self::grid_down))
-                .on_action(cx.listener(Self::next_event))
-                .on_action(cx.listener(Self::previous_event))
-                .on_action(cx.listener(Self::open_selected))
-                .on_action(cx.listener(Self::show_day))
-                .on_action(cx.listener(Self::show_week))
-                .on_action(cx.listener(Self::show_month))
-                .on_action(cx.listener(Self::show_agenda))
-                .on_action(
-                    cx.listener(|this, _: &ToggleTasks, window, cx| this.toggle_tasks(window, cx)),
+        let main = h_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .items_stretch()
+            .key_context(CONTEXT)
+            .on_action(cx.listener(Self::on_new_event))
+            .on_action(cx.listener(Self::on_edit_event))
+            .on_action(cx.listener(Self::on_delete_event))
+            .on_action(cx.listener(Self::on_duplicate_event))
+            .on_action(cx.listener(Self::on_copy_event))
+            .on_action(cx.listener(Self::toggle_shortcuts))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(true), None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(false), None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(None, None, cx)))
+            .on_action(cx.listener(Self::close_detail))
+            .on_action(cx.listener(Self::previous_row))
+            .on_action(cx.listener(Self::jump_to_today))
+            .on_action(cx.listener(Self::sync_now))
+            .on_action(cx.listener(Self::next_period))
+            .on_action(cx.listener(Self::previous_period))
+            .on_action(cx.listener(Self::next_day))
+            .on_action(cx.listener(Self::previous_day))
+            .on_action(cx.listener(Self::grid_up))
+            .on_action(cx.listener(Self::grid_down))
+            .on_action(cx.listener(Self::next_event))
+            .on_action(cx.listener(Self::previous_event))
+            .on_action(cx.listener(Self::open_selected))
+            .on_action(cx.listener(Self::show_day))
+            .on_action(cx.listener(Self::show_week))
+            .on_action(cx.listener(Self::show_month))
+            .on_action(cx.listener(Self::show_agenda))
+            .on_action(
+                cx.listener(|this, _: &ToggleTasks, window, cx| this.toggle_tasks(window, cx)),
+            )
+            .when(sidebar, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .w(px(SIDEBAR_WIDTH))
+                        .h_full()
+                        .child(Pane::cached(&self.sidebar)),
                 )
-                .on_action(cx.listener(|this, _: &ToggleInsights, window, cx| {
-                    this.toggle_insights(window, cx)
-                }))
-                .on_action(cx.listener(|this, _: &InsightsPreviousYear, _, cx| {
-                    this.step_insights_year(-1, cx)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &InsightsNextYear, _, cx| this.step_insights_year(1, cx)),
-                )
-                .when(sidebar, |row| {
-                    row.child(
-                        div()
-                            .flex_none()
-                            .w(px(SIDEBAR_WIDTH))
-                            .h_full()
-                            .child(Pane::cached(&self.sidebar)),
-                    )
-                })
-                .child(surface);
+            })
+            .child(surface);
         v_flex()
             .relative()
             .size_full()
@@ -1145,6 +1135,19 @@ impl Render for MainView {
             .on_action(cx.listener(Self::toggle_palette))
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(
+                cx.listener(|this, _: &ToggleInsights, window, cx| {
+                    this.toggle_insights(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &InsightsPreviousYear, _, cx| {
+                    this.step_insights_year(-1, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &InsightsNextYear, _, cx| this.step_insights_year(1, cx)),
+            )
             .child(pointer_events)
             .child(
                 title_bar().child(
