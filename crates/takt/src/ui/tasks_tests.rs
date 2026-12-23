@@ -913,3 +913,22 @@ fn saving_an_edit_twice_before_the_answer_sends_one_change(cx: &mut TestAppConte
     rig.write();
     rig.no_write();
 }
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_close_the_form_of_another_task(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, cx);
+    rig.open_panel(cx);
+    rig.select("L1", "later", cx);
+    rig.click("task-edit-L1-later", cx);
+    rig.set_edit("Call Sam back", "", cx);
+    rig.click("task-edit-save", cx);
+    let request = rig.write();
+    // The form is dropped while the answer is on its way; another opens.
+    rig.click("task-edit-cancel", cx);
+    rig.select("L1", "rent", cx);
+    rig.click("task-edit-L1-rent", cx);
+    assert!(rig.editing(cx));
+
+    rig.accept(&request, json!({"id": "later", "title": "Call Sam back", "status": "needsAction", "position": position(3)}), cx);
+    assert!(rig.editing(cx), "the form of the other task stays");
+}
