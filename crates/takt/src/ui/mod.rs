@@ -19,6 +19,8 @@ mod main_view;
 mod menu_tests;
 mod mini_calendar;
 mod month_grid;
+#[cfg(test)]
+mod next_up_tests;
 mod overlay;
 mod palette;
 mod panes;
@@ -39,6 +41,7 @@ mod tasks_view;
 pub mod theme;
 mod time_grid;
 mod toolbar;
+mod up_next;
 
 pub use app_view::AppView;
 pub use main_view::MainView;

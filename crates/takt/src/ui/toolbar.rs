@@ -11,6 +11,7 @@ use crate::ui::look;
 use crate::ui::main_view::MainView;
 use crate::ui::sidebar::SIDEBAR_WIDTH;
 use crate::ui::theme::{TextStyles as _, tokens};
+use crate::ui::up_next;
 use crate::view::{self, ViewKind};
 
 /// Room gpui-kit's title bar leaves at its left edge: the traffic lights on
@@ -43,6 +44,17 @@ fn view_tooltip(view: ViewKind) -> &'static str {
 /// cover the bar beneath it.
 fn clickable(element: impl IntoElement) -> Div {
     div().flex_none().occlude().child(element)
+}
+
+/// What the bar has left for the pill: the window without the sidebar's share
+/// of the bar, the window's buttons, and what the dates, the arrows, Today,
+/// the view switch and the two icons need.
+fn pill_room(window: &Window, sidebar: bool) -> f32 {
+    let width = f32::from(window.viewport_size().width);
+    let narrow = width < NARROW;
+    let left = if sidebar { SIDEBAR_WIDTH } else { 76. };
+    let rest = if narrow { 600. } else { 740. };
+    width - left - rest
 }
 
 pub fn render(
@@ -168,7 +180,10 @@ pub fn render(
                 .child(step("next", IconName::ChevronRight, "Next (J or N)", 1)),
         )
         .child(clickable(today))
-        .child(div().flex_1())
+        .child(
+            up_next::pill(main, this, pill_room(window, sidebar), cx)
+                .unwrap_or_else(|| div().flex_1().into_any_element()),
+        )
         .child(clickable(views))
         .child(
             h_flex()

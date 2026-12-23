@@ -198,6 +198,20 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
         "C",
         |main, window, cx| main.new_event(None, window, cx),
     )];
+    entries.push(Entry::new(
+        IconName::Video,
+        "Join next call",
+        "meeting video zoom meet teams",
+        "O",
+        |main, window, cx| main.join_next_call(window, cx),
+    ));
+    entries.push(Entry::new(
+        IconName::Clock,
+        "Up next: today at a glance",
+        "agenda remaining schedule free time",
+        "I",
+        |main, window, cx| main.show_up_next(window, cx),
+    ));
     if let Some(event) = main.target_event(cx) {
         let (edit, copy, delete) = (event.clone(), event.clone(), event);
         entries.push(Entry::new(

@@ -7,8 +7,11 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::calls::Call;
 use crate::detail::EventDetail;
-use crate::ui::controls::{button, floating_card, ghost_button, icon, small_icon_button};
+use crate::ui::controls::{
+    button, floating_card, ghost_button, icon, primary_button, small_icon_button,
+};
 use crate::ui::main_view::MainView;
 use crate::ui::theme::{RADIUS_MD, TextStyles as _, Tokens, tokens};
 
@@ -36,6 +39,8 @@ pub struct DetailActions {
     pub response: Option<String>,
     /// Its calendar's colour.
     pub color: Option<u32>,
+    /// Where its video call is, when it has one.
+    pub call: Option<Call>,
 }
 
 /// Where the item lives, then edit, delete and close.
@@ -99,6 +104,29 @@ fn head(
                 .text_color(t.text_tertiary)
                 .on_click(move |_, _, cx| {
                     let _ = close.update(cx, |view, cx| view.hide_detail(cx));
+                }),
+        )
+}
+
+/// "Join Google Meet" and "Copy link", at the top of an event with a call.
+fn call_buttons(call: &Call, this: &WeakEntity<MainView>) -> Div {
+    let (join, copy) = (this.clone(), this.clone());
+    let (to_join, to_copy) = (call.clone(), call.clone());
+    h_flex()
+        .w_full()
+        .gap_2()
+        .child(
+            primary_button("detail-join", call.join_label())
+                .tooltip("Join the call (O)")
+                .on_click(move |_, _, cx| {
+                    let _ = join.update(cx, |view, cx| view.open_call(&to_join, cx));
+                }),
+        )
+        .child(
+            button("detail-copy-link", "Copy link")
+                .tooltip("Copy the link to the call")
+                .on_click(move |_, window, cx| {
+                    let _ = copy.update(cx, |view, cx| view.copy_call_link(&to_copy, window, cx));
                 }),
         )
 }
@@ -214,6 +242,12 @@ pub fn render(main: &MainView, this: &WeakEntity<MainView>, cx: &App) -> AnyElem
                     &t,
                 ))
                 .child(title(&d.title, &d.when))
+                .children(
+                    event_actions
+                        .call
+                        .as_ref()
+                        .map(|call| call_buttons(call, this)),
+                )
                 .children(
                     event_actions
                         .response

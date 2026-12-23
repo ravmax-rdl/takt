@@ -41,7 +41,14 @@ gpui_kit::actions!(
         CopyEvent,
         ZoomIn,
         ZoomOut,
-        ZoomReset
+        ZoomReset,
+        JoinCall,
+        OpenUpNext,
+        Undo,
+        UpNextClose,
+        UpNextNext,
+        UpNextPrevious,
+        UpNextOpen
     ]
 );
 
@@ -55,6 +62,9 @@ pub const EDITOR_CONTEXT: &str = "Editor";
 
 /// Key context of the prompt that asks which events of a series to change.
 pub const SCOPE_CONTEXT: &str = "ScopePrompt";
+
+/// Key context of the "up next" card under the title bar's pill.
+pub const UP_NEXT_CONTEXT: &str = "UpNext";
 
 /// Key context of the settings, which cover the main view.
 pub const SETTINGS_CONTEXT: &str = "Settings";
@@ -81,6 +91,9 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
         &[
             ("C", "New event"),
             ("E", "Edit"),
+            ("O", "Join the call"),
+            ("I", "Today at a glance"),
+            ("Ctrl Z", "Undo the last change"),
             ("Ctrl D", "Duplicate"),
             ("Ctrl C", "Copy as text"),
             ("Del", "Delete"),
@@ -137,6 +150,18 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("4", ShowAgenda, Some(CONTEXT)),
         KeyBinding::new("c", NewEvent, Some(CONTEXT)),
         KeyBinding::new("e", EditEvent, Some(CONTEXT)),
+        KeyBinding::new("o", JoinCall, Some(CONTEXT)),
+        KeyBinding::new("i", OpenUpNext, Some(CONTEXT)),
+        KeyBinding::new("secondary-z", Undo, Some(CONTEXT)),
+        // The card under the title bar's pill.
+        KeyBinding::new("escape", UpNextClose, Some(UP_NEXT_CONTEXT)),
+        KeyBinding::new("i", UpNextClose, Some(UP_NEXT_CONTEXT)),
+        KeyBinding::new("down", UpNextNext, Some(UP_NEXT_CONTEXT)),
+        KeyBinding::new("j", UpNextNext, Some(UP_NEXT_CONTEXT)),
+        KeyBinding::new("up", UpNextPrevious, Some(UP_NEXT_CONTEXT)),
+        KeyBinding::new("k", UpNextPrevious, Some(UP_NEXT_CONTEXT)),
+        KeyBinding::new("enter", UpNextOpen, Some(UP_NEXT_CONTEXT)),
+        KeyBinding::new("o", JoinCall, Some(UP_NEXT_CONTEXT)),
         KeyBinding::new("secondary-d", DuplicateEvent, Some(CONTEXT)),
         KeyBinding::new("secondary-c", CopyEvent, Some(CONTEXT)),
         KeyBinding::new("?", OpenShortcuts, Some(CONTEXT)),
