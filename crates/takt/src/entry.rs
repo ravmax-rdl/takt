@@ -1,7 +1,9 @@
 //! Reading and writing the dates, times and durations typed into the editor.
 //! Pure: no GPUI types.
 
-use chrono::{Datelike as _, NaiveDate, NaiveTime, TimeDelta, Timelike as _, Weekday};
+use chrono::{
+    Datelike as _, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike as _, Weekday,
+};
 
 /// "20 Oct 2026": what the editor shows, and one of the forms it reads.
 pub fn format_date(date: NaiveDate) -> String {
@@ -157,11 +159,12 @@ pub fn parse_time(text: &str) -> Option<NaiveTime> {
     NaiveTime::from_hms_opt(hour, minute, 0)
 }
 
-/// The next half hour after `now`, for a new event's start.
-pub fn next_half_hour(now: NaiveTime) -> NaiveTime {
+/// The next half hour after `now`, for a new event's start. After 23:30 it is
+/// midnight of the next day.
+pub fn next_half_hour(now: NaiveDateTime) -> NaiveDateTime {
     let minutes = now.hour() * 60 + now.minute();
     let next = (minutes / 30 + 1) * 30;
-    NaiveTime::from_hms_opt((next / 60).min(23), next % 60, 0).unwrap_or(now)
+    now.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(next.into())
 }
 
 /// A reminder's lead time split into the largest unit that divides it.
@@ -331,11 +334,17 @@ mod tests {
 
     #[test]
     fn new_events_start_on_the_next_half_hour() {
-        assert_eq!(next_half_hour(t(9, 0)), t(9, 30));
-        assert_eq!(next_half_hour(t(9, 29)), t(9, 30));
-        assert_eq!(next_half_hour(t(9, 30)), t(10, 0));
-        assert_eq!(next_half_hour(t(23, 10)), t(23, 30));
-        assert_eq!(next_half_hour(t(23, 45)), t(23, 0));
+        let at = |day: u32, h: u32, m: u32| d(2026, 11, day).and_time(t(h, m));
+        assert_eq!(next_half_hour(at(11, 9, 0)), at(11, 9, 30));
+        assert_eq!(next_half_hour(at(11, 9, 29)), at(11, 9, 30));
+        assert_eq!(next_half_hour(at(11, 9, 30)), at(11, 10, 0));
+        assert_eq!(next_half_hour(at(11, 23, 10)), at(11, 23, 30));
+        // Not 23:00 of the same day, which has gone by.
+        assert_eq!(next_half_hour(at(11, 23, 45)), at(12, 0, 0));
+        assert_eq!(
+            next_half_hour(at(30, 23, 30)),
+            d(2026, 12, 1).and_time(t(0, 0))
+        );
     }
 
     #[test]
