@@ -363,3 +363,25 @@ fn a_series_lists_its_changed_and_deleted_occurrences() {
     assert_eq!(rows[1]["status"], "cancelled");
     assert!(store.exception_raws("acc", "cal", "s1").unwrap().is_empty());
 }
+
+#[test]
+fn a_zero_length_event_at_the_start_of_a_range_is_reported_as_changed() {
+    // `occurrences` shows such an event in the range that begins at it, so the
+    // change must reach a view of that range.
+    let mut store = seeded();
+    let changes = store
+        .apply_events_page(
+            "acc",
+            "cal",
+            &[ev(json!({
+                "id": "z", "summary": "Point",
+                "start": {"dateTime": "2026-10-19T09:00:00Z"}, "end": {"dateTime": "2026-10-19T09:00:00Z"}
+            }))],
+            None,
+        )
+        .unwrap();
+    let at = |h| Utc.with_ymd_and_hms(2026, 10, 19, h, 0, 0).unwrap();
+    assert!(changes.affects(at(9), at(10)));
+    assert!(!changes.affects(at(10), at(11)));
+    assert!(!changes.affects(at(8), at(9)));
+}
