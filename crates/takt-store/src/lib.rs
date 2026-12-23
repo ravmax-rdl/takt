@@ -8,8 +8,8 @@ mod convert;
 mod error;
 mod events;
 mod query;
-mod task_panel;
 mod reminders;
+mod task_panel;
 mod tasks;
 mod types;
 

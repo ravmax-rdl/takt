@@ -34,7 +34,10 @@ impl Store {
         let mut defaults: HashMap<(String, String), Option<Value>> = HashMap::new();
         let mut out = Vec::new();
         for occurrence in self.occurrences(range, tz)? {
-            let calendar = (occurrence.account_id.clone(), occurrence.calendar_id.clone());
+            let calendar = (
+                occurrence.account_id.clone(),
+                occurrence.calendar_id.clone(),
+            );
             if !defaults.contains_key(&calendar) {
                 let value = self.calendar_default_reminders(&calendar.0, &calendar.1)?;
                 defaults.insert(calendar.clone(), value);
