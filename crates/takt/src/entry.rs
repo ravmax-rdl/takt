@@ -108,7 +108,9 @@ pub fn parse_date(text: &str, today: NaiveDate) -> Option<NaiveDate> {
             let this_year = NaiveDate::from_ymd_opt(today.year(), month, day);
             match this_year {
                 Some(date) if date >= today - TimeDelta::days(92) => Some(date),
-                _ => NaiveDate::from_ymd_opt(today.year() + 1, month, day),
+                // A leap day can be years away.
+                _ => (1..=8)
+                    .find_map(|ahead| NaiveDate::from_ymd_opt(today.year() + ahead, month, day)),
             }
         }
     }
@@ -362,5 +364,14 @@ mod tests {
         ] {
             assert_eq!(parse_time(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_leap_day_finds_the_next_leap_year() {
+        // 2025 and 2026 and 2027 have no 29 Feb; 2028 does.
+        assert_eq!(parse_date("29 Feb", d(2025, 3, 15)), Some(d(2028, 2, 29)));
+        // After this year's 29 Feb is more than three months back.
+        assert_eq!(parse_date("29 Feb", d(2024, 6, 1)), Some(d(2028, 2, 29)));
+        assert_eq!(parse_date("29 Feb", d(2024, 2, 1)), Some(d(2024, 2, 29)));
     }
 }
