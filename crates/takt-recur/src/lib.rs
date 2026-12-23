@@ -5,6 +5,7 @@
 //! and filter the result.
 
 mod normalize;
+mod skip;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, Utc};
 use chrono_tz::Tz;
@@ -100,6 +101,24 @@ pub fn instance_id(master_id: &str, original_start: &When) -> String {
 }
 
 pub fn expand(
+    master: &Master,
+    exceptions: &[Exception],
+    range: &Range,
+) -> Result<Vec<Occurrence>, RecurError> {
+    series_kind(master)?;
+    let duration = master.end.as_utc() - master.start.as_utc();
+    // An occurrence that began before the range can reach into it.
+    if let Some(later) = skip::begin_near(master, range.start - duration)
+        // Fails when the rule ends before that; its own start still works.
+        && let Ok(occurrences) = expand_from_start(&later, exceptions, range)
+    {
+        return Ok(occurrences);
+    }
+    expand_from_start(master, exceptions, range)
+}
+
+/// [`expand`], stepping through the rule from the series' first occurrence.
+fn expand_from_start(
     master: &Master,
     exceptions: &[Exception],
     range: &Range,

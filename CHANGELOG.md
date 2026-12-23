@@ -48,4 +48,9 @@ Everything so far; no version has been released yet.
 - One unreadable `[view]` setting dropped the others.
 - "29 Feb" is found in the next leap year, "to-do" finds "to-do" in the palette, and an event with no length gets its reminder.
 
+### Performance
+
+- Reading a week with 300 repeating events that began years ago takes a third of the time.
+- Release builds start about a fifth quicker.
+
 [Unreleased]: https://github.com/ravmax-rdl/takt/commits/main
