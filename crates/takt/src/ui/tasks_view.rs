@@ -42,6 +42,7 @@ impl MainView {
         }
         self.tasks_open = open;
         if open {
+            self.close_insights(cx);
             self.tasks.update(cx, |panel, cx| {
                 panel.reload(cx);
                 panel.focus_list(window, cx);

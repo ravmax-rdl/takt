@@ -6,8 +6,9 @@
 //! ```
 //!
 //! The argument is the view to open in: day, week (the default), month or agenda.
-//! Add `new` to open with the editor on a new event, or `tasks` to open with
-//! the tasks panel.
+//! Add `new` to open with the editor on a new event, `tasks` to open with
+//! the tasks panel, or `insights` to open with where the time goes. The demo
+//! holds half a year of made-up weeks, for the insights to average.
 //!
 //! Add `notify` to try reminders and the tray without an account: a tray icon
 //! with the menu, a test notification two seconds after start, and a made-up
@@ -239,6 +240,151 @@ fn seed(db: &std::path::Path, notify: bool) {
             &items(vec![all_day("bday", "Alex's birthday", day(2), 1)]),
             None,
         )
+        .unwrap();
+}
+
+/// Half a year of made-up weeks before this one, so the insights have
+/// something to average and a year to show: a few series, and meetings, focus
+/// time and evenings that differ from week to week.
+fn seed_history(db: &std::path::Path) {
+    let mut store = Store::open(db).unwrap();
+    let today = Utc::now().date_naive();
+    let monday = today - TimeDelta::days(i64::from(today.weekday().num_days_from_monday()));
+    let first = monday - TimeDelta::days(182);
+    let guests = |mut event: Value, who: &[&str]| {
+        let mut people = vec![json!({"email": "you@work.example", "self": true,
+            "responseStatus": "accepted"})];
+        people.extend(who.iter().map(|email| {
+            json!({"email": email,
+            "responseStatus": "accepted"})
+        }));
+        event["attendees"] = json!(people);
+        event
+    };
+    let series = |mut event: Value, rule: &str| {
+        event["recurrence"] = json!([rule]);
+        event
+    };
+    // The same numbers every run.
+    let mut seed = 7_u64;
+    let mut next = move |bound: u64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % bound
+    };
+    let (mut work, mut personal, mut family) = (Vec::new(), Vec::new(), Vec::new());
+    work.push(series(
+        guests(
+            timed("h-sync", "Team sync", first, (10, 0), 30),
+            &["sam@work.example", "kim@work.example"],
+        ),
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR",
+    ));
+    work.push(series(
+        guests(
+            timed(
+                "h-one",
+                "1:1 with Sam",
+                first + TimeDelta::days(1),
+                (14, 0),
+                30,
+            ),
+            &["sam@work.example"],
+        ),
+        "RRULE:FREQ=WEEKLY;BYDAY=TU",
+    ));
+    work.push(series(
+        guests(
+            timed("h-plan", "Planning", first, (13, 0), 60),
+            &["sam@work.example", "kim@work.example", "lee@work.example"],
+        ),
+        "RRULE:FREQ=WEEKLY;BYDAY=MO",
+    ));
+    let titles = [
+        "Design review",
+        "Customer call",
+        "Interview",
+        "Roadmap",
+        "Retro",
+        "Demo",
+    ];
+    let focus = ["Focus time", "Writing", "Code review"];
+    let mut count = 0;
+    let end = monday + TimeDelta::days(7);
+    let mut day = first;
+    while day < end {
+        let weekday = day.weekday().num_days_from_monday();
+        // Some weeks are heavy, some light.
+        let week = (day - first).num_days() / 7;
+        let load = [1, 3, 2, 4, 2, 1, 3, 2][(week as usize + next(2) as usize) % 8];
+        if weekday < 5 {
+            for _ in 0..next(load + 1) {
+                count += 1;
+                let hour = 10 + next(6) as u32;
+                let minutes = [30, 45, 60, 90][next(4) as usize];
+                let title = titles[next(titles.len() as u64) as usize];
+                let who = ["sam@work.example", "kim@work.example"];
+                work.push(guests(
+                    timed(&format!("h{count}"), title, day, (hour, 0), minutes),
+                    &who[..1 + next(2) as usize],
+                ));
+            }
+            if next(3) > 0 {
+                count += 1;
+                let title = focus[next(focus.len() as u64) as usize];
+                let hour = 9 + next(5) as u32;
+                work.push(timed(
+                    &format!("h{count}"),
+                    title,
+                    day,
+                    (hour, 0),
+                    60 + 30 * next(4) as i64,
+                ));
+            }
+            if weekday == 4 && next(3) == 0 {
+                count += 1;
+                work.push(timed(
+                    &format!("h{count}"),
+                    "Deploy window",
+                    day,
+                    (16, 0),
+                    90,
+                ));
+            }
+        }
+        if matches!(weekday, 0 | 2 | 4) && next(4) > 0 {
+            count += 1;
+            personal.push(timed(&format!("h{count}"), "Gym", day, (7, 0), 60));
+        }
+        if weekday >= 4 && next(2) == 0 {
+            count += 1;
+            personal.push(timed(&format!("h{count}"), "Dinner out", day, (19, 0), 150));
+        }
+        if weekday == 5 && next(3) > 0 {
+            count += 1;
+            personal.push(timed(&format!("h{count}"), "Long run", day, (9, 0), 90));
+        }
+        if weekday >= 5 && next(2) == 0 {
+            count += 1;
+            family.push(timed(&format!("h{count}"), "Family day", day, (11, 0), 240));
+        }
+        day += TimeDelta::days(1);
+    }
+    let items = |values: Vec<Value>| -> Vec<Item<EventFields>> {
+        values
+            .into_iter()
+            .map(|v| Item::from_value(v).unwrap())
+            .collect()
+    };
+    store
+        .apply_events_page("work", "work", &items(work), None)
+        .unwrap();
+    store
+        .apply_events_page("home", "personal", &items(personal), None)
+        .unwrap();
+    store
+        .apply_events_page("home", "family", &items(family), None)
         .unwrap();
 }
 
@@ -687,6 +833,7 @@ fn main() {
     let has = |name: &str| std::env::args().any(|arg| arg == name);
     let open_editor = has("new");
     let open_tasks = has("tasks");
+    let open_insights = has("insights");
     let notify = has("notify");
     let first_run = has("first-run");
     let mode = match (has("light"), has("dark")) {
@@ -697,6 +844,7 @@ fn main() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let db = dir.path().join("takt.sqlite3");
     seed(&db, notify);
+    seed_history(&db);
     seed_tasks(&db);
     let data_dir = dir.path().to_path_buf();
     takt::ui::icons::application().run(move |cx| {
@@ -733,6 +881,9 @@ fn main() {
             let main = cx.new(|cx| MainView::new(db, settings, commands, events, window, cx));
             if open_tasks {
                 main.update(cx, |view, cx| view.toggle_tasks(window, cx));
+            }
+            if open_insights {
+                main.update(cx, |view, cx| view.toggle_insights(window, cx));
             }
             if open_editor {
                 // Once the first read has landed, so there are calendars to offer.

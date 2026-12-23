@@ -13,6 +13,9 @@ pub mod first_run;
 mod glass;
 mod grid_common;
 pub mod icons;
+mod insights_charts;
+mod insights_panel;
+mod insights_view;
 pub mod look;
 mod main_view;
 #[cfg(test)]

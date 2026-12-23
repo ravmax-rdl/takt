@@ -16,10 +16,10 @@ use crate::agenda::RowKey;
 use crate::config::ViewSettings;
 use crate::grid::Chip;
 use crate::keys::{
-    CONTEXT, CloseDetail, DeleteEvent, EditEvent, GRID_CONTEXT, GridDown, GridUp, JumpToToday,
-    NewEvent, NextDay, NextEvent, NextPeriod, OpenSelected, PreviousDay, PreviousEvent,
-    PreviousPeriod, PreviousRow, ShowAgenda, ShowDay, ShowMonth, ShowWeek, SyncNow, ZoomIn,
-    ZoomOut, ZoomReset,
+    CONTEXT, CloseDetail, DeleteEvent, EditEvent, GRID_CONTEXT, GridDown, GridUp, InsightsNextYear,
+    InsightsPreviousYear, JumpToToday, NewEvent, NextDay, NextEvent, NextPeriod, OpenSelected,
+    PreviousDay, PreviousEvent, PreviousPeriod, PreviousRow, ShowAgenda, ShowDay, ShowMonth,
+    ShowWeek, SyncNow, ToggleInsights, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::model::{CalendarModel, ModelEvent, ModelOptions, Snapshot};
 use crate::ui::agenda_list::AgendaDelegate;
@@ -29,6 +29,7 @@ use crate::ui::editing::{Drag, EventRef, Pending, Unfinished};
 use crate::ui::editor::{EDITOR_WIDTH, EventEditor, SaveRequest};
 use crate::ui::event_menu::OpenMenu;
 use crate::ui::grid_common::GridState;
+use crate::ui::insights_panel::{self, InsightsPanel};
 use crate::ui::look;
 use crate::ui::mini_calendar::{MiniCalendar, shift_month};
 use crate::ui::overlay::Overlay;
@@ -93,6 +94,9 @@ pub struct MainView {
     /// The tasks side panel and whether it is shown.
     pub(super) tasks: Entity<TasksPanel>,
     pub(super) tasks_open: bool,
+    /// The insights side panel and whether it is shown.
+    pub(super) insights: Entity<InsightsPanel>,
+    pub(super) insights_open: bool,
     /// The palette or the settings, over everything else.
     pub(super) overlay: Option<Overlay>,
     /// The menu a right click opened.
@@ -184,6 +188,10 @@ impl MainView {
         };
         let tasks = cx.new(|cx| TasksPanel::new(db.clone(), commands.clone(), tz, window, cx));
         let model = cx.new(|cx| CalendarModel::new(db, options, today, cx));
+        let insights = {
+            let main = cx.entity().downgrade();
+            cx.new(|cx| InsightsPanel::new(main, &model, settings.work, cx))
+        };
         let delegate = AgendaDelegate {
             model: model.clone(),
             main: cx.entity().downgrade(),
@@ -287,6 +295,8 @@ impl MainView {
             day_area: Rc::default(),
             tasks,
             tasks_open: false,
+            insights,
+            insights_open: false,
             overlay: None,
             menu: None,
             bar,
@@ -901,6 +911,8 @@ impl MainView {
     fn side_width(&self) -> f32 {
         if self.editor.is_some() {
             EDITOR_WIDTH
+        } else if self.insights_visible() {
+            insights_panel::PANEL_WIDTH
         } else if self.tasks_open {
             tasks_panel::PANEL_WIDTH
         } else {
@@ -1040,10 +1052,13 @@ impl Render for MainView {
         )
         .absolute()
         .size_0();
-        // One panel at a time: the editor, else the tasks.
-        let side: Option<AnyView> = match &self.editor {
-            Some(editor) => Some(editor.clone().into()),
-            None => self.tasks_visible().then(|| self.tasks.clone().into()),
+        // One panel at a time: the editor, else insights or the tasks.
+        let side: Option<AnyElement> = match &self.editor {
+            Some(editor) => Some(editor.clone().into_any_element()),
+            None if self.insights_visible() => Some(self.insights_pane()),
+            None => self
+                .tasks_visible()
+                .then(|| self.tasks.clone().into_any_element()),
         };
         let joined = side.is_some();
         // The calendar's surface. With a side panel its right edge is the
@@ -1068,51 +1083,61 @@ impl Render for MainView {
             .children(unfinished_bar);
         // The editor sits beside this context, not inside it: its inputs must
         // not trigger the single-letter keys.
-        let main = h_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .items_stretch()
-            .key_context(CONTEXT)
-            .on_action(cx.listener(Self::on_new_event))
-            .on_action(cx.listener(Self::on_edit_event))
-            .on_action(cx.listener(Self::on_delete_event))
-            .on_action(cx.listener(Self::on_duplicate_event))
-            .on_action(cx.listener(Self::on_copy_event))
-            .on_action(cx.listener(Self::toggle_shortcuts))
-            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(true), None, cx)))
-            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(false), None, cx)))
-            .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(None, None, cx)))
-            .on_action(cx.listener(Self::close_detail))
-            .on_action(cx.listener(Self::previous_row))
-            .on_action(cx.listener(Self::jump_to_today))
-            .on_action(cx.listener(Self::sync_now))
-            .on_action(cx.listener(Self::next_period))
-            .on_action(cx.listener(Self::previous_period))
-            .on_action(cx.listener(Self::next_day))
-            .on_action(cx.listener(Self::previous_day))
-            .on_action(cx.listener(Self::grid_up))
-            .on_action(cx.listener(Self::grid_down))
-            .on_action(cx.listener(Self::next_event))
-            .on_action(cx.listener(Self::previous_event))
-            .on_action(cx.listener(Self::open_selected))
-            .on_action(cx.listener(Self::show_day))
-            .on_action(cx.listener(Self::show_week))
-            .on_action(cx.listener(Self::show_month))
-            .on_action(cx.listener(Self::show_agenda))
-            .on_action(
-                cx.listener(|this, _: &ToggleTasks, window, cx| this.toggle_tasks(window, cx)),
-            )
-            .when(sidebar, |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .w(px(SIDEBAR_WIDTH))
-                        .h_full()
-                        .child(Pane::cached(&self.sidebar)),
+        let main =
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .items_stretch()
+                .key_context(CONTEXT)
+                .on_action(cx.listener(Self::on_new_event))
+                .on_action(cx.listener(Self::on_edit_event))
+                .on_action(cx.listener(Self::on_delete_event))
+                .on_action(cx.listener(Self::on_duplicate_event))
+                .on_action(cx.listener(Self::on_copy_event))
+                .on_action(cx.listener(Self::toggle_shortcuts))
+                .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(true), None, cx)))
+                .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(false), None, cx)))
+                .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(None, None, cx)))
+                .on_action(cx.listener(Self::close_detail))
+                .on_action(cx.listener(Self::previous_row))
+                .on_action(cx.listener(Self::jump_to_today))
+                .on_action(cx.listener(Self::sync_now))
+                .on_action(cx.listener(Self::next_period))
+                .on_action(cx.listener(Self::previous_period))
+                .on_action(cx.listener(Self::next_day))
+                .on_action(cx.listener(Self::previous_day))
+                .on_action(cx.listener(Self::grid_up))
+                .on_action(cx.listener(Self::grid_down))
+                .on_action(cx.listener(Self::next_event))
+                .on_action(cx.listener(Self::previous_event))
+                .on_action(cx.listener(Self::open_selected))
+                .on_action(cx.listener(Self::show_day))
+                .on_action(cx.listener(Self::show_week))
+                .on_action(cx.listener(Self::show_month))
+                .on_action(cx.listener(Self::show_agenda))
+                .on_action(
+                    cx.listener(|this, _: &ToggleTasks, window, cx| this.toggle_tasks(window, cx)),
                 )
-            })
-            .child(surface);
+                .on_action(cx.listener(|this, _: &ToggleInsights, window, cx| {
+                    this.toggle_insights(window, cx)
+                }))
+                .on_action(cx.listener(|this, _: &InsightsPreviousYear, _, cx| {
+                    this.step_insights_year(-1, cx)
+                }))
+                .on_action(
+                    cx.listener(|this, _: &InsightsNextYear, _, cx| this.step_insights_year(1, cx)),
+                )
+                .when(sidebar, |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .w(px(SIDEBAR_WIDTH))
+                            .h_full()
+                            .child(Pane::cached(&self.sidebar)),
+                    )
+                })
+                .child(surface);
         v_flex()
             .relative()
             .size_full()

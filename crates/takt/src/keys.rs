@@ -41,7 +41,10 @@ gpui_kit::actions!(
         CopyEvent,
         ZoomIn,
         ZoomOut,
-        ZoomReset
+        ZoomReset,
+        ToggleInsights,
+        InsightsPreviousYear,
+        InsightsNextYear
     ]
 );
 
@@ -93,6 +96,8 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl K", "Search and commands"),
             ("Ctrl B", "Sidebar"),
             ("G", "Tasks"),
+            ("Shift I", "Insights: where the time goes"),
+            ("[ ]", "Insights: previous, next year"),
             ("Ctrl + −", "Taller, shorter hours"),
             ("Ctrl 0", "Usual hour height"),
             ("Ctrl R", "Sync now"),
@@ -139,6 +144,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("e", EditEvent, Some(CONTEXT)),
         KeyBinding::new("secondary-d", DuplicateEvent, Some(CONTEXT)),
         KeyBinding::new("secondary-c", CopyEvent, Some(CONTEXT)),
+        KeyBinding::new("shift-i", ToggleInsights, Some(CONTEXT)),
+        KeyBinding::new("[", InsightsPreviousYear, Some(CONTEXT)),
+        KeyBinding::new("]", InsightsNextYear, Some(CONTEXT)),
         KeyBinding::new("?", OpenShortcuts, Some(CONTEXT)),
         KeyBinding::new("shift-/", OpenShortcuts, Some(CONTEXT)),
         KeyBinding::new("?", OpenShortcuts, Some(SETTINGS_CONTEXT)),

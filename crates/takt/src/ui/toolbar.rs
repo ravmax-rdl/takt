@@ -115,6 +115,19 @@ pub fn render(
                 let _ = this.update(cx, |view, cx| view.toggle_tasks(window, cx));
             })
     };
+    let insights = {
+        let this = this.clone();
+        icon_button(
+            "toggle-insights",
+            IconName::ChartNoAxesColumn,
+            "Insights (Shift+I)",
+        )
+        .text_color(t.text_tertiary)
+        .selected(main.insights_visible())
+        .on_click(move |_, window, cx| {
+            let _ = this.update(cx, |view, cx| view.toggle_insights(window, cx));
+        })
+    };
     let views = segmented().children(ViewKind::ALL.into_iter().map(|kind| {
         let this = this.clone();
         let label = if narrow {
@@ -176,6 +189,7 @@ pub fn render(
                 .occlude()
                 .gap_1()
                 .child(search)
+                .child(insights)
                 .child(tasks),
         )
         .into_any_element()

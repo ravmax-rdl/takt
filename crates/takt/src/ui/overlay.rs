@@ -46,6 +46,20 @@ impl MainView {
         cx.notify();
     }
 
+    /// The palette with `query` already typed, searching for it.
+    pub(crate) fn open_palette_with(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_palette(window, cx);
+        if let Some(Shown::Palette(palette)) = self.overlay.as_ref().map(|o| &o.shown) {
+            let palette = palette.clone();
+            palette.update(cx, |palette, cx| palette.start_with(query, window, cx));
+        }
+    }
+
     pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let return_to = self.focus_to_restore(window, cx);
         let panel = cx.new(|cx| SettingsPanel::new(window, cx));

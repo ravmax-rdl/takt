@@ -14,6 +14,7 @@ icon_assets!(
         Bell,
         Calendar,
         CalendarDays,
+        ChartNoAxesColumn,
         Check,
         ChevronDown,
         ChevronLeft,

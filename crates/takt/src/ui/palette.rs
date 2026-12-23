@@ -97,6 +97,14 @@ impl Palette {
         }
     }
 
+    /// Opens with `query` typed in, as if it had been typed.
+    pub fn start_with(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = query.to_owned();
+        self.state
+            .update(cx, |state, cx| state.set_query(typed, window, cx));
+        self.set_query(query, window, cx);
+    }
+
     fn set_query(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.query = query.trim().to_owned();
         cx.notify();
@@ -283,6 +291,17 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
             "todo panel",
             "G",
             |main, window, cx| main.toggle_tasks(window, cx),
+        ),
+        Entry::new(
+            IconName::ChartNoAxesColumn,
+            if main.insights_visible() {
+                "Hide insights"
+            } else {
+                "Insights"
+            },
+            "time hours report where the time goes meetings focus busy year",
+            "Shift I",
+            |main, window, cx| main.toggle_insights(window, cx),
         ),
         Entry::new(
             IconName::PanelLeft,
