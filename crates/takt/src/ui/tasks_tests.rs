@@ -480,7 +480,10 @@ fn the_list_button_chooses_where_a_task_goes(cx: &mut TestAppContext) {
     rig.click("task-add-list", cx);
     rig.click("task-add", cx);
     let request = rig.write();
-    assert_eq!((request.account_id.as_str(), request.list_id.as_str()), ("acc2", "L3"));
+    assert_eq!(
+        (request.account_id.as_str(), request.list_id.as_str()),
+        ("acc2", "L3")
+    );
 }
 
 #[gpui_kit::test]
