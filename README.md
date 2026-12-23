@@ -154,6 +154,10 @@ Tasks with a date show on the day, week and month views with a round checkbox. A
 
 ### Tracking time
 
+| | |
+|---|---|
+| ![The plan beside tracked time, dark](docs/images/time-compare-dark.png) | ![The timesheet, light](docs/images/time-timesheet-light.png) |
+
 `s` starts a timer. With an event selected it tracks that event; with a task selected (its details open, or selected in the tasks panel), that task; with neither, a box asks "What are you working on?" and lists the event that is on now, then titles used before, to pick with the arrow keys or by number. `s` again stops it. Event menu, event details, task rows and the palette have **Start timer** too. Starting a timer stops the one that runs.
 
 The running entry sits in the title bar: a dot in its calendar's colour, its title and `0:42:10`. The stop button stops it; a click on the title opens a card to change the title, day, start time and calendar, or to discard it. The timer survives a restart. If takt was closed while it ran, it asks what to do with the time in between.

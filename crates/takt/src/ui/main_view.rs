@@ -820,7 +820,8 @@ impl MainView {
             return Pane::cached(&self.calendar).into_any_element();
         }
         let heads = snapshot.view.has_time_grid().then(|| {
-            let height = time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks);
+            let height =
+                time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks, self.time.compare);
             div()
                 .w_full()
                 .flex_none()
@@ -900,7 +901,13 @@ impl MainView {
         cx: &App,
     ) -> AnyElement {
         let snapshot = &self.model.read(cx).snapshot;
-        let state = self.grid_state(this, window, cx);
+        let mut state = self.grid_state(this, window, cx);
+        // The heads only need to know whether the days are split.
+        let split = crate::ui::time_lane::TrackedLayer {
+            compare: self.time.compare,
+            ..Default::default()
+        };
+        state.tracked = Some(&split);
         time_grid::day_heads(&snapshot.grid, &snapshot.tasks, &state, cx)
     }
 

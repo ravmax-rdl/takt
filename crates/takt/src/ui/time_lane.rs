@@ -7,7 +7,7 @@ use std::ops::Range;
 use chrono::{NaiveDate, Utc};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_time::{Entry, columns, day_start, pieces_on};
@@ -24,6 +24,8 @@ const LANE: f32 = 6.;
 const LANE_ROOM: f32 = 10.;
 /// The share of a day's width the plan has in the compare view.
 pub const PLAN_SHARE: f32 = 0.6;
+/// Height of the row that names the two halves of a day.
+pub const CAPTIONS_HEIGHT: f32 = 16.;
 /// A block is drawn at least this tall, so a short one can still be seen.
 const MIN_BLOCK: f32 = 6.;
 /// The strip at a block's bottom edge that resizes it.
@@ -175,6 +177,33 @@ impl MainView {
         }
         TrackedLayer { compare, days }
     }
+}
+
+/// "Plan" and "Tracked" over each day of the compare view.
+pub fn captions(columns: usize, t: &Tokens) -> Div {
+    let caption = |text: &'static str, share: f32| {
+        div()
+            .h_full()
+            .w(relative(share))
+            .px(px(5.))
+            .flex()
+            .items_center()
+            .micro()
+            .text_color(t.text_tertiary)
+            .child(text)
+    };
+    h_flex()
+        .w_full()
+        .h(px(CAPTIONS_HEIGHT))
+        .flex_none()
+        .children((0..columns).map(|_| {
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(caption("Plan", PLAN_SHARE))
+                .child(caption("Tracked", 1. - PLAN_SHARE))
+        }))
 }
 
 fn y_of(minutes: u32, hour: f32) -> f32 {

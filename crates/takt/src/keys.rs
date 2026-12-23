@@ -123,6 +123,7 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
         &[
             ("J K", "Next, previous task"),
             ("Space", "Complete"),
+            ("S", "Track the task"),
             ("A", "Add"),
             ("E", "Edit"),
             ("Alt ↑ ↓", "Move up, down"),

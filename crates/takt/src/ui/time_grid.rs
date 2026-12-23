@@ -58,9 +58,14 @@ fn lanes_height(grid: &TimeGrid) -> f32 {
 
 /// Height of [`day_heads`]. It is drawn as a cached view, which cannot be
 /// measured.
-pub fn day_heads_height(grid: &TimeGrid, tasks: &TaskDays) -> f32 {
+pub fn day_heads_height(grid: &TimeGrid, tasks: &TaskDays, compare: bool) -> f32 {
     let line = 1.;
     HEADER_HEIGHT
+        + if compare {
+            time_lane::CAPTIONS_HEIGHT
+        } else {
+            0.
+        }
         + lanes_height(grid).min(STRIP_LANES * BAR_HEIGHT + 4.)
         + task_chips::strip_height(tasks, &dates(grid))
         + line
@@ -91,6 +96,11 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
             .iter()
             .map(|day| day_header(day.date, week, state, &t)),
     );
+    // In the compare view, which half of a day is which.
+    let captions = state
+        .tracked
+        .filter(|tracked| tracked.compare)
+        .map(|_| time_lane::captions(columns, &t));
 
     // Tasks sit under the all-day events, in a row of their own.
     let dates = dates(grid);
@@ -150,6 +160,7 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
                 .flex_1()
                 .min_w_0()
                 .child(header)
+                .children(captions)
                 .child(strip)
                 .children(task_row.map(|row| {
                     div()
