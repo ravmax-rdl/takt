@@ -7573,6 +7573,7 @@ dependencies = [
  "interprocess",
  "open",
  "png 0.18.1",
+ "proptest",
  "raw-window-handle",
  "serde",
  "serde_json",
