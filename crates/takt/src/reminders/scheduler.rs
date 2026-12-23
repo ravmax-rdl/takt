@@ -134,10 +134,9 @@ impl Scheduler {
             if reminder.fire_at > now {
                 break; // sorted by fire_at
             }
-            if now - reminder.fire_at > self.grace
-                || reminder.end <= now
-                || self.ledger.contains(&reminder.key)
-            {
+            // An event with no length is never over; only the grace period ends it.
+            let over = reminder.end > reminder.start && reminder.end <= now;
+            if now - reminder.fire_at > self.grace || over || self.ledger.contains(&reminder.key) {
                 continue;
             }
             due.push(reminder.clone());
@@ -383,6 +382,18 @@ mod tests {
         );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
         assert!(scheduler.take_due(utc(23, 10, 10)).is_empty());
+    }
+
+    #[test]
+    fn an_event_with_no_length_still_gets_its_reminder_at_the_start() {
+        let mut store = store();
+        put(
+            &mut store,
+            "a",
+            vec![timed("point", (23, 10, 0), 0, overrides(&[0]))],
+        );
+        let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
+        assert_eq!(scheduler.take_due(utc(23, 10, 0)).len(), 1);
     }
 
     #[test]

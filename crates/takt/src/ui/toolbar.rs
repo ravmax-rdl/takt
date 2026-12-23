@@ -69,7 +69,7 @@ pub fn render(
     let shown = model.view();
     let title = view::title(shown, model.anchor(), model.from, model.to);
     let subtitle = view::subtitle(shown, model.from).filter(|_| !narrow);
-    let sidebar = look::sidebar_shown(cx);
+    let sidebar = main.sidebar_visible(window, cx);
 
     let step = |id: &'static str, name: IconName, tooltip: &'static str, count: i64| {
         let this = this.clone();

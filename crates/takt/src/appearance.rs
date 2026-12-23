@@ -127,6 +127,12 @@ pub const DEFAULT_FONT: &str = "Inter";
 pub const DEFAULT_MONO_FONT: &str = "Geist Mono";
 
 pub const DEFAULT_HOUR_HEIGHT: u32 = 52;
+/// The heights offered in the settings, by name.
+pub const NAMED_HOUR_HEIGHTS: [(&str, u32); 3] = [
+    ("Compact", 36),
+    ("Default", DEFAULT_HOUR_HEIGHT),
+    ("Tall", 80),
+];
 /// The heights zooming steps through. At the lowest a whole day fits a small
 /// window; at the highest five minutes can be told apart.
 const HOUR_HEIGHTS: [u32; 8] = [28, 36, 44, DEFAULT_HOUR_HEIGHT, 64, 80, 104, 140];

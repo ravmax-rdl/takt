@@ -12,6 +12,7 @@ use crate::detail::EventDetail;
 use crate::ui::controls::{
     button, floating_card, ghost_button, icon, primary_button, small_icon_button,
 };
+use crate::ui::detail_place::max_height;
 use crate::ui::main_view::MainView;
 use crate::ui::theme::{RADIUS_MD, TextStyles as _, Tokens, tokens};
 
@@ -192,7 +193,12 @@ fn property(name: IconName, lines: Vec<String>, t: &Tokens) -> Option<Div> {
     )
 }
 
-pub fn render(main: &MainView, this: &WeakEntity<MainView>, cx: &App) -> AnyElement {
+pub fn render(
+    main: &MainView,
+    this: &WeakEntity<MainView>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
     let Some(content) = &main.detail else {
         return Empty.into_any_element();
     };
@@ -291,7 +297,7 @@ pub fn render(main: &MainView, this: &WeakEntity<MainView>, cx: &App) -> AnyElem
     let card = floating_card(cx)
         .id("detail-panel")
         .w_full()
-        .max_h_full()
+        .max_h(max_height(window.viewport_size().height))
         .child(
             div()
                 .id("detail-body")

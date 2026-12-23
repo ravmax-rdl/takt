@@ -78,11 +78,13 @@ impl MainView {
         cx: &mut Context<Self>,
     ) {
         self.detail_load = None;
-        self.detail_key = Some(RowKey::Task {
+        let key = RowKey::Task {
             account_id: chip.task.account_id.clone(),
             list_id: chip.task.list_id.clone(),
             task_id: chip.task.task_id.clone(),
-        });
+        };
+        self.detail_at = self.drawn_at(&key, cx);
+        self.detail_key = Some(key);
         self.detail = Some(DetailContent::Task {
             title: chip.title.clone(),
             when: format!(

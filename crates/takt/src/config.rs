@@ -98,10 +98,11 @@ struct ViewFile {
 
 #[derive(Deserialize, Default)]
 struct ViewSection {
-    default: Option<String>,
-    time_zone: Option<String>,
-    secondary_time_zone: Option<String>,
-    week_start: Option<String>,
+    // Any type is accepted here, so one wrong value skips only itself.
+    default: Option<toml::Value>,
+    time_zone: Option<toml::Value>,
+    secondary_time_zone: Option<toml::Value>,
+    week_start: Option<toml::Value>,
 }
 
 /// Reads `[view]`. A missing file or section gives the defaults; a value
@@ -120,11 +121,15 @@ pub fn load_view_settings(path: &Path) -> ViewSettings {
 }
 
 fn view_settings(section: ViewSection) -> ViewSettings {
-    fn read<T>(key: &str, value: Option<String>, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
+    fn read<T>(
+        key: &str,
+        value: Option<toml::Value>,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> Option<T> {
         let value = value?;
-        let parsed = parse(&value);
+        let parsed = value.as_str().and_then(parse);
         if parsed.is_none() {
-            tracing::warn!(key, value, "ignoring an unreadable [view] setting");
+            tracing::warn!(key, %value, "ignoring an unreadable [view] setting");
         }
         parsed
     }
@@ -322,6 +327,18 @@ week_start = \"monday\"
             load_view_settings(&path),
             ViewSettings {
                 week_start: Some(Weekday::Mon),
+                ..ViewSettings::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_view_value_of_the_wrong_type_skips_only_itself() {
+        let (_dir, path) = write("[view]\ndefault = 3\ntime_zone = \"Europe/Berlin\"\n");
+        assert_eq!(
+            load_view_settings(&path),
+            ViewSettings {
+                time_zone: Some(Tz::Europe__Berlin),
                 ..ViewSettings::default()
             }
         );
