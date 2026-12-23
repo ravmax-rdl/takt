@@ -22,6 +22,9 @@ use crate::ui::tracker::Tracker;
 
 /// Below this window width the title is left out.
 const NARROW: f32 = 1100.;
+/// Below this one the stop button goes too: the bar has no room for it. The
+/// pill's card has a Stop button of its own.
+const COMPACT: f32 = 960.;
 
 pub(super) struct TimerPill {
     tracker: Entity<Tracker>,
@@ -102,6 +105,7 @@ impl Render for TimerPill {
             });
         let clock = format_clock((Utc::now() - entry.start).num_seconds());
         let narrow = window.viewport_size().width < px(NARROW);
+        let compact = window.viewport_size().width < px(COMPACT);
         let title = if entry.title.is_empty() {
             "(No title)".to_owned()
         } else {
@@ -162,13 +166,16 @@ impl Render for TimerPill {
                     )
                     .test_support(),
             )
-            .child(
-                small_icon_button("timer-stop", IconName::CircleStop, "Stop the timer (S)")
-                    .text_color(t.text_secondary)
-                    .on_click(move |_, window, cx| {
-                        let _ = stop.update(cx, |view, cx| view.stop_timer(window, cx));
-                    }),
-            )
+            .when(!compact, |pill| {
+                pill.child(
+                    small_icon_button("timer-stop", IconName::CircleStop, "Stop the timer (S)")
+                        .text_color(t.text_secondary)
+                        .on_click(move |_, window, cx| {
+                            let _ = stop.update(cx, |view, cx| view.stop_timer(window, cx));
+                        }),
+                )
+            })
+            .when(compact, |pill| pill.pr(px(10.)))
             .test_support()
             .into_any_element()
     }

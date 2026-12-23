@@ -17,7 +17,7 @@
 //! registers takt's notification identity under
 //! `HKCU\Software\Classes\AppUserModelId\dev.takt.takt`.
 //!
-//! Add `away` to start as if takt had been closed for a while with the
+//! Add `away` to start as if takt had been closed for 20 minutes with the
 //! timer running, which it asks about. The demo has a week of tracked time,
 //! a timer that runs, and `s`, `y` and Shift+T to try it with.
 //!
@@ -702,8 +702,8 @@ fn main() {
     let db = dir.path().join("takt.sqlite3");
     seed(&db, notify);
     seed_tasks(&db);
-    // `away` pretends takt was closed for 52 minutes with the timer running.
-    let closed_for = has("away").then(|| TimeDelta::minutes(52));
+    // `away` pretends takt was closed for 20 minutes with the timer running.
+    let closed_for = has("away").then(|| TimeDelta::minutes(20));
     takt::time_demo::seed(&db, Utc::now(), closed_for);
     let data_dir = dir.path().to_path_buf();
     takt::ui::icons::application().run(move |cx| {

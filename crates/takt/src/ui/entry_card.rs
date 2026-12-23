@@ -121,6 +121,14 @@ impl EntryCard {
         }
     }
 
+    fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let main = self.main.clone();
+        cx.emit(DismissEvent);
+        window.defer(cx, move |window, cx| {
+            let _ = main.update(cx, |view, cx| view.stop_timer(window, cx));
+        });
+    }
+
     fn add_to_calendar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.form.entry.id;
         let main = self.main.clone();
@@ -226,6 +234,13 @@ impl Render for EntryCard {
                         .on_click(cx.listener(|this, _, _, cx| this.delete(cx))),
                     )
                     .child(div().flex_1())
+                    .when(running, |row| {
+                        row.child(
+                            ghost_button("entry-stop", "Stop")
+                                .tooltip("Stop the timer (S)")
+                                .on_click(cx.listener(|this, _, window, cx| this.stop(window, cx))),
+                        )
+                    })
                     .when(!running && !added, |row| {
                         row.child(ghost_button("entry-add", "Add to calendar").on_click(
                             cx.listener(|this, _, window, cx| this.add_to_calendar(window, cx)),

@@ -220,6 +220,18 @@ fn starting_another_entry_stops_the_first(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn escape_closes_the_start_box_and_gives_the_keyboard_back(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("s", cx);
+    assert!(exists(&rig, "start-box", cx));
+    rig.press("escape", cx);
+    assert!(!exists(&rig, "start-box", cx));
+    assert!(running(&rig, cx).is_none());
+    rig.press("m", cx);
+    assert_eq!(rig.shown_view(cx), ViewKind::Month);
+}
+
+#[gpui_kit::test]
 fn the_event_on_now_is_offered_first(cx: &mut TestAppContext) {
     let start = Utc::now() - TimeDelta::minutes(10);
     let event = json!({
