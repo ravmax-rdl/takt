@@ -334,6 +334,10 @@ impl TasksPanel {
 
     // ---- Writing ----
 
+    fn is_pending(&self, kind: impl Fn(&Pending) -> bool) -> bool {
+        self.pending.values().any(kind)
+    }
+
     fn send(
         &mut self,
         account_id: String,
@@ -366,6 +370,10 @@ impl TasksPanel {
     /// Adds the typed task to the chosen list, or under the task a subtask
     /// is being added to. What was typed stays until Google accepts it.
     pub fn add_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A second Enter before the answer would add the task twice.
+        if self.is_pending(|p| matches!(p, Pending::Add)) {
+            return;
+        }
         let title = self.add_title.read(cx).value().trim().to_owned();
         if title.is_empty() {
             return;
@@ -569,6 +577,9 @@ impl TasksPanel {
     }
 
     pub fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_pending(|p| matches!(p, Pending::Edit)) {
+            return;
+        }
         let Some(form) = &self.edit else {
             return;
         };
