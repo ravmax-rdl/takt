@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use takt_store::{ChangeSet, When};
 
+use crate::TaskWriteRequest;
+
 /// UI → sync.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -18,6 +20,8 @@ pub enum Command {
     },
     /// Sends one change to Google. Answered with [`SyncEvent::WriteDone`].
     Write(Box<WriteRequest>),
+    /// Sends one change to a task. Answered with [`SyncEvent::WriteDone`].
+    WriteTask(Box<TaskWriteRequest>),
     WindowFocus(bool),
     Shutdown,
 }

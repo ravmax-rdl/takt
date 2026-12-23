@@ -271,6 +271,20 @@ async fn run(
                         shared.send(SyncEvent::WriteDone { id: request.id, result });
                     });
                 }
+                Ok(Command::WriteTask(request)) => {
+                    let engine = shared.engines().get(&request.account_id).cloned();
+                    let shared = shared.clone();
+                    tokio::spawn(async move {
+                        let result = match engine {
+                            Some(engine) => engine.write_task(&request).await,
+                            None => Err(WriteError::NotSignedIn),
+                        };
+                        if let Err(error) = &result {
+                            tracing::warn!(account = %request.account_id, %error, "task write failed");
+                        }
+                        shared.send(SyncEvent::WriteDone { id: request.id, result });
+                    });
+                }
                 Ok(Command::WindowFocus(focused)) => {
                     focus_tx.send_replace(focused);
                     if focused {

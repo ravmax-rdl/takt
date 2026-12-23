@@ -13,6 +13,8 @@ use takt_store::{ChangeSet, Store, StoreError};
 
 use crate::{Recreate, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
 
+mod task_write;
+
 pub const PARALLEL_CALENDARS: usize = 4;
 
 /// The Tasks API has no sync tokens; ask again for a minute before the
