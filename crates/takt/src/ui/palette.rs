@@ -97,6 +97,12 @@ impl Palette {
         }
     }
 
+    /// What the search holds.
+    #[cfg(test)]
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
     /// Opens with `query` typed in, as if it had been typed.
     pub fn start_with(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         let typed = query.to_owned();

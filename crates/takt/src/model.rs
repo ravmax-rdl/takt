@@ -420,6 +420,9 @@ impl CalendarModel {
                 if changes.everything || !changes.task_lists.is_empty() {
                     cx.emit(ModelEvent::TasksChanged);
                 }
+                // What is not in the shown days is not read again, but the
+                // insights' year may be in it.
+                cx.notify();
             }
             SyncEvent::Status { account_id, state } => {
                 self.statuses.insert(account_id, state);

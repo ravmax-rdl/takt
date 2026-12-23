@@ -122,6 +122,15 @@ impl MainView {
         cx.notify();
     }
 
+    /// The palette's search text, when the palette is open.
+    #[cfg(test)]
+    pub(super) fn palette_query(&self, cx: &App) -> Option<String> {
+        match &self.overlay.as_ref()?.shown {
+            Shown::Palette(palette) => Some(palette.read(cx).query().to_owned()),
+            _ => None,
+        }
+    }
+
     pub(super) fn toggle_palette(
         &mut self,
         _: &OpenPalette,

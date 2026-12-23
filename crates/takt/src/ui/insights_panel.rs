@@ -15,6 +15,7 @@ use std::sync::Arc;
 use chrono::{Datelike as _, NaiveDate, TimeDelta, Weekday};
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -584,6 +585,10 @@ fn section() -> Div {
     v_flex().w_full().flex_none().pt(px(20.))
 }
 
+#[cfg(test)]
+#[path = "insights_tests.rs"]
+mod tests;
+
 impl InsightsPanel {
     fn header(&self, cx: &mut Context<Self>) -> Div {
         h_flex()
@@ -766,7 +771,8 @@ impl InsightsPanel {
                             this.bars_pressed(event.position, window, cx)
                         }),
                     )
-                    .child(charts::bars(bars, &self.bars_area)),
+                    .child(charts::bars(bars, &self.bars_area))
+                    .test_support(),
             )
             .child(labels)
             .child(
@@ -885,6 +891,7 @@ impl InsightsPanel {
                         .text_color(t.text_tertiary)
                         .child(share_text),
                 ))
+                .test_support()
         });
         section().child(heading("By calendar", cx)).children(rows)
     }
@@ -1016,7 +1023,8 @@ impl InsightsPanel {
                                     .child(delta),
                             )
                         }),
-                    ),
+                    )
+                    .test_support(),
             )
             .child(
                 row("insights-stretches")
@@ -1093,6 +1101,7 @@ impl InsightsPanel {
                         .text_color(t.text_secondary)
                         .child(duration(title.minutes)),
                 ))
+                .test_support()
         });
         Some(section().child(heading("Most time on", cx)).children(rows))
     }
@@ -1227,7 +1236,8 @@ impl InsightsPanel {
                             this.year_pressed(event.position, window, cx)
                         }),
                     )
-                    .child(charts::year(data, &self.year_area)),
+                    .child(charts::year(data, &self.year_area))
+                    .test_support(),
             )
             .child(
                 figures(div())
