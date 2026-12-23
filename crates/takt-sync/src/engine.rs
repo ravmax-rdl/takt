@@ -480,6 +480,9 @@ impl AccountEngine {
                     event_id: event_id.clone(),
                 })
             }
+            WriteOp::Split { .. } => Err(WriteError::Rejected(
+                "splitting a series is not built yet".into(),
+            )),
         }
     }
 

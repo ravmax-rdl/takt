@@ -11,6 +11,7 @@ pub mod layout;
 pub mod logging;
 pub mod model;
 pub mod rule;
+pub mod series;
 pub mod ui;
 pub mod view;
 

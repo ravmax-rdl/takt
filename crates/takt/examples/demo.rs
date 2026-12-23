@@ -257,6 +257,7 @@ fn apply(
                 .map_err(|e| e.to_string())?;
             Ok((changes, done(calendar, event_id)))
         }
+        WriteOp::Split { .. } => Err("the demo cannot split a series yet".into()),
     }
 }
 
