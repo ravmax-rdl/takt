@@ -17,7 +17,7 @@ use serde_json::Value;
 use takt_store::{CalendarRow, ColorPalette, Store, StoreError, When};
 use takt_sync::{Command, InstanceOf, WriteError, WriteOp, WriteOutcome, WriteRequest};
 
-use crate::agenda::{DEFAULT_COLOR, RowKey, parse_hex};
+use crate::agenda::{AgendaRow, DEFAULT_COLOR, RowKey, parse_hex};
 use crate::draft::{
     DraftTime, EventDraft, base_of, exception_raw, has_guests_to_notify, local_instant,
     occurrence_raw,
@@ -30,10 +30,10 @@ use crate::ui::controls::{ghost_button, icon, primary_button};
 use crate::ui::editor::{
     CalendarChoice, EditorEvent, EditorSetup, EventEditor, Existing, SaveRequest,
 };
+use crate::ui::look;
 use crate::ui::main_view::{MainView, find_chip};
 use crate::ui::scope_prompt::{self, Dismissed, Picked, PromptSetup};
 use crate::ui::theme::tokens;
-use crate::ui::time_grid::HOUR_HEIGHT;
 use crate::view::ViewKind;
 
 /// Events snap to this many minutes while dragged.
@@ -57,6 +57,12 @@ pub struct EventRef {
 impl EventRef {
     pub fn of_chip(chip: &Chip) -> Option<EventRef> {
         EventRef::new(&chip.key, chip.start, chip.end, &chip.title, chip.color)
+    }
+
+    /// The event of an agenda row; `None` for a task.
+    pub fn of_row(row: &AgendaRow) -> Option<EventRef> {
+        let (start, end) = row.times?;
+        EventRef::new(&row.key, start, end, &row.title, row.color)
     }
 
     fn new(key: &RowKey, start: When, end: When, title: &str, color: u32) -> Option<EventRef> {
@@ -249,11 +255,11 @@ fn event_colors(palettes: &HashMap<String, ColorPalette>) -> HashMap<String, Vec
 
 /// What a change needs from the cache.
 pub(super) struct Read {
-    raw: Option<Value>,
+    pub raw: Option<Value>,
     /// The series of a changed occurrence, which has a row of its own.
-    series: Option<Value>,
+    pub series: Option<Value>,
     /// The rows of the series' changed and deleted occurrences.
-    exceptions: Vec<Value>,
+    pub exceptions: Vec<Value>,
     palettes: HashMap<String, ColorPalette>,
 }
 
@@ -481,6 +487,11 @@ struct Quick {
 }
 
 impl MainView {
+    /// Whether takt may change `event`.
+    pub(super) fn can_change(&self, event: &EventRef, cx: &App) -> bool {
+        self.is_writable(&event.account_id, &event.calendar_id, cx)
+    }
+
     fn is_writable(&self, account_id: &str, calendar_id: &str, cx: &App) -> bool {
         self.model
             .read(cx)
@@ -514,10 +525,7 @@ impl MainView {
             .iter()
             .flat_map(|section| &section.rows)
             .find(|row| row.key == *key)
-            .and_then(|row| {
-                let (start, end) = row.times?;
-                EventRef::new(key, start, end, &row.title, row.color)
-            })
+            .and_then(EventRef::of_row)
     }
 
     /// The event the editing keys act on: the selected one, else the one
@@ -538,7 +546,7 @@ impl MainView {
 
     /// Reads an event's JSON (when `event` is given) and the colour palettes
     /// in the background, then runs `then` with them.
-    fn read_then(
+    pub(super) fn read_then(
         &mut self,
         event: Option<&EventRef>,
         window: &mut Window,
@@ -600,19 +608,16 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.editor_is_free(window, cx) {
-            return;
-        }
+        let time = time.unwrap_or_else(|| self.usual_time(cx));
+        self.new_event_from(EventDraft::new(time), None, window, cx);
+    }
+
+    /// When a new event is, unless something says otherwise; see
+    /// [`Self::new_event`].
+    pub(super) fn usual_time(&self, cx: &App) -> DraftTime {
         let model = self.model.read(cx);
         let (tz, today, anchor, view) = (model.tz, model.today(), model.anchor(), model.view());
-        let use_24h = model.snapshot.use_24h;
-        let week_start = model.week_start();
-        let calendars = calendar_choices(&model.snapshot, None);
-        if calendars.is_empty() {
-            return self.notice("There is no calendar you can add events to.", window, cx);
-        }
-        let calendar = calendars.iter().position(|c| c.primary).unwrap_or(0);
-        let time = time.unwrap_or_else(|| {
+        {
             let day = if view == ViewKind::Agenda {
                 today
             } else {
@@ -635,11 +640,42 @@ impl MainView {
                 end: start + TimeDelta::hours(1),
                 zone: tz,
             }
+        }
+    }
+
+    /// Opens the editor on a new event that already says something. It goes
+    /// to `calendar` (its account and ID) if that can be written to, else to
+    /// a primary one.
+    pub(super) fn new_event_from(
+        &mut self,
+        draft: EventDraft,
+        calendar: Option<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.editor_is_free(window, cx) {
+            return;
+        }
+        let model = self.model.read(cx);
+        let (tz, today) = (model.tz, model.today());
+        let use_24h = model.snapshot.use_24h;
+        let week_start = model.week_start();
+        let calendars = calendar_choices(&model.snapshot, None);
+        if calendars.is_empty() {
+            return self.notice("There is no calendar you can add events to.", window, cx);
+        }
+        let wanted = calendar.and_then(|(account_id, calendar_id)| {
+            calendars
+                .iter()
+                .position(|c| c.account_id == account_id && c.calendar_id == calendar_id)
         });
+        let calendar = wanted
+            .or_else(|| calendars.iter().position(|c| c.primary))
+            .unwrap_or(0);
         self.read_then(None, window, cx, move |view, read, window, cx| {
             let setup = EditorSetup {
                 existing: None,
-                draft: EventDraft::new(time),
+                draft,
                 calendars,
                 calendar,
                 colors: event_colors(&read.palettes),
@@ -1395,9 +1431,17 @@ impl MainView {
         }
         let across = f32::from(position.x - bounds.origin.x) / width * days.len() as f32;
         let column = (across.floor() as isize).clamp(0, days.len() as isize - 1) as usize;
-        let down = f32::from(position.y - bounds.origin.y) / HOUR_HEIGHT * 60.;
+        let down = f32::from(position.y - bounds.origin.y) / look::hour_height(cx) * 60.;
         let minutes = down.clamp(0., 24. * 60.) as i64;
         Some(days[column].date.and_time(NaiveTime::MIN) + TimeDelta::minutes(minutes))
+    }
+
+    /// The start of the half hour under `position`: where a new event of an
+    /// hour goes.
+    pub(super) fn half_hour_at(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDateTime> {
+        let at = self.time_at(position, cx)?;
+        let minutes = i64::from(at.time().num_seconds_from_midnight()) / 60 / 30 * 30;
+        Some(at.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(minutes))
     }
 
     /// The day under `position` in the month, or in a week's all-day strip.
@@ -1446,12 +1490,9 @@ impl MainView {
         match (clicks, event) {
             (2, Some(event)) => self.edit_event(event, window, cx),
             (2, None) => {
-                let Some(at) = self.time_at(position, cx) else {
+                let Some(start) = self.half_hour_at(position, cx) else {
                     return;
                 };
-                // An hour from the half hour the pointer is in.
-                let minutes = i64::from(at.time().num_seconds_from_midnight()) / 60 / 30 * 30;
-                let start = at.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(minutes);
                 let zone = self.model.read(cx).tz;
                 self.new_event(
                     Some(DraftTime::Timed {

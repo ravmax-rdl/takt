@@ -199,13 +199,20 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
         |main, window, cx| main.new_event(None, window, cx),
     )];
     if let Some(event) = main.target_event(cx) {
-        let (edit, delete) = (event.clone(), event);
+        let (edit, copy, delete) = (event.clone(), event.clone(), event);
         entries.push(Entry::new(
             IconName::Pencil,
             "Edit event",
             "change",
             "E",
             move |main, window, cx| main.edit_event(edit.clone(), window, cx),
+        ));
+        entries.push(Entry::new(
+            IconName::Copy,
+            "Duplicate event",
+            "copy again",
+            "Ctrl D",
+            move |main, window, cx| main.duplicate_event(copy.clone(), window, cx),
         ));
         entries.push(Entry::new(
             IconName::Trash,
@@ -287,6 +294,13 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
             "toggle",
             "Ctrl B",
             move |_, _, cx| look::update(cx, |look| look.sidebar = !sidebar),
+        ),
+        Entry::new(
+            IconName::Keyboard,
+            "Keyboard shortcuts",
+            "keys help",
+            "?",
+            |main, window, cx| main.open_shortcuts(window, cx),
         ),
         Entry::new(
             IconName::RefreshCw,

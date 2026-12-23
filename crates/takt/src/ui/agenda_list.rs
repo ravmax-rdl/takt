@@ -1,17 +1,21 @@
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::list::{ListDelegate, ListItem, ListState};
 use gpui_kit::component::{IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use takt_store::When;
 
 use crate::agenda::{AgendaRow, DaySection, RowKey};
 use crate::model::CalendarModel;
 use crate::ui::controls::{ghost_button, icon};
+use crate::ui::editing::EventRef;
+use crate::ui::main_view::MainView;
 use crate::ui::theme::{TextStyles as _, tokens};
 
 pub struct AgendaDelegate {
+    pub main: WeakEntity<MainView>,
     pub model: Entity<CalendarModel>,
     pub sections: Vec<DaySection>,
     pub selected: Option<IndexPath>,
@@ -155,13 +159,25 @@ impl ListDelegate for AgendaDelegate {
         cx: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
         let row = self.row(ix)?.clone();
+        let (main, event) = (self.main.clone(), EventRef::of_row(&row));
         Some(
             ListItem::new(("agenda-row", ix.section * 100_000 + ix.row))
                 .selected(self.selected == Some(ix))
                 .mx_2()
                 .px_2()
                 .py(px(6.))
-                .child(render_row(&row, cx)),
+                .child(render_row(&row, cx).on_mouse_down(
+                    MouseButton::Right,
+                    move |press, window, cx| {
+                        // The list would take the focus from the menu.
+                        cx.stop_propagation();
+                        if let Some(event) = event.clone() {
+                            let _ = main.update(cx, |view, cx| {
+                                view.open_event_menu(event, press.position, window, cx)
+                            });
+                        }
+                    },
+                )),
         )
     }
 
@@ -185,9 +201,18 @@ impl ListDelegate for AgendaDelegate {
 }
 
 /// One line per row: gpui-kit's list needs every item the same height.
-fn render_row(row: &AgendaRow, cx: &App) -> impl IntoElement {
+fn render_row(row: &AgendaRow, cx: &App) -> Div {
     let t = tokens(cx);
-    let color = rgb(t.event(row.color).bar);
+    let over = match row.times {
+        Some((_, When::At(end))) => end <= Utc::now(),
+        _ => false,
+    };
+    let tint = if over {
+        t.past_event(row.color)
+    } else {
+        t.event(row.color)
+    };
+    let color = rgb(tint.bar);
     let muted = row.declined || row.completed;
     h_flex()
         .w_full()
@@ -234,7 +259,8 @@ fn render_row(row: &AgendaRow, cx: &App) -> impl IntoElement {
                         .min_w_0()
                         .truncate()
                         .body_medium()
-                        .when(muted, |d| d.line_through().text_color(t.text_tertiary))
+                        .when(muted, |d| d.line_through())
+                        .when(muted || over, |d| d.text_color(t.text_tertiary))
                         .child(row.title.clone()),
                 )
                 .when_some(row.location.clone(), |this, location| {

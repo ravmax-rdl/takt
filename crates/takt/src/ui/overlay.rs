@@ -1,15 +1,16 @@
-//! What covers the window for a moment: the palette (Ctrl+K) and the settings
-//! (Ctrl+,). One at a time, over everything but the window's own buttons.
+//! What covers the window for a moment: the palette (Ctrl+K), the settings
+//! (Ctrl+,) and the shortcuts (?). One at a time, over everything but the window's own buttons.
 
 use gpui_kit::component::h_flex;
 use gpui_kit::*;
 
-use crate::keys::{OpenPalette, OpenSettings, ToggleSidebar};
+use crate::keys::{OpenPalette, OpenSettings, OpenShortcuts, ToggleSidebar};
 use crate::ui::controls::BAR_HEIGHT;
 use crate::ui::look;
 use crate::ui::main_view::MainView;
 use crate::ui::palette::Palette;
 use crate::ui::settings_panel::SettingsPanel;
+use crate::ui::shortcuts::Shortcuts;
 
 /// Room left for the window's buttons, which must work with an overlay open:
 /// three as wide as gpui-kit's title bar is high, or macOS' traffic lights.
@@ -25,6 +26,7 @@ pub(super) struct Overlay {
 enum Shown {
     Palette(Entity<Palette>),
     Settings(Entity<SettingsPanel>),
+    Shortcuts(Entity<Shortcuts>),
 }
 
 impl MainView {
@@ -56,6 +58,34 @@ impl MainView {
             _closed,
         });
         cx.notify();
+    }
+
+    pub(crate) fn open_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let return_to = self.focus_to_restore(window, cx);
+        let sheet = cx.new(Shortcuts::new);
+        let _closed = cx.subscribe_in(&sheet, window, |this, _, _: &DismissEvent, window, cx| {
+            this.close_overlay(window, cx)
+        });
+        self.overlay = Some(Overlay {
+            shown: Shown::Shortcuts(sheet),
+            return_to,
+            _closed,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn toggle_shortcuts(
+        &mut self,
+        _: &OpenShortcuts,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match &self.overlay {
+            Some(overlay) if matches!(overlay.shown, Shown::Shortcuts(_)) => {
+                self.close_overlay(window, cx)
+            }
+            _ => self.open_shortcuts(window, cx),
+        }
     }
 
     /// One overlay opened from the other returns to what was before both.
@@ -125,6 +155,7 @@ impl MainView {
         let (card, top): (AnyView, f32) = match &overlay.shown {
             Shown::Palette(palette) => (palette.clone().into(), (height * 0.14).max(BAR_HEIGHT)),
             Shown::Settings(panel) => (panel.clone().into(), BAR_HEIGHT + 8.),
+            Shown::Shortcuts(sheet) => (sheet.clone().into(), BAR_HEIGHT + 8.),
         };
         // Takes every click beside the card, and closes on one.
         let backdrop = || {

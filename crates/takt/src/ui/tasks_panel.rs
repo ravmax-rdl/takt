@@ -23,10 +23,10 @@ use crate::tasks::{
     edit_patch, read_due,
 };
 use crate::ui::controls::{
-    PANEL_HEADER_HEIGHT, button, field, ghost_button, icon, icon_button, primary_button,
+    PANEL_HEADER_HEIGHT, field, ghost_button, icon, icon_button, pill, primary_button, quiet_field,
     small_icon_button, task_check,
 };
-use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, tokens};
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_LG, RADIUS_MD, TextStyles as _, tokens};
 
 /// Width of the panel.
 pub const PANEL_WIDTH: f32 = 360.;
@@ -712,7 +712,13 @@ impl TasksPanel {
             .pr(px(10.))
             .gap(px(2.))
             .items_center()
-            .child(div().flex_1().heading().child("Tasks"))
+            .child(
+                div()
+                    .flex_1()
+                    .body_medium()
+                    .text_color(tokens(cx).text_tertiary)
+                    .child("Tasks"),
+            )
             .child(
                 icon_button("tasks-add", IconName::Plus, "Add a task (A)")
                     .on_click(cx.listener(|this, _, window, cx| this.focus_add(window, cx))),
@@ -721,11 +727,11 @@ impl TasksPanel {
                 icon_button("tasks-close", IconName::X, "Close (G)")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(TasksEvent::Close))),
             )
-            .border_b_1()
-            .border_color(tokens(cx).border)
     }
 
-    fn add_row(&self, cx: &mut Context<Self>) -> Div {
+    /// The box a new task is typed into: its title and date, then where it
+    /// goes.
+    fn add_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let t = tokens(cx);
         let target = self.target().and_then(|t| {
             self.lists
@@ -756,39 +762,54 @@ impl TasksPanel {
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_subtask(cx))),
                 ),
             (None, Some(list)) => h_flex().flex_1().min_w_0().child(
-                ghost_button("task-add-list", format!("In {}", list.title))
-                    .ml(px(-10.))
-                    .text_color(t.text_tertiary)
+                pill("task-add-list", list.title.clone(), true, cx)
+                    .icon(IconName::ListTodo)
                     .tooltip("Change the list")
                     .disabled(self.lists.len() < 2)
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_target(cx))),
             ),
             (None, None) => h_flex().flex_1(),
         };
-        v_flex()
+        let card =
+            v_flex()
+                .w_full()
+                .p(px(4.))
+                .gap(px(4.))
+                .rounded(px(RADIUS_LG))
+                .border_1()
+                .border_color(t.border)
+                .bg(t.bg_hover)
+                .child(
+                    h_flex()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(field(&self.add_title).appearance(false)),
+                        )
+                        .child(div().w(px(88.)).flex_none().child(quiet_field(
+                            &self.add_due,
+                            window,
+                            cx,
+                        ))),
+                )
+                .child(
+                    h_flex()
+                        .pl(px(4.))
+                        .gap(px(8.))
+                        .items_center()
+                        .child(destination)
+                        .child(primary_button("task-add", "Add").h(px(24.)).on_click(
+                            cx.listener(|this, _, window, cx| this.add_task(window, cx)),
+                        )),
+                );
+        div()
             .w_full()
             .flex_none()
-            .px(px(INSET))
-            .py(px(12.))
-            .gap(px(8.))
-            .border_b_1()
-            .border_color(t.border_subtle)
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .child(div().flex_1().min_w_0().child(field(&self.add_title)))
-                    .child(div().w(px(96.)).flex_none().child(field(&self.add_due))),
-            )
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .items_center()
-                    .child(destination)
-                    .child(
-                        button("task-add", "Add")
-                            .on_click(cx.listener(|this, _, window, cx| this.add_task(window, cx))),
-                    ),
-            )
+            .px(px(12.))
+            .pb(px(8.))
+            .child(card)
     }
 
     fn list_section(&self, list: &PanelList, cx: &mut Context<Self>) -> AnyElement {
@@ -1074,7 +1095,7 @@ impl TasksPanel {
 }
 
 impl Render for TasksPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
         let error = self.error.clone();
         let empty = self.lists.is_empty();
@@ -1141,7 +1162,7 @@ impl Render for TasksPanel {
             .flex_none()
             .bg(t.bg_surface)
             .child(self.header(cx))
-            .child(self.add_row(cx))
+            .child(self.add_row(window, cx))
             .when_some(error, |column, message| {
                 column.child(
                     div()

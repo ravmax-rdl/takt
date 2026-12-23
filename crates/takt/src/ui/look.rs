@@ -115,6 +115,14 @@ pub fn sidebar_shown(cx: &App) -> bool {
         .is_none_or(|look| look.settings.sidebar)
 }
 
+/// Height of an hour in the day and week views.
+pub fn hour_height(cx: &App) -> f32 {
+    cx.try_global::<Look>()
+        .map_or(appearance::DEFAULT_HOUR_HEIGHT, |look| {
+            look.settings.hour_height
+        }) as f32
+}
+
 /// Where the settings are kept.
 pub fn file(cx: &App) -> Option<PathBuf> {
     cx.try_global::<Look>()?.path.clone()

@@ -148,6 +148,22 @@ pub fn parse_time(text: &str) -> Option<NaiveTime> {
     NaiveTime::from_hms_opt(hour, minute, 0)
 }
 
+/// A length of time in the fewest words: "45m", "1h", "1h 30m", "2d".
+pub fn format_minutes(minutes: i64) -> String {
+    let (days, hours, rest) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+    let parts = [(days, "d"), (hours, "h"), (rest, "m")];
+    let words: Vec<String> = parts
+        .into_iter()
+        .filter(|(amount, _)| *amount > 0)
+        .map(|(amount, unit)| format!("{amount}{unit}"))
+        .collect();
+    if words.is_empty() {
+        "0m".into()
+    } else {
+        words.join(" ")
+    }
+}
+
 /// The next half hour after `now`, for a new event's start.
 pub fn next_half_hour(now: NaiveTime) -> NaiveTime {
     let minutes = now.hour() * 60 + now.minute();

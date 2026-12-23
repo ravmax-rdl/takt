@@ -8,6 +8,7 @@ use gpui_kit::*;
 
 use crate::grid::{MonthGrid, MonthWeek};
 use crate::layout::{BarSpan, fit_lanes};
+use crate::ui::event_menu::Slot;
 use crate::ui::glass;
 use crate::ui::grid_common::{BAR_HEIGHT, GridState, bar_element, bar_glow, date_id, record_area};
 use crate::ui::task_chips::{self, TaskDays};
@@ -195,6 +196,7 @@ fn day_cell(date: NaiveDate, state: &GridState, cx: &App) -> AnyElement {
     let weekend = matches!(date.weekday(), Weekday::Sat | Weekday::Sun);
     let hover = if today { t.accent_hover } else { t.bg_selected };
     let (select, open, press) = (state.this.clone(), state.this.clone(), state.this.clone());
+    let menu = state.this.clone();
     let label = if date.day() == 1 {
         date.format("%-d %b").to_string()
     } else {
@@ -214,6 +216,13 @@ fn day_cell(date: NaiveDate, state: &GridState, cx: &App) -> AnyElement {
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
             let _ = press.update(cx, |view, cx| {
                 view.press_day(date, event.click_count, window, cx)
+            });
+        })
+        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            // The grid would take the focus from the menu.
+            cx.stop_propagation();
+            let _ = menu.update(cx, |view, cx| {
+                view.open_slot_menu(Slot::Day(date), event.position, window, cx)
             });
         })
         .on_click(move |_, window, cx| {

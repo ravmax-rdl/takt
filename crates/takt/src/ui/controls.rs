@@ -3,12 +3,15 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::ui::glass;
-use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_SM, TextStyles as _, tokens};
+use crate::ui::theme::{
+    CONTROL_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_PILL, RADIUS_SM, TextStyles as _, tokens,
+};
 
 /// Room between the calendar surface and the window's edges.
 pub const SURFACE_MARGIN: f32 = 8.;
@@ -98,15 +101,17 @@ fn square_button(id: impl Into<ElementId>, name: IconName, side: f32) -> Button 
         // gpui-kit draws the icon at three quarters of the button's size.
         .with_size(px(16. / 0.75))
         .size(px(side))
+        .rounded(px(RADIUS_PILL))
 }
 
-/// A bordered button.
+/// A bordered button, round at both ends.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     Button::new(id)
         .small()
         .label(label)
         .h(px(CONTROL_HEIGHT))
-        .px(px(10.))
+        .px(px(12.))
+        .rounded(px(RADIUS_PILL))
         .font_weight(FontWeight::MEDIUM)
 }
 
@@ -137,6 +142,28 @@ pub fn key_hint(key: &'static str, cx: &App) -> Div {
         .child(key)
 }
 
+/// A row of a menu: icon, name and key, spaced as in the palette.
+pub fn menu_item(
+    name: IconName,
+    label: impl Into<SharedString>,
+    key: Option<&'static str>,
+) -> PopupMenuItem {
+    let label = label.into();
+    PopupMenuItem::element(move |_, cx| {
+        let t = tokens(cx);
+        h_flex()
+            .flex_1()
+            .h(px(20.))
+            .gap(px(10.))
+            .items_center()
+            .body()
+            .text_color(t.text)
+            .child(icon(name, t.text_tertiary))
+            .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+            .children(key.map(|key| key_hint(key, cx)))
+    })
+}
+
 /// A row of [`segment`]s.
 pub fn segmented() -> Div {
     h_flex().flex_none().gap(px(2.))
@@ -155,8 +182,8 @@ pub fn segment(
         .xsmall()
         .label(label)
         .h(px(24.))
-        .px(px(9.))
-        .rounded(px(RADIUS_MD))
+        .px(px(10.))
+        .rounded(px(RADIUS_PILL))
         .text_size(rems(0.8))
         .font_weight(FontWeight::MEDIUM)
         .selected(chosen)
@@ -173,6 +200,53 @@ pub fn segment(
 pub fn field(state: &Entity<InputState>) -> Input {
     // `Input::h` is only for text areas; the style's height is what counts here.
     Styled::h(Input::new(state).small(), px(CONTROL_HEIGHT))
+}
+
+/// A text input that looks like plain text until it is pointed at or typed in,
+/// the way Linear shows a property.
+pub fn quiet_field(state: &Entity<InputState>, window: &Window, cx: &App) -> Div {
+    let t = tokens(cx);
+    let focused = state.read(cx).focus_handle(cx).is_focused(window);
+    h_flex()
+        .w_full()
+        .h(px(CONTROL_HEIGHT))
+        .rounded(px(RADIUS_MD))
+        .map(|d| {
+            if focused {
+                d.bg(t.bg_selected)
+            } else {
+                d.hover(|s| s.bg(t.bg_hover))
+            }
+        })
+        .child(field(state).appearance(false))
+}
+
+/// A property as a pill: filled once it is set, an outline before.
+pub fn pill(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    set: bool,
+    cx: &App,
+) -> Button {
+    let t = tokens(cx);
+    Button::new(id)
+        .ghost()
+        .xsmall()
+        .label(label)
+        .h(px(24.))
+        .px(px(9.))
+        .rounded(px(RADIUS_PILL))
+        .border_1()
+        .font_weight(FontWeight::MEDIUM)
+        .map(|pill| {
+            if set {
+                pill.bg(t.bg_selected)
+                    .border_color(transparent_black())
+                    .text_color(t.text)
+            } else {
+                pill.border_color(t.border).text_color(t.text_tertiary)
+            }
+        })
 }
 
 /// The round checkbox of a task.

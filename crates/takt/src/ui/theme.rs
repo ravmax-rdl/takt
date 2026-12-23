@@ -18,11 +18,13 @@ use crate::appearance::{Appearance, DEFAULT_MONO_FONT, ThemeSpec};
 use crate::ui::color::{Oklch, contrast, luminance, mix, until_contrast};
 
 /// Event blocks and chips.
-pub const RADIUS_SM: f32 = 4.;
-/// Controls and rows.
-pub const RADIUS_MD: f32 = 6.;
+pub const RADIUS_SM: f32 = 5.;
+/// Rows, inputs and list items.
+pub const RADIUS_MD: f32 = 7.;
 /// The surface panel and popovers.
-pub const RADIUS_LG: f32 = 10.;
+pub const RADIUS_LG: f32 = 12.;
+/// Buttons and property pills: round at both ends.
+pub const RADIUS_PILL: f32 = 999.;
 
 /// Height of buttons, inputs and rows.
 pub const CONTROL_HEIGHT: f32 = 28.;
@@ -60,6 +62,9 @@ struct Palette {
     info: u32,
 }
 
+/// A dark base at least this light has a surface darker than itself.
+const INSET_FROM: f64 = 0.2;
+
 /// The colour with an alpha of `amount`, as 0xRRGGBBAA.
 fn alpha(color: u32, amount: f64) -> u32 {
     (color << 8) | (amount.clamp(0., 1.) * 255.).round() as u32
@@ -91,7 +96,11 @@ impl Palette {
             };
             raised.to_rgb()
         };
-        let (surface, raised, control) = if dark {
+        let (surface, raised, control) = if dark && base.l > INSET_FROM {
+            // Room below the chrome: the calendar is set into it, the way
+            // Linear sets its canvas, and cards rise back above.
+            (raise(-0.042), raise(0.018), raise(0.030))
+        } else if dark {
             (raise(0.028), raise(0.062), raise(0.080))
         } else {
             (raise(0.035), raise(0.045), raise(0.045))
@@ -356,18 +365,32 @@ impl Tokens {
 
     /// How an event in a calendar colour is drawn on the calendar panel.
     pub fn event(&self, color: u32) -> EventTint {
+        self.tint(color, false)
+    }
+
+    /// The same for an event that is over: as readable, but quieter, so what
+    /// is still to come stands out.
+    pub fn past_event(&self, color: u32) -> EventTint {
+        self.tint(color, true)
+    }
+
+    fn tint(&self, color: u32, past: bool) -> EventTint {
         thread_local! {
             // Finding a readable colour takes dozens of luminance sums, and a
             // frame asks for the same few colours over and over.
-            static TINTS: RefCell<HashMap<(u32, u32), EventTint>> = RefCell::default();
+            static TINTS: RefCell<HashMap<(u32, u32, bool), EventTint>> = RefCell::default();
         }
         TINTS.with_borrow_mut(|tints| {
             if tints.len() > 512 {
                 tints.clear();
             }
-            *tints
-                .entry((color, self.surface))
-                .or_insert_with(|| event_tint(color, self.surface, self.dark))
+            *tints.entry((color, self.surface, past)).or_insert_with(|| {
+                if past {
+                    past_tint(color, self.surface, self.dark)
+                } else {
+                    event_tint(color, self.surface, self.dark)
+                }
+            })
         })
     }
 }
@@ -549,6 +572,20 @@ fn event_tint(color: u32, surface: u32, dark: bool) -> EventTint {
             text: until_contrast(color, 0x000000, fill, 5.5),
             glow: glow(Oklch::from_rgb(color), surface, dark),
         }
+    }
+}
+
+/// [`event_tint`] with most of the colour taken out. Its text still reaches
+/// 4.5:1 on its fill.
+fn past_tint(color: u32, surface: u32, dark: bool) -> EventTint {
+    let strong = event_tint(color, surface, dark);
+    let fill = mix(surface, color, if dark { 0.12 } else { 0.07 });
+    let away = if dark { 0xffffff } else { 0x000000 };
+    EventTint {
+        fill,
+        bar: mix(surface, strong.bar, 0.5),
+        text: until_contrast(mix(surface, strong.text, 0.55), away, fill, 4.5),
+        glow: strong.glow,
     }
 }
 

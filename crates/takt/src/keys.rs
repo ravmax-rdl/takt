@@ -35,7 +35,13 @@ gpui_kit::actions!(
         OpenPalette,
         OpenSettings,
         ToggleSidebar,
-        CloseSettings
+        CloseSettings,
+        OpenShortcuts,
+        DuplicateEvent,
+        CopyEvent,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset
     ]
 );
 
@@ -52,6 +58,61 @@ pub const SCOPE_CONTEXT: &str = "ScopePrompt";
 
 /// Key context of the settings, which cover the main view.
 pub const SETTINGS_CONTEXT: &str = "Settings";
+
+/// What the shortcuts sheet lists: each group's name, then chords (with a
+/// space between the keys of one, or between two that do the same) and what
+/// they do. A key bound below or in the tasks panel belongs here too.
+pub const SHEET: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Go",
+        &[
+            ("D W M A", "Day, week, month, agenda"),
+            ("T", "Today"),
+            ("J K", "Next, previous period"),
+            ("← →", "Previous, next day"),
+            ("↑ ↓", "Events of the day; weeks in the month"),
+            ("Tab", "Next event"),
+            ("Enter", "Open the event, or the day"),
+            ("Esc", "Close, then clear the selection"),
+        ],
+    ),
+    (
+        "Events",
+        &[
+            ("C", "New event"),
+            ("E", "Edit"),
+            ("Ctrl D", "Duplicate"),
+            ("Ctrl C", "Copy as text"),
+            ("Del", "Delete"),
+            ("Ctrl Enter", "Save in the editor"),
+        ],
+    ),
+    (
+        "takt",
+        &[
+            ("Ctrl K", "Search and commands"),
+            ("Ctrl B", "Sidebar"),
+            ("G", "Tasks"),
+            ("Ctrl + −", "Taller, shorter hours"),
+            ("Ctrl 0", "Usual hour height"),
+            ("Ctrl R", "Sync now"),
+            ("Ctrl ,", "Settings"),
+            ("?", "This sheet"),
+        ],
+    ),
+    (
+        "Tasks",
+        &[
+            ("J K", "Next, previous task"),
+            ("Space", "Complete"),
+            ("A", "Add"),
+            ("E", "Edit"),
+            ("Alt ↑ ↓", "Move up, down"),
+            ("Tab", "Make a subtask"),
+            ("Del", "Delete, pressed twice"),
+        ],
+    ),
+];
 
 pub fn bind(cx: &mut App) {
     crate::ui::tasks_panel::bind(cx);
@@ -76,6 +137,15 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("4", ShowAgenda, Some(CONTEXT)),
         KeyBinding::new("c", NewEvent, Some(CONTEXT)),
         KeyBinding::new("e", EditEvent, Some(CONTEXT)),
+        KeyBinding::new("secondary-d", DuplicateEvent, Some(CONTEXT)),
+        KeyBinding::new("secondary-c", CopyEvent, Some(CONTEXT)),
+        KeyBinding::new("?", OpenShortcuts, Some(CONTEXT)),
+        KeyBinding::new("shift-/", OpenShortcuts, Some(CONTEXT)),
+        KeyBinding::new("?", OpenShortcuts, Some(SETTINGS_CONTEXT)),
+        KeyBinding::new("secondary-=", ZoomIn, Some(CONTEXT)),
+        KeyBinding::new("secondary-+", ZoomIn, Some(CONTEXT)),
+        KeyBinding::new("secondary--", ZoomOut, Some(CONTEXT)),
+        KeyBinding::new("secondary-0", ZoomReset, Some(CONTEXT)),
         KeyBinding::new("delete", DeleteEvent, Some(CONTEXT)),
         KeyBinding::new("backspace", DeleteEvent, Some(CONTEXT)),
         // The editor. A focused input has its own Escape and Enter bindings,

@@ -120,7 +120,7 @@ impl Rig {
         let main = rig.view.clone();
         cx.update_window(rig.window, |_, window, cx| {
             let scroll = main.read(cx).grid_scroll.clone();
-            scroll.set_offset(point(px(0.), px(-11. * crate::ui::time_grid::HOUR_HEIGHT)));
+            scroll.set_offset(point(px(0.), px(-11. * 52.)));
             window.refresh();
             window.render_frame(cx);
         })

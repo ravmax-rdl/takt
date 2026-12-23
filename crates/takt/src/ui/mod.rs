@@ -7,6 +7,7 @@ pub mod editing;
 #[cfg(test)]
 mod editing_tests;
 pub mod editor;
+mod event_menu;
 /// Public for the demo example.
 pub mod first_run;
 mod glass;
@@ -14,6 +15,8 @@ mod grid_common;
 pub mod icons;
 pub mod look;
 mod main_view;
+#[cfg(test)]
+mod menu_tests;
 mod mini_calendar;
 mod month_grid;
 mod overlay;
@@ -25,6 +28,7 @@ mod scope_prompt;
 mod series_tests;
 mod settings_panel;
 mod shell_hooks;
+mod shortcuts;
 mod sidebar;
 pub mod status;
 mod task_chips;

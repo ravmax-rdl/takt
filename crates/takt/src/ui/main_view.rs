@@ -18,7 +18,8 @@ use crate::grid::Chip;
 use crate::keys::{
     CONTEXT, CloseDetail, DeleteEvent, EditEvent, GRID_CONTEXT, GridDown, GridUp, JumpToToday,
     NewEvent, NextDay, NextEvent, NextPeriod, OpenSelected, PreviousDay, PreviousEvent,
-    PreviousPeriod, PreviousRow, ShowAgenda, ShowDay, ShowMonth, ShowWeek, SyncNow,
+    PreviousPeriod, PreviousRow, ShowAgenda, ShowDay, ShowMonth, ShowWeek, SyncNow, ZoomIn,
+    ZoomOut, ZoomReset,
 };
 use crate::model::{CalendarModel, ModelEvent, ModelOptions, Snapshot};
 use crate::ui::agenda_list::AgendaDelegate;
@@ -26,6 +27,7 @@ use crate::ui::controls::{BAR_HEIGHT, SURFACE_MARGIN, title_bar};
 use crate::ui::detail_panel::{CARD_WIDTH, DetailActions, DetailContent};
 use crate::ui::editing::{Drag, EventRef, Pending, Unfinished};
 use crate::ui::editor::{EDITOR_WIDTH, EventEditor, SaveRequest};
+use crate::ui::event_menu::OpenMenu;
 use crate::ui::grid_common::GridState;
 use crate::ui::look;
 use crate::ui::mini_calendar::{MiniCalendar, shift_month};
@@ -89,6 +91,8 @@ pub struct MainView {
     pub(super) tasks_open: bool,
     /// The palette or the settings, over everything else.
     pub(super) overlay: Option<Overlay>,
+    /// The menu a right click opened.
+    pub(super) menu: Option<OpenMenu>,
     /// What each part of the window is drawn by; see [`Pane`].
     bar: Entity<Pane>,
     sidebar: Entity<Pane>,
@@ -178,6 +182,7 @@ impl MainView {
         let model = cx.new(|cx| CalendarModel::new(db, options, today, cx));
         let delegate = AgendaDelegate {
             model: model.clone(),
+            main: cx.entity().downgrade(),
             sections: Vec::new(),
             selected: None,
         };
@@ -279,6 +284,7 @@ impl MainView {
             tasks,
             tasks_open: false,
             overlay: None,
+            menu: None,
             bar,
             sidebar,
             calendar,
@@ -718,6 +724,37 @@ impl MainView {
         }
     }
 
+    /// Makes the hours taller or shorter, or with `None` as tall as usual.
+    /// The time at `around`, or in the middle, stays where it is.
+    pub(crate) fn zoom(
+        &mut self,
+        taller: Option<bool>,
+        around: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.model.read(cx).view().has_time_grid() {
+            return;
+        }
+        let before = look::hour_height(cx);
+        look::update(cx, |look| match taller {
+            Some(taller) => look.zoom(taller),
+            None => look.hour_height = crate::appearance::DEFAULT_HOUR_HEIGHT,
+        });
+        let ratio = look::hour_height(cx) / before;
+        if ratio == 1. {
+            return;
+        }
+        let (view, offset) = (self.grid_scroll.bounds(), self.grid_scroll.offset());
+        let fixed = around.map_or(view.size.height / 2., |at| at.y - view.top());
+        // The new height is only known to the scroll handle after a draw, so
+        // the lower end is kept here.
+        let content = px(24. * look::hour_height(cx));
+        let lowest = (view.size.height - content).min(px(0.));
+        let y = (fixed - (fixed - offset.y) * ratio).clamp(lowest, px(0.));
+        self.grid_scroll.set_offset(point(offset.x, y));
+        cx.notify();
+    }
+
     /// The event whose details are open, for their buttons.
     pub(crate) fn shown_event(&self, cx: &App) -> Option<EventRef> {
         self.detail_key
@@ -818,7 +855,7 @@ impl MainView {
         let now = Utc::now().with_timezone(&model.tz);
         if self.scroll_pending && snapshot.view.has_time_grid() && snapshot.range.is_some() {
             // An hour of context above the current time, and its whole label.
-            let top = now.hour().saturating_sub(1) as f32 * time_grid::HOUR_HEIGHT - 10.;
+            let top = now.hour().saturating_sub(1) as f32 * look::hour_height(cx) - 10.;
             self.grid_scroll.set_offset(point(px(0.), px(-top.max(0.))));
             self.scroll_pending = false;
         }
@@ -883,6 +920,8 @@ impl MainView {
             today: model.today(),
             anchor: model.anchor(),
             use_24h: model.snapshot.use_24h,
+            now: Utc::now(),
+            hour: look::hour_height(cx),
             narrow_days: width / 7. < 130.,
             drag: self.drag.as_ref(),
             time_area: &self.time_area,
@@ -1019,6 +1058,12 @@ impl Render for MainView {
             .on_action(cx.listener(Self::on_new_event))
             .on_action(cx.listener(Self::on_edit_event))
             .on_action(cx.listener(Self::on_delete_event))
+            .on_action(cx.listener(Self::on_duplicate_event))
+            .on_action(cx.listener(Self::on_copy_event))
+            .on_action(cx.listener(Self::toggle_shortcuts))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(true), None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(false), None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(None, None, cx)))
             .on_action(cx.listener(Self::close_detail))
             .on_action(cx.listener(Self::previous_row))
             .on_action(cx.listener(Self::jump_to_today))
@@ -1091,6 +1136,7 @@ impl Render for MainView {
                     }),
             )
             .children(self.render_overlay(window, cx))
+            .children(self.render_menu())
     }
 }
 
@@ -1555,7 +1601,7 @@ mod tests {
             let view = self.view.clone();
             cx.update_window(self.window, |_, window, cx| {
                 let scroll = view.read(cx).grid_scroll.clone();
-                scroll.set_offset(point(px(0.), px(-11. * crate::ui::time_grid::HOUR_HEIGHT)));
+                scroll.set_offset(point(px(0.), px(-11. * 52.)));
                 window.refresh();
                 window.render_frame(cx);
             })
