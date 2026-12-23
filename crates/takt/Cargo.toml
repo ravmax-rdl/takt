@@ -11,7 +11,9 @@ chrono-tz.workspace = true
 directories.workspace = true
 gpui-kit.workspace = true
 iana-time-zone.workspace = true
+interprocess.workspace = true
 open.workspace = true
+raw-window-handle.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 takt-google.workspace = true
@@ -22,6 +24,18 @@ toml.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
+
+# The tray icon needs a Win32 message loop or the macOS main thread, both of
+# which GPUI provides. On Linux it would need GTK, so there is no tray there.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+png.workspace = true
+tray-icon.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-registry.workspace = true
+
+[build-dependencies]
+winresource.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
