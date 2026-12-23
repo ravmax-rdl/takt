@@ -21,6 +21,7 @@ use gpui_kit::*;
 use takt_store::{Store, StoreError, local_days};
 use takt_sync::{WriteError, WriteOp, WriteOutcome};
 
+use crate::clock;
 use crate::config::PlanSettings;
 use crate::draft::{DraftTime, EventDraft, local_instant};
 use crate::entry::format_minutes;
@@ -96,7 +97,7 @@ impl Planner {
         if let Some(clock) = self.clock {
             return clock;
         }
-        Utc::now()
+        clock::now()
     }
 }
 

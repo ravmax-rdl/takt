@@ -18,6 +18,7 @@ use gpui_kit::*;
 use takt_store::Store;
 use takt_sync::{Command, TaskOp, TaskWriteRequest, WriteError, WriteOutcome};
 
+use crate::clock;
 use crate::tasks::{
     PanelList, PanelTask, Place, Shift, TaskRef, build_panel, completion_patch, create_body,
     edit_patch, read_due,
@@ -247,7 +248,7 @@ impl TasksPanel {
         let (db, tz, now) = (self.db.clone(), self.tz, self.now());
         let job = cx.background_spawn(async move {
             let store = Store::open_read_only(&db)?;
-            let today = Utc::now().with_timezone(&tz).date_naive();
+            let today = clock::now().with_timezone(&tz).date_naive();
             let lists = build_panel(
                 &store.task_lists()?,
                 &store.tasks_all()?,
@@ -327,7 +328,7 @@ impl TasksPanel {
         if let Some(clock) = self.clock {
             return clock;
         }
-        Utc::now()
+        clock::now()
     }
 
     /// The tasks that have an event planned, from now on.
@@ -450,7 +451,7 @@ impl TasksPanel {
         if title.is_empty() {
             return;
         }
-        let today = Utc::now().with_timezone(&self.tz).date_naive();
+        let today = clock::now().with_timezone(&self.tz).date_naive();
         let due_text = self.add_due.read(cx).value().to_string();
         let due = match read_due(&due_text, today) {
             Ok(due) => due,
@@ -659,7 +660,7 @@ impl TasksPanel {
             return;
         }
         let notes = form.notes.read(cx).value().trim_end().to_owned();
-        let today = Utc::now().with_timezone(&self.tz).date_naive();
+        let today = clock::now().with_timezone(&self.tz).date_naive();
         let due = match read_due(&form.due.read(cx).value(), today) {
             Ok(due) => due,
             Err(message) => {
@@ -1124,7 +1125,7 @@ impl TasksPanel {
     }
 
     fn today(&self) -> chrono::NaiveDate {
-        Utc::now().with_timezone(&self.tz).date_naive()
+        clock::now().with_timezone(&self.tz).date_naive()
     }
 
     /// The buttons under the selected task.

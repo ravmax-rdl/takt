@@ -2,6 +2,7 @@
 
 pub mod agenda;
 pub mod appearance;
+pub mod clock;
 pub mod config;
 pub mod detail;
 pub mod draft;

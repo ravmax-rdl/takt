@@ -9,13 +9,14 @@ use serde_json::{Value, json};
 use takt_google::model::{Item, TaskFields, TaskListFields};
 use takt_sync::{WriteError, WriteOp};
 
+use crate::clock;
 use crate::tasks::TaskRef;
 use crate::ui::editing_tests::{Rig, lunch};
 use crate::ui::planner::{GRID_IN_MODE, MAIN_IN_MODE, MODE_CONTEXT, Mode};
 use crate::view::ViewKind;
 
 fn monday() -> NaiveDate {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     today - TimeDelta::days(today.weekday().num_days_from_monday().into())
 }
 
@@ -517,7 +518,7 @@ fn the_plan_can_be_asked_again_for_another_range(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn while_a_mode_is_on_the_grids_own_clicks_are_off(cx: &mut TestAppContext) {
-    let rig = Rig::open(ViewKind::Week, &[lunch(Utc::now().date_naive())], cx);
+    let rig = Rig::open(ViewKind::Week, &[lunch(clock::now().date_naive())], cx);
     seed_plan(&rig, cx);
     rig.press("shift-p", cx);
     rig.double_click(rig.slot(14), cx);

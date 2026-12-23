@@ -1,7 +1,7 @@
 //! The editing features driven through a headless window: keys, typing,
 //! clicks and drags in, the write sent to sync out.
 
-use chrono::{NaiveDate, TimeDelta, Utc};
+use chrono::{NaiveDate, TimeDelta};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, Point, SharedString, TestAppContext,
@@ -13,6 +13,7 @@ use takt_store::When;
 use takt_sync::{Command, InstanceOf, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
 
 use crate::agenda::RowKey;
+use crate::clock;
 use crate::config::ViewSettings;
 use crate::ui::editing::Preview;
 use crate::ui::editor::EventEditor;
@@ -56,7 +57,7 @@ impl Rig {
     pub(super) fn open(view: ViewKind, events: &[Value], cx: &mut TestAppContext) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("takt.sqlite3");
-        let today = Utc::now().date_naive();
+        let today = clock::now().date_naive();
         {
             let mut store = takt_store::Store::open(&db).unwrap();
             store.upsert_account("acc", "me@example.com").unwrap();
@@ -335,7 +336,7 @@ fn c_opens_a_new_event_and_typing_does_not_trigger_view_keys(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn e_edits_the_selected_event_and_sends_only_what_changed(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.press("tab", cx);
     assert_eq!(rig.selected(cx).as_deref(), Some("lunch"));
@@ -365,7 +366,7 @@ fn e_edits_the_selected_event_and_sends_only_what_changed(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn saving_an_untouched_event_sends_nothing(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     assert!(rig.editor(cx).is_some(), "a double click opens the editor");
@@ -376,7 +377,7 @@ fn saving_an_untouched_event_sends_nothing(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn moving_the_start_moves_the_end_and_times_are_sent_in_utc(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -401,7 +402,7 @@ fn moving_the_start_moves_the_end_and_times_are_sent_in_utc(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn a_time_takt_cannot_read_is_named_and_nothing_is_sent(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -422,7 +423,7 @@ fn a_time_takt_cannot_read_is_named_and_nothing_is_sent(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn escape_closes_a_clean_editor_and_asks_before_dropping_changes(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     rig.press("escape", cx);
@@ -439,7 +440,7 @@ fn escape_closes_a_clean_editor_and_asks_before_dropping_changes(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn a_second_edit_waits_for_the_first(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let first = rig.editor(cx).unwrap();
@@ -453,7 +454,7 @@ fn a_second_edit_waits_for_the_first(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn guests_reply_meet_and_reminders_are_sent_as_typed(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -506,7 +507,7 @@ fn guests_reply_meet_and_reminders_are_sent_as_typed(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn unticking_the_email_box_saves_quietly(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[with_guests(lunch(today), true)], cx);
     rig.double_click(rig.block("lunch"), cx);
     rig.set(cx, |e| e.title.clone(), "Late lunch");
@@ -517,7 +518,7 @@ fn unticking_the_email_box_saves_quietly(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_refused_write_keeps_the_editor_open_with_googles_reason(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -538,7 +539,7 @@ fn a_refused_write_keeps_the_editor_open_with_googles_reason(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn a_conflict_keeps_the_typed_values_and_the_next_save_goes_over_googles(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -576,7 +577,7 @@ fn a_conflict_keeps_the_typed_values_and_the_next_save_goes_over_googles(cx: &mu
 
 #[gpui_kit::test]
 fn an_event_deleted_elsewhere_closes_the_editor(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     rig.set(cx, |e| e.title.clone(), "Late lunch");
@@ -589,7 +590,7 @@ fn an_event_deleted_elsewhere_closes_the_editor(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn an_occurrence_is_edited_and_deleted_on_its_own(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let mut series = lunch(today);
     series["id"] = "weekly".into();
     series["recurrence"] = json!(["RRULE:FREQ=DAILY"]);
@@ -639,7 +640,7 @@ fn an_occurrence_is_edited_and_deleted_on_its_own(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn delete_asks_first(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.press("tab", cx);
     rig.press("delete", cx);
@@ -658,7 +659,7 @@ fn delete_asks_first(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn deleting_an_event_with_guests_offers_to_email_them(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[with_guests(lunch(today), true)], cx);
     rig.click(rig.block("lunch"), cx);
     rig.click("detail-delete", cx);
@@ -676,7 +677,7 @@ fn deleting_an_event_with_guests_offers_to_email_them(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_reply_changes_only_the_accounts_own_status(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let invitation = with_guests(lunch(today), false);
     let rig = Rig::open(ViewKind::Week, &[invitation], cx);
     rig.click(rig.block("lunch"), cx);
@@ -696,7 +697,7 @@ fn a_reply_changes_only_the_accounts_own_status(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_read_only_calendars_events_cannot_be_changed(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[], cx);
     takt_store::Store::open(&rig.db)
         .unwrap()
@@ -723,7 +724,7 @@ fn a_read_only_calendars_events_cannot_be_changed(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn dragging_a_block_moves_the_event_and_shows_it_there_until_saved(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     // From the middle of 12:00–13:00 to the middle of the 14:00 hour.
     rig.drag(rig.block("lunch"), rig.slot(14), cx);
@@ -759,7 +760,7 @@ fn dragging_a_block_moves_the_event_and_shows_it_there_until_saved(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_failed_move_puts_the_event_back_and_says_why(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.drag(rig.block("lunch"), rig.slot(14), cx);
     let request = rig.write();
@@ -774,7 +775,7 @@ fn a_failed_move_puts_the_event_back_and_says_why(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn dragging_a_blocks_bottom_edge_changes_only_its_end(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.drag(format!("resize-acc-cal-lunch-{today}"), rig.slot(15), cx);
     let request = rig.write();
@@ -789,7 +790,7 @@ fn dragging_a_blocks_bottom_edge_changes_only_its_end(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn moving_an_event_with_guests_asks_about_the_email(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[with_guests(lunch(today), true)], cx);
     rig.drag(rig.block("lunch"), rig.slot(14), cx);
     rig.no_write();
@@ -841,7 +842,7 @@ fn a_double_click_on_empty_grid_starts_an_hour_long_event(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn in_the_month_a_bar_is_dragged_to_another_day(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let holiday = json!({
         "id": "holiday", "etag": "\"1\"", "summary": "Holiday",
         "start": {"date": today.to_string()},

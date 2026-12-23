@@ -1,7 +1,7 @@
 //! The tasks panel and the task chips driven through a headless window:
 //! keys, clicks and typing in, the write sent to sync out.
 
-use chrono::{NaiveDate, TimeDelta, Utc};
+use chrono::{NaiveDate, TimeDelta};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, Point, SharedString, TestAppContext,
@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use takt_google::model::{Item, TaskFields, TaskListFields};
 use takt_sync::{Command, SyncEvent, TaskOp, TaskWriteRequest, WriteError, WriteOutcome};
 
+use crate::clock;
 use crate::config::ViewSettings;
 use crate::tasks::TaskRef;
 use crate::ui::detail_panel::DetailContent;
@@ -55,7 +56,7 @@ impl Rig {
     fn open(view: ViewKind, cx: &mut TestAppContext) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("takt.sqlite3");
-        let today = Utc::now().date_naive();
+        let today = clock::now().date_naive();
         {
             let mut store = takt_store::Store::open(&db).unwrap();
             store.upsert_account("acc", "me@example.com").unwrap();
