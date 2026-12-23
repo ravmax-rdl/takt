@@ -24,4 +24,9 @@ Everything so far; no version has been released yet.
 - Continuous integration on Windows and Ubuntu, and release archives built from a tag.
 - A demo with made-up events that needs no account: `cargo run -p takt --example demo`.
 
+### Performance
+
+- Reading a week with 300 repeating events that began years ago takes a third of the time.
+- Release builds start about a fifth quicker.
+
 [Unreleased]: https://github.com/ravmax-rdl/takt/commits/main
