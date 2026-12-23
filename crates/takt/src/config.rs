@@ -7,6 +7,7 @@ use chrono_tz::Tz;
 use serde::Deserialize;
 use takt_google::OAuthClient;
 
+use crate::free::WorkHours;
 use crate::view::{ViewKind, parse_weekday};
 
 pub const EXAMPLE: &str = "[google]\nclient_id = \"<your id>.apps.googleusercontent.com\"\nclient_secret = \"<your secret>\"\n";
@@ -203,6 +204,106 @@ pub fn load_reminder_settings(path: &Path) -> ReminderSettings {
     }
 }
 
+/// The optional `[plan]` section of config.toml: when there is time to plan
+/// tasks into, and how long they take.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanSettings {
+    pub hours: WorkHours,
+    /// How long a task with no estimate takes.
+    pub block_minutes: u32,
+    /// Kept free around events and between planned blocks.
+    pub break_minutes: u32,
+    /// The longest a single block gets.
+    pub max_minutes: u32,
+}
+
+impl Default for PlanSettings {
+    fn default() -> Self {
+        Self {
+            hours: WorkHours::default(),
+            block_minutes: 30,
+            break_minutes: 5,
+            max_minutes: 120,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct PlanFile {
+    #[serde(default)]
+    plan: PlanSection,
+}
+
+#[derive(Deserialize, Default)]
+struct PlanSection {
+    work_start: Option<String>,
+    work_end: Option<String>,
+    work_days: Option<Vec<String>>,
+    block_minutes: Option<u32>,
+    break_minutes: Option<u32>,
+    max_minutes: Option<u32>,
+}
+
+/// Reads `[plan]`. A missing file or section gives the defaults; a value
+/// takt cannot read is logged and its default used, so a typo never blocks
+/// startup.
+pub fn load_plan_settings(path: &Path) -> PlanSettings {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return PlanSettings::default();
+    };
+    match toml::from_str::<PlanFile>(&text) {
+        Ok(file) => plan_settings(file.plan),
+        Err(error) => {
+            tracing::warn!(%error, "cannot read [plan] from config.toml");
+            PlanSettings::default()
+        }
+    }
+}
+
+fn plan_settings(section: PlanSection) -> PlanSettings {
+    let default = PlanSettings::default();
+    let time = |key: &str, value: Option<String>, fallback: chrono::NaiveTime| match value {
+        Some(text) => crate::entry::parse_time(&text).unwrap_or_else(|| {
+            tracing::warn!(key, text, "ignoring an unreadable [plan] time");
+            fallback
+        }),
+        None => fallback,
+    };
+    let mut start = time("work_start", section.work_start, default.hours.start);
+    let mut end = time("work_end", section.work_end, default.hours.end);
+    if end <= start {
+        tracing::warn!("[plan] work_end is not after work_start; using 09:00 to 17:30");
+        (start, end) = (default.hours.start, default.hours.end);
+    }
+    let days = section
+        .work_days
+        .map(|names| {
+            let days: Vec<Weekday> = names.iter().filter_map(|n| parse_weekday(n)).collect();
+            if days.is_empty() {
+                tracing::warn!("ignoring an unreadable [plan] work_days");
+                default.hours.days.clone()
+            } else {
+                days
+            }
+        })
+        .unwrap_or_else(|| default.hours.days.clone());
+    PlanSettings {
+        hours: WorkHours { start, end, days },
+        block_minutes: section
+            .block_minutes
+            .unwrap_or(default.block_minutes)
+            .clamp(5, 8 * 60),
+        break_minutes: section
+            .break_minutes
+            .unwrap_or(default.break_minutes)
+            .min(60),
+        max_minutes: section
+            .max_minutes
+            .unwrap_or(default.max_minutes)
+            .clamp(25, 12 * 60),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,6 +452,63 @@ week_start = \"monday\"
                 late_minutes: 5,
             }
         );
+    }
+
+    #[test]
+    fn plan_settings_default_to_a_working_week() {
+        let dir = tempfile::tempdir().unwrap();
+        let defaults = load_plan_settings(&dir.path().join("config.toml"));
+        assert_eq!(defaults, PlanSettings::default());
+        assert_eq!(defaults.hours.start.to_string(), "09:00:00");
+        assert_eq!(defaults.hours.end.to_string(), "17:30:00");
+        assert_eq!(defaults.hours.days.len(), 5);
+        assert_eq!(
+            (
+                defaults.block_minutes,
+                defaults.break_minutes,
+                defaults.max_minutes
+            ),
+            (30, 5, 120)
+        );
+    }
+
+    #[test]
+    fn plan_settings_are_read() {
+        let (_dir, path) = write(
+            "[plan]\nwork_start = \"8:30\"\nwork_end = \"16:00\"\nwork_days = [\"mon\", \"Wed\", \"fri\"]\nblock_minutes = 45\nbreak_minutes = 10\nmax_minutes = 90\n",
+        );
+        let settings = load_plan_settings(&path);
+        assert_eq!(settings.hours.start.to_string(), "08:30:00");
+        assert_eq!(settings.hours.end.to_string(), "16:00:00");
+        assert_eq!(
+            settings.hours.days,
+            [Weekday::Mon, Weekday::Wed, Weekday::Fri]
+        );
+        assert_eq!(
+            (
+                settings.block_minutes,
+                settings.break_minutes,
+                settings.max_minutes
+            ),
+            (45, 10, 90)
+        );
+    }
+
+    #[test]
+    fn unreadable_plan_settings_fall_back_one_by_one() {
+        let (_dir, path) = write(
+            "[plan]\nwork_start = \"soon\"\nwork_days = [\"funday\"]\nblock_minutes = 1\nmax_minutes = 99999\n",
+        );
+        let settings = load_plan_settings(&path);
+        let default = PlanSettings::default();
+        assert_eq!(settings.hours, default.hours);
+        assert_eq!(settings.block_minutes, 5, "kept in range");
+        assert_eq!(settings.max_minutes, 12 * 60);
+        // An end before the start gives the usual hours back.
+        let (_dir, path) = write("[plan]\nwork_start = \"18:00\"\nwork_end = \"09:00\"\n");
+        assert_eq!(load_plan_settings(&path).hours, default.hours);
+        let (_dir, path) = write("[plan]\nblock_minutes = \"half an hour\"\n");
+        assert_eq!(load_plan_settings(&path), default);
     }
 
     #[test]

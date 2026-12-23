@@ -219,6 +219,8 @@ pub(crate) fn occurrence(
         color_id: fields.color_id.clone(),
         self_response: fields.self_response().map(str::to_owned),
         recurrence_error,
+        free: fields.transparency.as_deref() == Some("transparent"),
+        out_of_office: fields.event_type.as_deref() == Some("outOfOffice"),
     }
 }
 

@@ -463,6 +463,8 @@ mod tests {
             color_id: None,
             self_response: None,
             recurrence_error: false,
+            free: false,
+            out_of_office: false,
         }
     }
 

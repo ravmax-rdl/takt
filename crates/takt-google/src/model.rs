@@ -91,6 +91,8 @@ pub struct EventFields {
     pub location: Option<String>,
     pub color_id: Option<String>,
     pub event_type: Option<String>,
+    /// `transparent` marks the time as free: the event does not block it.
+    pub transparency: Option<String>,
     pub start: Option<EventDateTime>,
     pub end: Option<EventDateTime>,
     #[serde(default)]

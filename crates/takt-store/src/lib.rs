@@ -7,6 +7,7 @@ mod accounts;
 mod convert;
 mod error;
 mod events;
+mod links;
 mod query;
 mod reminders;
 mod search;
@@ -21,6 +22,7 @@ use rusqlite::{Connection, OpenFlags};
 use rusqlite_migration::{M, Migrations};
 
 pub use error::StoreError;
+pub use links::{LIST_PROPERTY, TASK_PROPERTY, TaskLink};
 pub use reminders::ReminderSource;
 pub use takt_recur::{Range, When};
 pub use task_panel::{TaskListRow, TaskRow};

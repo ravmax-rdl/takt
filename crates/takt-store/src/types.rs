@@ -147,6 +147,10 @@ pub struct Occurrence {
     pub color_id: Option<String>,
     pub self_response: Option<String>,
     pub recurrence_error: bool,
+    /// Marked "free" (`transparency: transparent`): it does not block time.
+    pub free: bool,
+    /// An out-of-office event, which blocks even when it is all day.
+    pub out_of_office: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
