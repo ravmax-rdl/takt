@@ -1,18 +1,21 @@
-//! takt's design tokens, the same ones as the Figma file "takt", page
-//! Foundations. Change a value in both places.
+//! takt's design tokens. Every colour is worked out from a theme's base,
+//! accent and contrast, the way Linear generates its themes, so a theme is
+//! three values and any of them stays readable.
 //!
-//! Views read [`tokens`]; [`init`] also hands them to gpui-kit's theme so its
-//! own controls (inputs, menus, dialogs) match.
+//! Views read [`tokens`]; the same colours go to gpui-kit's theme so its own
+//! controls (inputs, menus, dialogs) match.
 
-use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeConfig};
 use gpui_kit::*;
 use serde_json::json;
 
-pub const FONT: &str = "Geist";
-pub const MONO_FONT: &str = "Geist Mono";
+use crate::appearance::{Appearance, DEFAULT_MONO_FONT, ThemeSpec};
+use crate::ui::color::{Oklch, contrast, luminance, mix, until_contrast};
 
 /// Event blocks and chips.
 pub const RADIUS_SM: f32 = 4.;
@@ -24,13 +27,8 @@ pub const RADIUS_LG: f32 = 10.;
 /// Height of buttons, inputs and rows.
 pub const CONTROL_HEIGHT: f32 = 28.;
 
-const FONTS: [&[u8]; 5] = [
-    include_bytes!("../../assets/fonts/Geist-Regular.otf"),
-    include_bytes!("../../assets/fonts/Geist-Medium.otf"),
-    include_bytes!("../../assets/fonts/Geist-SemiBold.otf"),
-    include_bytes!("../../assets/fonts/GeistMono-Regular.otf"),
-    include_bytes!("../../assets/fonts/GeistMono-Medium.otf"),
-];
+/// The rem the design's text sizes are drawn at.
+const DESIGN_REM: f32 = 15.;
 
 /// Colours as 0xRRGGBBAA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,74 +60,233 @@ struct Palette {
     info: u32,
 }
 
-const LIGHT: Palette = Palette {
-    bg_app: 0xf4f5f6ff,
-    bg_surface: 0xffffffff,
-    bg_weekend: 0xfafafbff,
-    bg_raised: 0xffffffff,
-    bg_control: 0xffffffff,
-    bg_hover: 0x0000000a,
-    bg_selected: 0x00000012,
-    scrim: 0x00000066,
-    border_subtle: 0xedeef0ff,
-    border: 0xe1e3e7ff,
-    border_strong: 0xd0d3d9ff,
-    text: 0x1a1b1eff,
-    text_secondary: 0x4a4d55ff,
-    text_tertiary: 0x6e737eff,
-    on_accent: 0xffffffff,
-    accent: 0x5e6ad2ff,
-    accent_hover: 0x4f5abfff,
-    accent_subtle: 0xecedfbff,
-    accent_text: 0x4f5abfff,
-    danger: 0xe5484dff,
-    danger_text: 0xc62a2fff,
-    danger_subtle: 0xfdececff,
-    success: 0x18794eff,
-    warning: 0xa35200ff,
-    info: 0x006adcff,
-};
+/// The colour with an alpha of `amount`, as 0xRRGGBBAA.
+fn alpha(color: u32, amount: f64) -> u32 {
+    (color << 8) | (amount.clamp(0., 1.) * 255.).round() as u32
+}
 
-const DARK: Palette = Palette {
-    bg_app: 0x0c0d0eff,
-    bg_surface: 0x141517ff,
-    bg_weekend: 0x111214ff,
-    bg_raised: 0x1c1d21ff,
-    bg_control: 0x1f2125ff,
-    bg_hover: 0xffffff0d,
-    bg_selected: 0xffffff17,
-    scrim: 0x00000099,
-    border_subtle: 0x1f2125ff,
-    border: 0x292b30ff,
-    border_strong: 0x3a3d44ff,
-    text: 0xf1f2f4ff,
-    text_secondary: 0xb4b8c1ff,
-    text_tertiary: 0x8a8f98ff,
-    on_accent: 0xffffffff,
-    accent: 0x5e6ad2ff,
-    accent_hover: 0x6f7ae0ff,
-    accent_subtle: 0x5e6ad238,
-    accent_text: 0xa5acecff,
-    danger: 0xff6369ff,
-    danger_text: 0xff6369ff,
-    danger_subtle: 0xe5484d33,
-    success: 0x4cc38aff,
-    warning: 0xf1a10dff,
-    info: 0x52a9ffff,
-};
+fn solid(color: u32) -> u32 {
+    alpha(color, 1.)
+}
+
+impl Palette {
+    fn generate(spec: &ThemeSpec) -> Self {
+        let dark = spec.is_dark();
+        // 1 at the default contrast.
+        let k = 0.5 + f64::from(spec.contrast.min(100)) / 100.;
+        let mut base = Oklch::from_rgb(spec.base);
+        // Between these no text colour could stand out.
+        base.l = if dark {
+            base.l.min(0.34)
+        } else {
+            base.l.max(0.86)
+        };
+        let app = base.to_rgb();
+        let raise = |step: f64| {
+            let raised = Oklch {
+                l: (base.l + step * k).min(1.),
+                // Light surfaces fade to white, dark ones keep their hue.
+                c: if dark { base.c } else { base.c * 0.45 },
+                h: base.h,
+            };
+            raised.to_rgb()
+        };
+        let (surface, raised, control) = if dark {
+            (raise(0.028), raise(0.062), raise(0.080))
+        } else {
+            (raise(0.035), raise(0.045), raise(0.045))
+        };
+        let weekend = mix(surface, app, 0.45);
+        // Text has to read on all of these.
+        let grounds = [app, surface, weekend, raised];
+        let reads = |color: u32, ratio: f64| {
+            grounds
+                .iter()
+                .all(|ground| contrast(color, *ground) >= ratio)
+        };
+        // The step of `tone` nearest the grounds that reaches `ratio`.
+        let readable = |tone: Oklch, from: f64, ratio: f64| {
+            let end = if dark { 1. } else { 0. };
+            (0..=200)
+                .map(|step| {
+                    tone.with_l(from + (end - from) * f64::from(step) / 200.)
+                        .to_rgb()
+                })
+                .find(|color| reads(*color, ratio))
+                .unwrap_or(if dark { 0xffffff } else { 0x000000 })
+        };
+        let amount = f64::from(spec.contrast.min(100));
+        let neutral = Oklch {
+            c: base.c.min(0.012),
+            ..base
+        };
+        let text = readable(neutral, base.l, 11.5 + 0.06 * amount);
+        let secondary = readable(neutral, base.l, 6.5 + 0.03 * amount);
+        let tertiary = readable(neutral, base.l, 4.5 + 0.01 * amount);
+        let line = |dark_amount: f64, light_amount: f64| {
+            alpha(text, k * if dark { dark_amount } else { light_amount })
+        };
+        let signal = |c: f64, h: f64| {
+            let from = if dark { 0.62 } else { 0.66 };
+            readable(Oklch { l: from, c, h }, from, 4.5)
+        };
+
+        let accent = spec.accent & 0xff_ffff;
+        let on_accent = if contrast(accent, 0xffffff) >= 4.5 {
+            0xffffff
+        } else {
+            0x000000
+        };
+        // Away from the label, so it never gets harder to read.
+        let hover = Oklch::from_rgb(accent);
+        let hover = hover.with_l(hover.l + if on_accent == 0 { 0.045 } else { -0.045 });
+        let end = if dark { 0xffffff } else { 0x000000 };
+        // The accent, moved toward `end` until it reads as text.
+        let accent_text = (0..=20)
+            .map(|step| mix(accent, end, f64::from(step) * 0.05))
+            .find(|color| reads(*color, 4.5))
+            .unwrap_or(end);
+        let danger = until_contrast(
+            Oklch {
+                l: 0.63,
+                c: 0.2,
+                h: 24.,
+            }
+            .to_rgb(),
+            0x000000,
+            0xffffff,
+            4.5,
+        );
+        Self {
+            bg_app: solid(app),
+            bg_surface: solid(surface),
+            bg_weekend: solid(weekend),
+            bg_raised: solid(raised),
+            bg_control: solid(control),
+            bg_hover: alpha(text, if dark { 0.055 } else { 0.045 }),
+            bg_selected: alpha(text, if dark { 0.095 } else { 0.08 }),
+            scrim: if dark { 0x00000099 } else { 0x00000052 },
+            border_subtle: line(0.055, 0.065),
+            border: line(0.09, 0.105),
+            border_strong: line(0.22, 0.24),
+            text: solid(text),
+            text_secondary: solid(secondary),
+            text_tertiary: solid(tertiary),
+            on_accent: solid(on_accent),
+            accent: solid(accent),
+            accent_hover: solid(hover.to_rgb()),
+            accent_subtle: alpha(accent, if dark { 0.22 } else { 0.12 }),
+            accent_text: solid(accent_text),
+            danger: solid(danger),
+            danger_text: solid(signal(0.19, 24.)),
+            danger_subtle: alpha(danger, if dark { 0.2 } else { 0.1 }),
+            success: solid(signal(0.13, 155.)),
+            warning: solid(signal(0.13, 70.)),
+            info: solid(signal(0.14, 250.)),
+        }
+    }
+
+    /// How dense the chrome has to be over a blurred desktop: secondary text
+    /// must read at 4.5:1, and the quietest at 3:1, whether the desktop behind
+    /// the window is white or black. A light chrome starts denser: over a dark
+    /// desktop it would turn grey long before its text stopped reading.
+    fn frost(&self) -> f64 {
+        let app = self.bg_app >> 8;
+        let thinnest = if luminance(app) > 0.5 { 88 } else { 55 };
+        (thinnest..100)
+            .map(|percent| f64::from(percent) / 100.)
+            .find(|density| {
+                [0x000000, 0xffffff].into_iter().all(|desktop| {
+                    let seen = mix(desktop, app, *density);
+                    contrast(self.text_secondary >> 8, seen) >= 4.5
+                        && contrast(self.text_tertiary >> 8, seen) >= 3.
+                })
+            })
+            .unwrap_or(1.)
+    }
+
+    /// How dense a floating card's tint has to be over the blurred events
+    /// below it: the thinnest its text reads on wherever the glow is
+    /// strongest, whatever the calendars' colours.
+    fn glass(&self) -> f64 {
+        let (raised, surface) = (self.bg_raised >> 8, self.bg_surface >> 8);
+        let dark = luminance(surface) < 0.5;
+        (45..100)
+            .map(|percent| f64::from(percent) / 100.)
+            .find(|density| {
+                strongest_glows(surface, dark).all(|glow| {
+                    let seen = mix(glow, raised, *density);
+                    contrast(self.text_secondary >> 8, seen) >= 4.5
+                        && contrast(self.text_tertiary >> 8, seen) >= 3.8
+                })
+            })
+            .unwrap_or(1.)
+    }
+
+    fn popover(&self, frosted: bool) -> u32 {
+        alpha(self.bg_raised >> 8, if frosted { self.sheer() } else { 1. })
+    }
+
+    /// The same for menus, dialogs and messages. The component library draws
+    /// those, so nothing under them can be blurred: letters below must stay
+    /// too faint to read.
+    fn sheer(&self) -> f64 {
+        let (raised, surface) = (self.bg_raised >> 8, self.bg_surface >> 8);
+        (80..100)
+            .map(|percent| f64::from(percent) / 100.)
+            .find(|density| {
+                let over = |below: u32| mix(below, raised, *density);
+                contrast(over(self.text >> 8), over(surface)) <= 1.08
+            })
+            .unwrap_or(1.)
+    }
+}
+
+/// An event's colour as it shines through glass: kept strong, but no darker
+/// than a light theme's text can bear, and no brighter than a dark one's.
+fn glow(color: Oklch, surface: u32, dark: bool) -> u32 {
+    let (low, high) = GLOW_LIGHTNESS[usize::from(dark)];
+    let shining = color.with_l(color.l.clamp(low, high));
+    mix(surface, shining.to_rgb(), if dark { 0.75 } else { 0.5 })
+}
+
+/// How dark and how bright a glow gets, in light and in dark themes.
+const GLOW_LIGHTNESS: [(f64, f64); 2] = [(0.78, 0.9), (0.4, 0.55)];
+
+/// The glows hardest to read on: every hue, vivid to grey, at both ends of the
+/// lightness a glow can have.
+fn strongest_glows(surface: u32, dark: bool) -> impl Iterator<Item = u32> {
+    let (low, high) = GLOW_LIGHTNESS[usize::from(dark)];
+    (0..36)
+        .flat_map(|step| [0., 0.1, 0.2, 0.3].map(|c| (f64::from(step) * 10., c)))
+        .flat_map(move |(h, c)| [low, high].map(|l| Oklch { l, c, h }))
+        .map(move |color| glow(color, surface, dark))
+}
 
 /// The colours of the current mode.
 #[derive(Debug, Clone, Copy)]
 pub struct Tokens {
     pub dark: bool,
-    /// Window chrome: title bar and sidebar.
+    /// The calendar panel as 0xRRGGBB, for [`Tokens::event`].
+    surface: u32,
+    /// Window chrome: title bar and sidebar. See-through when the window is
+    /// frosted.
+    pub chrome: Hsla,
+    /// The chrome's colour, always solid.
     pub bg_app: Hsla,
     /// The calendar panel.
     pub bg_surface: Hsla,
     /// Weekend columns and days outside the month.
     pub bg_weekend: Hsla,
-    /// Popovers and dialogs.
+    /// Cards, when they are not glass.
     pub bg_raised: Hsla,
+    /// The tint of a floating card, over the blurred events below it. Solid
+    /// when nothing is frosted.
+    pub glass: Hsla,
+    /// The light on the upper edge of that card.
+    pub glass_edge: Hsla,
+    /// Menus, dialogs and messages.
+    pub popover: Hsla,
     /// Outline buttons and inputs.
     pub bg_control: Hsla,
     pub bg_hover: Hsla,
@@ -157,15 +314,23 @@ pub struct Tokens {
 }
 
 impl Tokens {
-    fn new(dark: bool) -> Self {
-        let p = if dark { DARK } else { LIGHT };
+    fn new(spec: &ThemeSpec, frosted: bool) -> Self {
+        let p = Palette::generate(spec);
         let c = |value: u32| Hsla::from(rgba(value));
+        let density = if frosted { p.frost() } else { 1. };
+        let glass = if frosted { p.glass() } else { 1. };
+        let dark = spec.is_dark();
         Self {
             dark,
+            surface: p.bg_surface >> 8,
+            chrome: c(alpha(p.bg_app >> 8, density)),
             bg_app: c(p.bg_app),
             bg_surface: c(p.bg_surface),
             bg_weekend: c(p.bg_weekend),
             bg_raised: c(p.bg_raised),
+            glass: c(alpha(p.bg_raised >> 8, glass)),
+            glass_edge: white().opacity(if dark { 0.09 } else { 0.8 }),
+            popover: c(p.popover(frosted)),
             bg_control: c(p.bg_control),
             bg_hover: c(p.bg_hover),
             bg_selected: c(p.bg_selected),
@@ -188,31 +353,96 @@ impl Tokens {
             info: c(p.info),
         }
     }
-}
 
-pub fn tokens(cx: &App) -> Tokens {
-    Tokens::new(cx.theme().is_dark())
-}
-
-/// Loads the bundled fonts and gives gpui-kit takt's light and dark themes.
-/// Call once, after `gpui_kit::init`.
-pub fn init(cx: &mut App) {
-    let fonts = FONTS.into_iter().map(Cow::Borrowed).collect();
-    if let Err(error) = cx.text_system().add_fonts(fonts) {
-        tracing::error!(%error, "cannot load the bundled fonts");
+    /// How an event in a calendar colour is drawn on the calendar panel.
+    pub fn event(&self, color: u32) -> EventTint {
+        thread_local! {
+            // Finding a readable colour takes dozens of luminance sums, and a
+            // frame asks for the same few colours over and over.
+            static TINTS: RefCell<HashMap<(u32, u32), EventTint>> = RefCell::default();
+        }
+        TINTS.with_borrow_mut(|tints| {
+            if tints.len() > 512 {
+                tints.clear();
+            }
+            *tints
+                .entry((color, self.surface))
+                .or_insert_with(|| event_tint(color, self.surface, self.dark))
+        })
     }
+}
+
+/// The tokens of both chosen themes, worked out once per change.
+struct Themes {
+    light: Tokens,
+    dark: Tokens,
+    mono_font: SharedString,
+}
+
+impl Global for Themes {}
+
+impl Themes {
+    fn new(settings: &Appearance, frosted: bool) -> Self {
+        Self {
+            light: Tokens::new(&settings.theme(false), frosted),
+            dark: Tokens::new(&settings.theme(true), frosted),
+            mono_font: settings.mono_font.clone().into(),
+        }
+    }
+
+    fn of(&self, dark: bool) -> Tokens {
+        if dark { self.dark } else { self.light }
+    }
+}
+
+/// The colours of the theme on screen.
+pub fn tokens(cx: &App) -> Tokens {
+    let dark = cx.theme().is_dark();
+    match cx.try_global::<Themes>() {
+        Some(themes) => themes.of(dark),
+        None => {
+            // Before [`apply`]: takt's own themes.
+            static DEFAULT: LazyLock<(Tokens, Tokens)> = LazyLock::new(|| {
+                let themes = Themes::new(&Appearance::default(), false);
+                (themes.light, themes.dark)
+            });
+            if dark { DEFAULT.1 } else { DEFAULT.0 }
+        }
+    }
+}
+
+/// The font for code and raw data.
+pub fn mono_font(cx: &App) -> SharedString {
+    cx.try_global::<Themes>()
+        .map_or_else(|| DEFAULT_MONO_FONT.into(), |t| t.mono_font.clone())
+}
+
+/// A theme's colours, whether or not it is in use.
+pub fn preview(spec: &ThemeSpec) -> Tokens {
+    Tokens::new(spec, false)
+}
+
+/// Works out the colours of the chosen themes and gives them, with the fonts,
+/// to gpui-kit. Keeps the light or dark mode that is on.
+pub fn apply(settings: &Appearance, frosted: bool, cx: &mut App) {
+    cx.set_global(Themes::new(settings, frosted));
     let mode = cx.theme().mode;
+    let (light, dark) = (
+        theme_config(settings, false, frosted),
+        theme_config(settings, true, frosted),
+    );
     Theme::update(cx, |theme| {
-        theme.light_theme = Rc::new(theme_config(false));
-        theme.dark_theme = Rc::new(theme_config(true));
+        theme.light_theme = Rc::new(light);
+        theme.dark_theme = Rc::new(dark);
     });
     // Applies the new themes even though the mode stays the same.
     Theme::change(mode, None, cx);
 }
 
 /// The tokens as a gpui-kit theme.
-fn theme_config(dark: bool) -> ThemeConfig {
-    let p = if dark { DARK } else { LIGHT };
+fn theme_config(settings: &Appearance, dark: bool, frosted: bool) -> ThemeConfig {
+    let spec = settings.theme(dark);
+    let p = Palette::generate(&spec);
     let colors: serde_json::Map<_, _> = [
         ("background", p.bg_surface),
         ("foreground", p.text),
@@ -226,7 +456,7 @@ fn theme_config(dark: bool) -> ThemeConfig {
         ("accent.foreground", p.text),
         ("muted.background", p.bg_app),
         ("muted.foreground", p.text_tertiary),
-        ("popover.background", p.bg_raised),
+        ("popover.background", p.popover(frosted)),
         ("popover.foreground", p.text),
         ("primary.background", p.accent),
         ("primary.hover.background", p.accent_hover),
@@ -249,7 +479,7 @@ fn theme_config(dark: bool) -> ThemeConfig {
         ("button.danger.active.background", p.danger_subtle),
         ("button.danger.foreground", p.danger_text),
         ("danger.background", p.danger),
-        ("danger.foreground", p.on_accent),
+        ("danger.foreground", 0xffffffff),
         ("success.background", p.success),
         ("warning.background", p.warning),
         ("info.background", p.info),
@@ -273,12 +503,12 @@ fn theme_config(dark: bool) -> ThemeConfig {
     .map(|(name, value): (&str, u32)| (name.to_owned(), format!("#{value:08x}").into()))
     .collect();
     serde_json::from_value(json!({
-        "name": if dark { "takt dark" } else { "takt light" },
+        "name": spec.name,
         "mode": if dark { "dark" } else { "light" },
         // gpui-kit sizes its text in rems: at 15, its small text is 13 px.
-        "font.size": 15.,
-        "font.family": FONT,
-        "mono_font.family": MONO_FONT,
+        "font.size": settings.text_size.rem(),
+        "font.family": settings.font,
+        "mono_font.family": settings.mono_font,
         "mono_font.size": 12.,
         "radius": RADIUS_MD as usize,
         "radius.lg": RADIUS_LG as usize,
@@ -296,76 +526,48 @@ pub struct EventTint {
     /// The bar at the left edge, and outlines.
     pub bar: u32,
     pub text: u32,
-}
-
-fn channels(color: u32) -> [f64; 3] {
-    [16, 8, 0].map(|shift| f64::from((color >> shift) & 0xff))
-}
-
-/// `amount` of `b` over `a`.
-fn mix(a: u32, b: u32, amount: f64) -> u32 {
-    let (a, b) = (channels(a), channels(b));
-    (0..3).fold(0, |color, i| {
-        let value = (a[i] + (b[i] - a[i]) * amount).round() as u32;
-        (color << 8) | value.min(0xff)
-    })
-}
-
-/// WCAG relative luminance.
-fn luminance(color: u32) -> f64 {
-    let [r, g, b] = channels(color).map(|value| {
-        let value = value / 255.;
-        if value <= 0.04045 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    });
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-/// WCAG contrast ratio.
-fn contrast(a: u32, b: u32) -> f64 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-/// Mixes `color` toward `end` in steps of 5% until it stands out from `behind`.
-fn until_contrast(color: u32, end: u32, behind: u32, wanted: f64) -> u32 {
-    (0..=20)
-        .map(|step| mix(color, end, f64::from(step) * 0.05))
-        .find(|mixed| contrast(*mixed, behind) >= wanted)
-        .unwrap_or(end)
+    /// What it looks like blurred, under a floating card.
+    pub glow: u32,
 }
 
 /// Google's calendar colours are picked for solid blocks. This turns one into
 /// a quiet fill, a bar in the colour itself, and text that reads on the fill.
-pub fn event_tint(color: u32, dark: bool) -> EventTint {
-    let surface = if dark { DARK } else { LIGHT }.bg_surface >> 8;
+fn event_tint(color: u32, surface: u32, dark: bool) -> EventTint {
     if dark {
         let fill = mix(surface, color, 0.26);
         EventTint {
             fill,
             bar: until_contrast(color, 0xffffff, surface, 3.),
             text: until_contrast(color, 0xffffff, fill, 5.5),
+            glow: glow(Oklch::from_rgb(color), surface, dark),
         }
     } else {
         let fill = mix(surface, color, 0.14);
         EventTint {
             fill,
-            bar: color,
+            bar: until_contrast(color, 0x000000, surface, 1.6),
             text: until_contrast(color, 0x000000, fill, 5.5),
+            glow: glow(Oklch::from_rgb(color), surface, dark),
         }
     }
 }
 
-/// The design system's text styles.
+/// The design system's text styles. Sizes are pixels at the default text size
+/// and follow the window's rem.
 pub trait TextStyles: Styled + Sized {
     fn title_large(self) -> Self {
         text(self, 20., 28., FontWeight::SEMIBOLD)
     }
+    /// The name at the top of a floating card.
+    fn title_card(self) -> Self {
+        text(self, 16., 22., FontWeight::SEMIBOLD)
+    }
     fn title_medium(self) -> Self {
         text(self, 15., 22., FontWeight::SEMIBOLD)
+    }
+    /// The dates in the title bar, and headers of side panels.
+    fn heading(self) -> Self {
+        text(self, 14., 20., FontWeight::SEMIBOLD)
     }
     fn body(self) -> Self {
         text(self, 13., 20., FontWeight::NORMAL)
@@ -385,8 +587,8 @@ pub trait TextStyles: Styled + Sized {
     fn micro(self) -> Self {
         text(self, 11., 14., FontWeight::MEDIUM)
     }
-    fn mono(self) -> Self {
-        text(self, 12., 18., FontWeight::NORMAL).font_family(MONO_FONT)
+    fn mono(self, cx: &App) -> Self {
+        text(self, 12., 18., FontWeight::NORMAL).font_family(mono_font(cx))
     }
 }
 
@@ -394,15 +596,17 @@ impl<T: Styled + Sized> TextStyles for T {}
 
 fn text<T: Styled>(element: T, size: f32, line: f32, weight: FontWeight) -> T {
     element
-        .text_size(px(size))
-        .line_height(px(line))
+        .text_size(rems(size / DESIGN_REM))
+        .line_height(rems(line / DESIGN_REM))
         .font_weight(weight)
 }
 
 #[cfg(test)]
 mod tests {
     // Not `super::*`: that brings in GPUI's `test` macro, which shadows `#[test]`.
-    use super::{DARK, EventTint, LIGHT, contrast, event_tint, theme_config};
+    use super::{EventTint, Palette, event_tint, theme_config};
+    use crate::appearance::{Appearance, ThemeSpec, built_in_themes};
+    use crate::ui::color::{contrast, mix};
 
     /// Google's eleven event colours, and colours at the edges.
     const COLORS: [u32; 15] = [
@@ -410,14 +614,159 @@ mod tests {
         0x8e24aa, 0x616161, 0x000000, 0xffffff, 0xffff00, 0x9fe1e7,
     ];
 
+    /// The built-in themes at every contrast, and bases nobody should pick.
+    fn themes() -> Vec<ThemeSpec> {
+        let odd = COLORS
+            .iter()
+            .chain(&[0x808080, 0x7f0000, 0x00ff00, 0x5a5a8a]);
+        let odd = odd.enumerate().map(|(i, base)| ThemeSpec {
+            name: format!("odd {base:06x}"),
+            base: *base,
+            accent: COLORS[(i * 7) % COLORS.len()],
+            contrast: 50,
+        });
+        built_in_themes()
+            .into_iter()
+            .chain(odd)
+            .flat_map(|theme| {
+                [0, 50, 100].map(|contrast| ThemeSpec {
+                    contrast,
+                    ..theme.clone()
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn text_reads_on_every_background_of_every_theme() {
+        for theme in themes() {
+            let p = Palette::generate(&theme);
+            for text in [
+                p.text,
+                p.text_secondary,
+                p.text_tertiary,
+                p.danger_text,
+                p.accent_text,
+            ] {
+                for behind in [p.bg_app, p.bg_surface, p.bg_weekend, p.bg_raised] {
+                    let ratio = contrast(text >> 8, behind >> 8);
+                    assert!(
+                        ratio >= 4.5,
+                        "{theme:?}: {text:08x} on {behind:08x}: {ratio}"
+                    );
+                }
+            }
+            for accent in [p.accent, p.accent_hover] {
+                let ratio = contrast(p.on_accent >> 8, accent >> 8);
+                assert!(ratio >= 4.5, "{theme:?}: on {accent:08x}: {ratio}");
+            }
+            assert!(contrast(p.danger >> 8, 0xffffff) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn frosted_chrome_reads_over_any_desktop() {
+        for theme in themes() {
+            let p = Palette::generate(&theme);
+            let density = p.frost();
+            for desktop in [0x000000, 0xffffff, 0x808080, 0xff0000, 0x0000ff, 0x00ff00] {
+                let seen = mix(desktop, p.bg_app >> 8, density);
+                for (text, wanted) in [
+                    (p.text, 4.5),
+                    (p.text_secondary, 4.5),
+                    (p.text_tertiary, 3.),
+                ] {
+                    let ratio = contrast(text >> 8, seen);
+                    assert!(
+                        ratio >= wanted - 0.01,
+                        "{theme:?} over {desktop:06x}: {ratio}"
+                    );
+                }
+            }
+        }
+        // The default themes let some of the desktop through.
+        for theme in [&built_in_themes()[0], &built_in_themes()[6]] {
+            let density = Palette::generate(theme).frost();
+            assert!(density < 0.9, "{}: {density}", theme.name);
+        }
+    }
+
+    #[test]
+    fn cards_read_over_events_of_any_colour() {
+        for theme in themes() {
+            let p = Palette::generate(&theme);
+            let (dark, surface) = (theme.is_dark(), p.bg_surface >> 8);
+            let density = p.glass();
+            for color in COLORS {
+                let below = event_tint(color, surface, dark).glow;
+                let seen = mix(below, p.bg_raised >> 8, density);
+                for (text, wanted) in [
+                    (p.text, 4.5),
+                    (p.text_secondary, 4.5),
+                    (p.text_tertiary, 3.8),
+                ] {
+                    let ratio = contrast(text >> 8, seen);
+                    assert!(
+                        ratio >= wanted - 0.05,
+                        "{theme:?} over {color:06x}: {ratio}"
+                    );
+                }
+            }
+        }
+        // And the default themes let the events show.
+        for theme in [&built_in_themes()[0], &built_in_themes()[6]] {
+            let density = Palette::generate(theme).glass();
+            assert!(density < 0.8, "{}: {density}", theme.name);
+        }
+    }
+
+    #[test]
+    fn letters_under_a_menu_stay_faint() {
+        for theme in themes() {
+            let p = Palette::generate(&theme);
+            let over = |below: u32| mix(below >> 8, p.bg_raised >> 8, p.sheer());
+            let ratio = contrast(over(p.text), over(p.bg_surface));
+            assert!(ratio <= 1.09, "{theme:?}: {ratio}");
+            assert!(p.sheer() < 1., "{theme:?}");
+            for below in [p.text, p.bg_surface, p.bg_app] {
+                assert!(contrast(p.text_secondary >> 8, over(below)) >= 4.5);
+                assert!(contrast(p.text_tertiary >> 8, over(below)) >= 3.8);
+            }
+        }
+    }
+
+    #[test]
+    fn surfaces_step_away_from_the_chrome() {
+        for theme in built_in_themes() {
+            let p = Palette::generate(&theme);
+            assert_ne!(p.bg_app, p.bg_surface, "{}", theme.name);
+            assert_eq!(p.bg_app & 0xff, 0xff);
+        }
+    }
+
+    #[test]
+    fn contrast_moves_text_and_borders_apart() {
+        let at = |contrast| {
+            Palette::generate(&ThemeSpec {
+                contrast,
+                ..built_in_themes()[0].clone()
+            })
+        };
+        let (low, high) = (at(10), at(90));
+        let ratio = |p: &Palette| contrast(p.text_secondary >> 8, p.bg_surface >> 8);
+        assert!(ratio(&high) > ratio(&low) + 1.);
+        assert!(high.border & 0xff > low.border & 0xff);
+    }
+
     #[test]
     fn event_text_reads_on_its_fill() {
-        for color in COLORS {
-            for dark in [false, true] {
-                let tint = event_tint(color, dark);
+        for theme in themes() {
+            let surface = Palette::generate(&theme).bg_surface >> 8;
+            for color in COLORS {
+                let tint = event_tint(color, surface, theme.is_dark());
                 assert!(
                     contrast(tint.text, tint.fill) >= 4.5,
-                    "{color:06x} dark={dark}: {tint:x?}"
+                    "{color:06x} in {theme:?}: {tint:x?}"
                 );
             }
         }
@@ -425,41 +774,43 @@ mod tests {
 
     #[test]
     fn dark_bars_stand_out_from_the_surface() {
-        for color in COLORS {
-            let bar = event_tint(color, true).bar;
-            assert!(contrast(bar, DARK.bg_surface >> 8) >= 3., "{color:06x}");
+        for theme in built_in_themes().iter().filter(|t| t.is_dark()) {
+            let surface = Palette::generate(theme).bg_surface >> 8;
+            for color in COLORS {
+                let bar = event_tint(color, surface, true).bar;
+                assert!(
+                    contrast(bar, surface) >= 3.,
+                    "{color:06x} in {}",
+                    theme.name
+                );
+            }
         }
     }
 
     #[test]
     fn a_readable_colour_is_kept_as_the_bar() {
-        assert_eq!(event_tint(0x039be5, false).bar, 0x039be5);
+        assert_eq!(event_tint(0x039be5, 0xffffff, false).bar, 0x039be5);
         assert_eq!(
-            event_tint(0x000000, false),
+            event_tint(0x000000, 0xffffff, false),
             EventTint {
                 fill: 0xdbdbdb,
                 bar: 0x000000,
-                text: 0x000000
+                text: 0x000000,
+                // The darkest a light card can bear below it.
+                glow: 0xdbdbdb,
             }
         );
     }
 
     #[test]
-    fn text_tokens_read_on_every_background() {
-        for p in [LIGHT, DARK] {
-            for text in [p.text, p.text_secondary, p.text_tertiary, p.danger_text] {
-                for behind in [p.bg_app, p.bg_surface, p.bg_raised] {
-                    let ratio = contrast(text >> 8, behind >> 8);
-                    assert!(ratio >= 4.3, "{text:08x} on {behind:08x}: {ratio}");
-                }
-            }
-            assert!(contrast(p.on_accent >> 8, p.accent >> 8) >= 4.5);
+    fn every_theme_becomes_a_gpui_kit_theme() {
+        let mut settings = Appearance::default();
+        for theme in built_in_themes() {
+            settings.set_theme(theme.is_dark(), &theme.name);
+            assert_eq!(
+                theme_config(&settings, theme.is_dark(), false).name,
+                theme.name
+            );
         }
-    }
-
-    #[test]
-    fn both_themes_parse() {
-        assert_eq!(theme_config(false).name, "takt light");
-        assert_eq!(theme_config(true).name, "takt dark");
     }
 }

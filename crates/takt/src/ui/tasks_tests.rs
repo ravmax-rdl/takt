@@ -797,6 +797,16 @@ fn chip_id(rig: &Rig, task: &str, day: NaiveDate) -> String {
 fn a_dated_task_is_a_chip_in_the_week_strip_and_its_checkbox_completes_it(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, cx);
     assert!(rig.exists("task-strip", cx));
+    // The strip has exactly the height kept for it, up to the line below.
+    let (strip, hours) = cx
+        .update_window(rig.window, |_, window, _| {
+            (
+                window.find("task-strip").bounds(),
+                window.find("time-grid").bounds(),
+            )
+        })
+        .unwrap();
+    assert_eq!(strip.bottom() + px(1.), hours.top());
     assert!(rig.exists(&chip_id(&rig, "plan", rig.today), cx));
     assert!(
         !rig.exists(&format!("task-acc-L1-later-{}", rig.today), cx),

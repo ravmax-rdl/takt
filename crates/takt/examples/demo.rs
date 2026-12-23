@@ -28,14 +28,15 @@
 //! occurrences changed on their own when a series changes, as Google does.
 
 use chrono::{Datelike as _, NaiveDate, NaiveDateTime, TimeDelta, Timelike as _, Utc};
-use gpui_kit::component::{Theme, ThemeMode, TitleBar};
+use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use serde_json::{Value, json};
+use takt::appearance::Mode;
 use takt::config::{ReminderSettings, ViewSettings};
 use takt::draft::{merge_patch, occurrence_raw};
 use takt::series::when_of;
 use takt::ui::MainView;
-use takt::ui::controls::window_frame;
+use takt::ui::controls::{message_frame, window_frame};
 use takt::ui::first_run::FirstRun;
 use takt::view::ViewKind;
 use takt_google::model::{
@@ -55,17 +56,16 @@ struct Demo {
 
 impl Render for Demo {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let screen = if self.first_run {
-            FirstRun {
+        if self.first_run {
+            let first_run = FirstRun {
                 path: "config.toml".into(),
                 problem: None,
                 on_retry: std::rc::Rc::new(|_, _| {}),
-            }
-            .into_any_element()
+            };
+            message_frame(first_run, cx)
         } else {
-            self.main.clone().into_any_element()
-        };
-        window_frame("takt", screen, cx)
+            window_frame(cx).child(self.main.clone())
+        }
     }
 }
 
@@ -690,8 +690,8 @@ fn main() {
     let notify = has("notify");
     let first_run = has("first-run");
     let mode = match (has("light"), has("dark")) {
-        (true, _) => Some(ThemeMode::Light),
-        (_, true) => Some(ThemeMode::Dark),
+        (true, _) => Some(Mode::Light),
+        (_, true) => Some(Mode::Dark),
         _ => None,
     };
     let dir = tempfile::tempdir().expect("a temporary directory");
@@ -704,7 +704,11 @@ fn main() {
         if notify {
             takt::shell::init(cx, &data_dir);
         }
-        takt::ui::theme::init(cx);
+        // The look can be changed as in takt; it goes with the demo's folder.
+        takt::ui::look::init(Some(data_dir.join("appearance.toml")), cx);
+        if let Some(mode) = mode {
+            takt::ui::look::update(cx, |look| look.mode = mode);
+        }
         takt::keys::bind(cx);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
@@ -719,11 +723,7 @@ fn main() {
         let db = db.clone();
         let db_for_reminders = db.clone();
         answer_commands(db.clone(), command_rx, event_tx);
-        let (handle, _) = gpui_kit::open_window(options, cx, move |window, cx| {
-            match mode {
-                Some(mode) => Theme::change(mode, Some(window), cx),
-                None => Theme::sync_system_appearance(Some(window), cx),
-            }
+        let (handle, _) = takt::ui::look::open_window(options, cx, move |window, cx| {
             let settings = ViewSettings {
                 default_view: view,
                 time_zone: Some(chrono_tz::UTC),

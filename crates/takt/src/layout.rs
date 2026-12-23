@@ -1,5 +1,5 @@
-//! Where overlapping events go: side-by-side columns in a time grid, and
-//! stacked lanes for bars that run across days. Pure: no GPUI types.
+//! Where overlapping events go: stacked cards in a time grid, and lanes for
+//! bars that run across days. Pure: no GPUI types.
 
 /// One timed item's extent on a day, in minutes from local midnight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,25 +15,90 @@ impl Span {
 }
 
 /// An item's place among the ones it overlaps: `column` of `columns`, wide
-/// enough to cover `span` of them.
+/// enough to cover `span` of them, on top of `level` layers of others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Slot {
+    pub level: usize,
     pub column: usize,
     pub columns: usize,
     pub span: usize,
 }
 
-/// Lays out one day's timed items the way Google Calendar does. Items that
-/// overlap, directly or through others, form a cluster and share its width
+/// How much of an event has to stay uncovered for its title to be read, in
+/// minutes.
+const TITLE_MINUTES: u32 = 30;
+
+/// Lays out one day's timed items like a hand of cards. An item that starts
+/// once the titles of the ones it overlaps can be read lies on top of them,
+/// one level up. Items that start too close together for that share the width.
+/// The result is in input order.
+pub fn stack(spans: &[Span]) -> Vec<Slot> {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by_key(|&i| (spans[i].start, std::cmp::Reverse(spans[i].end), i));
+
+    // Runs of items that cannot lie on each other.
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for &i in &order {
+        let covers_a_title = |&j: &usize| {
+            spans[j].overlaps(&spans[i]) && spans[i].start < spans[j].start + TITLE_MINUTES
+        };
+        match groups.last_mut() {
+            Some(group) if group.iter().any(covers_a_title) => group.push(i),
+            _ => groups.push(vec![i]),
+        }
+    }
+
+    let mut slots = vec![
+        Slot {
+            level: 0,
+            column: 0,
+            columns: 1,
+            span: 1,
+        };
+        spans.len()
+    ];
+    let mut below: Vec<usize> = Vec::new();
+    for group in groups {
+        let of_group: Vec<Span> = group.iter().map(|&i| spans[i]).collect();
+        for (&i, slot) in group.iter().zip(pack_columns(&of_group)) {
+            let level = below
+                .iter()
+                .filter(|&&j| spans[j].overlaps(&spans[i]))
+                .map(|&j| slots[j].level + 1)
+                .max()
+                .unwrap_or(0);
+            slots[i] = Slot { level, ..slot };
+        }
+        // Items that share the width have to start from the same indent.
+        loop {
+            let raised = group.iter().find_map(|&i| {
+                group
+                    .iter()
+                    .filter(|&&j| spans[j].overlaps(&spans[i]))
+                    .map(|&j| slots[j].level)
+                    .max()
+                    .filter(|level| *level > slots[i].level)
+                    .map(|level| (i, level))
+            });
+            let Some((i, level)) = raised else { break };
+            slots[i].level = level;
+        }
+        below.extend(group);
+    }
+    slots
+}
+
+/// Lays out items side by side. Items that overlap, directly or through others, form a cluster and share its width
 /// equally; each takes the leftmost free column, and then widens to the right
 /// over columns it has to itself. The result is in input order.
-pub fn pack_columns(spans: &[Span]) -> Vec<Slot> {
+fn pack_columns(spans: &[Span]) -> Vec<Slot> {
     let mut order: Vec<usize> = (0..spans.len()).collect();
     // Earlier first; among equal starts the longer one goes left.
     order.sort_by_key(|&i| (spans[i].start, std::cmp::Reverse(spans[i].end), i));
 
     let mut slots = vec![
         Slot {
+            level: 0,
             column: 0,
             columns: 1,
             span: 1,
@@ -162,6 +227,63 @@ mod tests {
             .into_iter()
             .map(|s| (s.column, s.columns, s.span))
             .collect()
+    }
+
+    /// Level, column and columns of each.
+    fn stacked(spans: &[Span]) -> Vec<(usize, usize, usize)> {
+        stack(spans)
+            .into_iter()
+            .map(|s| (s.level, s.column, s.columns))
+            .collect()
+    }
+
+    #[test]
+    fn a_later_event_lies_on_the_one_it_overlaps() {
+        assert_eq!(
+            stacked(&[span(540, 660), span(570, 630), span(700, 760)]),
+            [(0, 0, 1), (1, 0, 1), (0, 0, 1)]
+        );
+    }
+
+    #[test]
+    fn events_too_close_to_read_share_the_width() {
+        assert_eq!(
+            stacked(&[span(540, 660), span(569, 630)]),
+            [(0, 0, 2), (0, 1, 2)]
+        );
+        // The third is far enough from the first, but would cover the
+        // second's title.
+        assert_eq!(
+            stacked(&[span(540, 700), span(560, 700), span(575, 700)]),
+            [(0, 0, 3), (0, 1, 3), (0, 2, 3)]
+        );
+    }
+
+    #[test]
+    fn levels_add_up_and_come_down_again() {
+        assert_eq!(
+            stacked(&[
+                span(540, 780),
+                span(600, 660),
+                span(630, 660),
+                span(700, 760),
+                span(800, 830),
+            ]),
+            [(0, 0, 1), (1, 0, 1), (2, 0, 1), (1, 0, 1), (0, 0, 1)]
+        );
+    }
+
+    #[test]
+    fn events_side_by_side_start_from_one_indent() {
+        // The second and third start together; only the second overlaps the
+        // first, yet both sit at its level.
+        let slots = stacked(&[span(540, 605), span(600, 700), span(610, 700)]);
+        assert_eq!(slots, [(0, 0, 1), (1, 0, 2), (1, 1, 2)]);
+    }
+
+    #[test]
+    fn nothing_to_stack() {
+        assert!(stack(&[]).is_empty());
     }
 
     #[test]

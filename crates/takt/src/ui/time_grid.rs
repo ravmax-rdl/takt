@@ -1,6 +1,8 @@
 //! The day and week views: day headers, an all-day strip, and hour-by-hour
 //! columns that scroll.
 
+use std::ops::Range;
+
 use chrono::{Datelike as _, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::{h_flex, v_flex};
@@ -10,11 +12,13 @@ use gpui_kit::*;
 use crate::entry::format_time;
 use crate::grid::{DAY_MINUTES, GridDay, TimeGrid, TimedBlock};
 use crate::ui::editing::{Drag, DragMode, EventRef, Preview};
+use crate::ui::glass;
 use crate::ui::grid_common::{
-    BAR_HEIGHT, GridState, bar_element, chip_id, date_id, record_area, select_on_click, title_text,
+    BAR_HEIGHT, GridState, bar_element, bar_glow, chip_id, date_id, record_area, select_on_click,
+    title_text,
 };
 use crate::ui::task_chips::{self, TaskDays};
-use crate::ui::theme::{RADIUS_SM, TextStyles as _, Tokens, event_tint, tokens};
+use crate::ui::theme::{RADIUS_LG, RADIUS_SM, TextStyles as _, Tokens, tokens};
 
 /// Height of the strip at a block's bottom edge that resizes it.
 const RESIZE_HANDLE: f32 = 6.;
@@ -24,27 +28,45 @@ pub const HOUR_HEIGHT: f32 = 52.;
 /// Width of one column of hour labels.
 const GUTTER_WIDTH: f32 = 56.;
 /// Height of the row of weekdays and day numbers.
-const HEADER_HEIGHT: f32 = 44.;
+pub const HEADER_HEIGHT: f32 = 40.;
 /// The all-day strip scrolls past this many lanes.
 const STRIP_LANES: f32 = 5.;
+/// How far an event is moved in for each one it lies on.
+const STACK_INDENT: f32 = 12.;
+/// Deeper stacks than this stop moving in, so the top one keeps some width.
+const MAX_INDENTS: usize = 5;
 
 fn y_of(minutes: u32) -> f32 {
     minutes as f32 / 60. * HOUR_HEIGHT
 }
 
-/// `now` is today's column and the minute of the day, when today is shown.
-pub fn render(
-    grid: &TimeGrid,
-    tasks: &TaskDays,
-    scroll: &ScrollHandle,
-    now: Option<(NaiveDate, u32)>,
-    state: &GridState,
-    cx: &App,
-) -> AnyElement {
+/// The days shown, one to a column.
+fn dates(grid: &TimeGrid) -> Vec<NaiveDate> {
+    grid.days.iter().map(|day| day.date).collect()
+}
+
+/// Height of all the lanes of all-day events. There is room for one even when
+/// it is empty: the zones are named beside it.
+fn lanes_height(grid: &TimeGrid) -> f32 {
+    grid.lanes.max(1) as f32 * BAR_HEIGHT + 4.
+}
+
+/// Height of [`day_heads`]. It is drawn as a cached view, which cannot be
+/// measured.
+pub fn day_heads_height(grid: &TimeGrid, tasks: &TaskDays) -> f32 {
+    let line = 1.;
+    HEADER_HEIGHT
+        + lanes_height(grid).min(STRIP_LANES * BAR_HEIGHT + 4.)
+        + task_chips::strip_height(tasks, &dates(grid))
+        + line
+}
+
+/// What stays in place above the hours: the days, their all-day events and
+/// their tasks.
+pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App) -> AnyElement {
     let t = tokens(cx);
     let columns = grid.days.len();
-    let gutters = 1 + usize::from(grid.secondary.is_some());
-    let gutter_width = px(GUTTER_WIDTH * gutters as f32);
+    let gutter_width = px(gutter_width(grid));
     let week = columns > 1;
 
     let zone_labels = h_flex()
@@ -66,10 +88,9 @@ pub fn render(
     );
 
     // Tasks sit under the all-day events, in a row of their own.
-    let dates: Vec<NaiveDate> = grid.days.iter().map(|day| day.date).collect();
+    let dates = dates(grid);
     let task_row = task_chips::strip(&dates, tasks, state, cx);
-    // Room for one lane even when it is empty: the zones are named beside it.
-    let strip_height = grid.lanes.max(1) as f32 * BAR_HEIGHT + 4.;
+    let lanes_height = lanes_height(grid);
     let strip = div()
         .relative()
         .w_full()
@@ -78,7 +99,8 @@ pub fn render(
             h_flex()
                 .absolute()
                 .size_full()
-                .children(grid.days.iter().map(|day| column(day.date, &t))),
+                .child(weekend_tint(grid, px(0.), &t))
+                .child(grid_lines(columns, 0..0, &t)),
         )
         .child(
             div()
@@ -86,26 +108,34 @@ pub fn render(
                 .w_full()
                 .max_h(px(STRIP_LANES * BAR_HEIGHT + 4.))
                 .overflow_y_scroll()
-                .child(div().relative().w_full().h(px(strip_height)).children(
-                    grid.bars.iter().map(|bar| {
-                        let row_day = grid.days.first().map_or(state.anchor, |d| d.date);
-                        bar_element(
-                            bar,
-                            columns,
-                            bar.lane as f32 * BAR_HEIGHT + 2.,
-                            row_day,
-                            state,
-                            cx,
-                        )
-                    }),
-                )),
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .h(px(lanes_height))
+                        .on_children_prepainted(glass::note(
+                            glass::Part::DayHeads,
+                            grid.bars.iter().map(bar_glow).collect(),
+                        ))
+                        .children(grid.bars.iter().map(|bar| {
+                            let row_day = grid.days.first().map_or(state.anchor, |d| d.date);
+                            bar_element(
+                                bar,
+                                columns,
+                                bar.lane as f32 * BAR_HEIGHT + 2.,
+                                row_day,
+                                state,
+                                cx,
+                            )
+                        })),
+                )
+                .test_support(),
         )
         // Outside the scrolled lanes, so it is the strip as drawn.
         .child(record_area(state.day_area));
 
-    let top = h_flex()
-        .w_full()
-        .flex_none()
+    h_flex()
+        .size_full()
         .items_stretch()
         .border_b_1()
         .border_color(t.border)
@@ -124,35 +154,68 @@ pub fn render(
                             h_flex()
                                 .absolute()
                                 .size_full()
-                                .children(grid.days.iter().map(|day| column(day.date, &t))),
+                                .child(weekend_tint(grid, px(0.), &t))
+                                .child(grid_lines(columns, 0..0, &t)),
                         )
                         .child(row)
                 })),
-        );
+        )
+        .into_any_element()
+}
 
-    let hours = |labels: &[String]| {
-        div()
-            .relative()
-            .w(px(GUTTER_WIDTH))
-            .h_full()
-            .flex_none()
-            .children(labels.iter().enumerate().skip(1).map(|(hour, label)| {
-                div()
-                    .absolute()
-                    .top(px(hour as f32 * HOUR_HEIGHT - 7.))
-                    .right(px(8.))
-                    .micro()
-                    .font_weight(FontWeight::NORMAL)
-                    .text_color(t.text_tertiary)
-                    .child(label.clone())
-            }))
+/// The hours, which scroll. `now` is today's column and the minute of the day,
+/// when today is shown.
+pub fn render(
+    grid: &TimeGrid,
+    scroll: &ScrollHandle,
+    now: Option<(NaiveDate, u32)>,
+    state: &GridState,
+    cx: &App,
+) -> AnyElement {
+    let t = tokens(cx);
+    let columns = grid.days.len();
+    let gutter_width = px(gutter_width(grid));
+    let dates = dates(grid);
+
+    let seen = minutes_in_view(
+        -f32::from(scroll.offset().y),
+        f32::from(scroll.bounds().size.height),
+    );
+    // The current time is named in the gutter, in place of an hour too near.
+    let now = now.filter(|(date, _)| dates.contains(date));
+    let now_y = now.map(|(_, minute)| y_of(minute.min(DAY_MINUTES)));
+    let hours = |labels: &[String]| -> Vec<GutterLabel> {
+        labels
+            .iter()
+            .enumerate()
+            .skip(1)
+            .map(|(hour, label)| (hour as f32 * HOUR_HEIGHT, label))
+            .filter(|(y, _)| now_y.is_none_or(|now| (now - y).abs() > 14.))
+            .filter(|(y, _)| (y_of(seen.start)..y_of(seen.end)).contains(y))
+            .map(|(y, label)| GutterLabel {
+                y,
+                text: SharedString::from(label),
+                color: t.text_tertiary,
+                weight: FontWeight::NORMAL,
+            })
+            .collect()
     };
+    let now_label = now.zip(now_y).and_then(|((_, minute), y)| {
+        let time = NaiveTime::from_num_seconds_from_midnight_opt(minute * 60, 0)?;
+        Some(GutterLabel {
+            y,
+            text: format_time(time, state.use_24h).into(),
+            color: t.danger_text,
+            weight: FontWeight::MEDIUM,
+        })
+    });
+    let mut own_hours = hours(&grid.hours);
+    own_hours.extend(now_label);
 
     let body = div()
         .id("time-grid")
-        .flex_1()
-        .min_h_0()
-        .w_full()
+        .relative()
+        .size_full()
         .overflow_y_scroll()
         .track_scroll(scroll)
         .child(
@@ -161,9 +224,9 @@ pub fn render(
                 .h(px(24. * HOUR_HEIGHT))
                 .items_start()
                 .when_some(grid.secondary.as_ref(), |row, zone| {
-                    row.child(hours(&zone.hours))
+                    row.child(gutter(hours(&zone.hours)))
                 })
-                .child(hours(&grid.hours))
+                .child(gutter(own_hours))
                 .child(
                     h_flex()
                         .relative()
@@ -171,19 +234,95 @@ pub fn render(
                         .min_w_0()
                         .h_full()
                         .items_start()
+                        .child(grid_lines(columns, 1..24, &t))
                         .children(grid.days.iter().map(|day| {
                             let minute = now.filter(|(date, _)| *date == day.date).map(|(_, m)| m);
-                            day_column(day, minute, state, &t)
+                            day_column(day, minute, &seen, state, &t)
                         }))
                         .child(record_area(state.time_area)),
                 ),
-        );
+        )
+        .test_support();
 
-    v_flex()
+    div()
+        .relative()
         .size_full()
-        .child(top)
+        // The tint stays put while the hours scroll over it.
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(gutter_width)
+                .right_0()
+                .child(weekend_tint(grid, px(RADIUS_LG - 1.), &t)),
+        )
         .child(body)
         .into_any_element()
+}
+
+/// The minutes of the day on screen when the grid is scrolled down by `top`,
+/// and an hour around them. Scrolling draws the grid again, so what is out of
+/// view does not have to be there.
+fn minutes_in_view(top: f32, height: f32) -> Range<u32> {
+    if height <= 0. {
+        // Not drawn yet.
+        return 0..DAY_MINUTES;
+    }
+    let minute = |y: f32| (y / HOUR_HEIGHT * 60.).clamp(0., DAY_MINUTES as f32) as u32;
+    minute(top - HOUR_HEIGHT)..minute(top + height + HOUR_HEIGHT)
+}
+
+/// A small label at the right of the gutter, centred on `y`.
+struct GutterLabel {
+    y: f32,
+    text: SharedString,
+    color: Hsla,
+    weight: FontWeight,
+}
+
+/// One zone's hours, painted like the lines instead of an element each.
+fn gutter(labels: Vec<GutterLabel>) -> impl IntoElement {
+    div()
+        .micro()
+        .w(px(GUTTER_WIDTH))
+        .h_full()
+        .flex_none()
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |area, _, window, cx| {
+                    let style = window.text_style();
+                    let size = style.font_size.to_pixels(window.rem_size());
+                    let line_height = window.line_height();
+                    for label in labels {
+                        let run = TextRun {
+                            color: label.color,
+                            font: Font {
+                                weight: label.weight,
+                                ..style.font()
+                            },
+                            ..style.to_run(label.text.len())
+                        };
+                        let line = window
+                            .text_system()
+                            .shape_line(label.text, size, &[run], None);
+                        let origin = point(
+                            area.right() - px(8.) - line.width(),
+                            area.top() + px(label.y) - line_height / 2.,
+                        );
+                        // A label that cannot be painted is only missing.
+                        let _ = line.paint(origin, line_height, TextAlign::Left, None, window, cx);
+                    }
+                },
+            )
+            .size_full(),
+        )
+}
+
+/// Width of the hour labels, of one zone or two.
+pub fn gutter_width(grid: &TimeGrid) -> f32 {
+    GUTTER_WIDTH * if grid.secondary.is_some() { 2. } else { 1. }
 }
 
 fn gutter_cell() -> Div {
@@ -202,17 +341,69 @@ fn short_zone(label: &str) -> String {
     }
 }
 
-/// The empty column of one day: its left edge, and a tint at the weekend.
-fn column(date: NaiveDate, t: &Tokens) -> Div {
-    let weekend = matches!(date.weekday(), Weekday::Sat | Weekday::Sun);
-    v_flex()
-        .relative()
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .border_l_1()
-        .border_color(t.border_subtle)
-        .when(weekend, |d| d.bg(t.bg_weekend))
+/// Where column `column` of `columns` starts in `area`, on a whole pixel.
+fn column_edge(area: Bounds<Pixels>, column: usize, columns: usize) -> Pixels {
+    let part = column as f32 / columns.max(1) as f32;
+    (area.left() + area.size.width * part).round()
+}
+
+/// The weekend's tint behind the day columns. `corner` rounds the bottom right
+/// of the last column, for a tint that ends where the calendar's surface does:
+/// GPUI clips to rectangles only.
+fn weekend_tint(grid: &TimeGrid, corner: Pixels, t: &Tokens) -> impl IntoElement {
+    let weekend: Vec<bool> = grid
+        .days
+        .iter()
+        .map(|day| matches!(day.date.weekday(), Weekday::Sat | Weekday::Sun))
+        .collect();
+    let tint = t.bg_weekend;
+    canvas(
+        |_, _, _| (),
+        move |area, _, window, _| {
+            for (column, _) in weekend.iter().enumerate().filter(|(_, weekend)| **weekend) {
+                let bounds = Bounds::from_corners(
+                    point(column_edge(area, column, weekend.len()), area.top()),
+                    point(column_edge(area, column + 1, weekend.len()), area.bottom()),
+                );
+                let last = column + 1 == weekend.len();
+                window.paint_quad(fill(bounds, tint).corner_radii(Corners {
+                    bottom_right: if last { corner } else { px(0.) },
+                    ..Default::default()
+                }));
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// The lines between days, and between `hours` when they are given. Painted,
+/// not elements: 24 hours in 7 days would be 168 of them on every scroll step.
+fn grid_lines(columns: usize, hours: Range<u32>, t: &Tokens) -> impl IntoElement {
+    let line = t.border_subtle;
+    canvas(
+        |_, _, _| (),
+        move |area, _, window, _| {
+            let mut paint = |left: Pixels, top: Pixels, right: Pixels, bottom: Pixels| {
+                let bounds = Bounds::from_corners(point(left, top), point(right, bottom));
+                window.paint_quad(fill(bounds, line));
+            };
+            for hour in hours {
+                let y = area.top() + px(hour as f32 * HOUR_HEIGHT);
+                paint(area.left(), y - px(1.), area.right(), y);
+            }
+            for column in 0..columns {
+                let x = column_edge(area, column, columns);
+                paint(x, area.top(), x + px(1.), area.bottom());
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// The weekday and day number over a column. In a week it opens that day.
@@ -279,7 +470,7 @@ fn ghost(drag: &Drag, date: NaiveDate, state: &GridState, t: &Tokens) -> Option<
     let bottom = minute(end).max(top + 15);
     let (fill, edge, ink): (Hsla, Hsla, Hsla) = match &drag.event {
         Some(event) => {
-            let tint = event_tint(event.color, t.dark);
+            let tint = t.event(event.color);
             (
                 rgb(tint.fill).into(),
                 rgb(tint.bar).into(),
@@ -325,12 +516,35 @@ fn ghost(drag: &Drag, date: NaiveDate, state: &GridState, t: &Tokens) -> Option<
     )
 }
 
-/// One day's hour lines, events and, on today, the current-time line. A drag
+/// One day's events and, on today, the current-time line under them. A drag
 /// on its empty part draws a new event; a double click makes an hour-long one.
-fn day_column(day: &GridDay, now: Option<u32>, state: &GridState, t: &Tokens) -> AnyElement {
+fn day_column(
+    day: &GridDay,
+    now: Option<u32>,
+    seen: &Range<u32>,
+    state: &GridState,
+    t: &Tokens,
+) -> AnyElement {
     let this = state.this.clone();
     let date = day.date;
-    column(date, t)
+    let is_selected = |block: &&TimedBlock| state.selected == Some(&block.chip.key);
+    // One layer per level, the lowest first, so what lies on top is drawn on
+    // top. The selected event comes last, in front of whatever covered it.
+    let layer = |level: usize| {
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(level.min(MAX_INDENTS) as f32 * STACK_INDENT))
+            .right_0()
+    };
+    let in_view = |block: &&TimedBlock| block.top < seen.end && block.bottom > seen.start;
+    let levels = day.blocks.iter().map(|b| b.slot.level + 1).max();
+    div()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .h_full()
         .on_mouse_down(MouseButton::Left, move |press, window, cx| {
             let _ = this.update(cx, |view, cx| {
                 view.press(
@@ -343,21 +557,7 @@ fn day_column(day: &GridDay, now: Option<u32>, state: &GridState, t: &Tokens) ->
                 )
             });
         })
-        .children((0..24).map(|hour| {
-            div()
-                .id(SharedString::from(format!("slot-{date}-{hour:02}")))
-                .h(px(HOUR_HEIGHT))
-                .flex_none()
-                .border_b_1()
-                .border_color(t.border_subtle)
-                .test_support()
-        }))
-        .children(
-            day.blocks
-                .iter()
-                .map(|block| block_element(block, day.date, state, t)),
-        )
-        .children(state.drag.and_then(|drag| ghost(drag, date, state, t)))
+        .children(named_hours(date))
         .when_some(now, |column, minute| {
             column.child(
                 div()
@@ -378,13 +578,67 @@ fn day_column(day: &GridDay, now: Option<u32>, state: &GridState, t: &Tokens) ->
                     ),
             )
         })
+        .children((0..levels.unwrap_or(0)).map(|level| {
+            let blocks: Vec<&TimedBlock> = day
+                .blocks
+                .iter()
+                .filter(|block| block.slot.level == level && !is_selected(block))
+                .filter(in_view)
+                .collect();
+            layer(level)
+                .on_children_prepainted(glass::note(
+                    glass::Part::Grid,
+                    blocks.iter().map(|block| block_glow(block)).collect(),
+                ))
+                .children(
+                    blocks
+                        .into_iter()
+                        .map(|block| block_element(block, date, state, t)),
+                )
+        }))
+        .children(day.blocks.iter().filter(is_selected).map(|block| {
+            layer(block.slot.level)
+                .on_children_prepainted(glass::note(glass::Part::Grid, vec![block_glow(block)]))
+                .child(block_element(block, date, state, t))
+        }))
+        .children(state.drag.and_then(|drag| ghost(drag, date, state, t)))
         .into_any_element()
+}
+
+/// Tests press and drag on hours by name. The app only paints them.
+#[cfg(test)]
+fn named_hours(date: NaiveDate) -> Vec<AnyElement> {
+    (0..24)
+        .map(|hour| {
+            div()
+                .id(SharedString::from(format!("slot-{date}-{hour:02}")))
+                .absolute()
+                .top(px(y_of(hour * 60)))
+                .left_0()
+                .w_full()
+                .h(px(HOUR_HEIGHT))
+                .test_support()
+                .into_any_element()
+        })
+        .collect()
+}
+
+#[cfg(not(test))]
+fn named_hours(_: NaiveDate) -> Option<AnyElement> {
+    None
+}
+
+/// The colour an event gives to glass over it: its calendar's, when it is
+/// filled.
+fn block_glow(block: &TimedBlock) -> Option<u32> {
+    let filled = !(block.chip.declined || block.chip.unanswered);
+    filled.then_some(block.chip.color)
 }
 
 fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Tokens) -> AnyElement {
     let chip = &block.chip;
     let selected = state.selected == Some(&chip.key);
-    let tint = event_tint(chip.color, t.dark);
+    let tint = t.event(chip.color);
     let bar: Hsla = rgb(tint.bar).into();
     let outlined = chip.declined || chip.unanswered;
     let columns = block.slot.columns.max(1) as f32;
@@ -397,10 +651,11 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
         .pr_1()
         .rounded(px(RADIUS_SM))
         .border_1()
+        // The surface's colour, so stacked events have an edge between them.
         .border_color(if selected || outlined {
             bar
         } else {
-            transparent_black()
+            t.bg_surface
         })
         .bg(if outlined {
             t.bg_surface
@@ -413,7 +668,7 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
             rgb(tint.text).into()
         })
         .when(chip.declined, |d| d.line_through())
-        .when(selected, |d| d.shadow_sm())
+        .when(selected, |d| d.shadow_md())
         .overflow_hidden()
         .caption_medium()
         .child(
@@ -434,20 +689,27 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
                 .child(format!("{title}, {}", chip.start_label)),
         )
     } else {
-        inner.pt(px(2.)).child(div().truncate().child(title)).child(
-            v_flex()
-                .micro()
-                .font_weight(FontWeight::NORMAL)
-                .child(div().truncate().child(chip.time_label.clone()))
-                .when(minutes >= 75, |d| {
-                    d.when_some(chip.location.clone(), |d, location| {
-                        d.child(div().truncate().child(location))
-                    })
-                    .when_some(chip.account_badge.clone(), |d, badge| {
-                        d.child(div().truncate().child(badge))
-                    })
-                }),
-        )
+        // Only lines that are not half under the next event.
+        let room = if selected { minutes } else { block.clear };
+        inner
+            .pt(px(2.))
+            .child(div().truncate().child(title))
+            .when(room >= 45, |inner| {
+                inner.child(
+                    v_flex()
+                        .micro()
+                        .font_weight(FontWeight::NORMAL)
+                        .child(div().truncate().child(chip.time_label.clone()))
+                        .when(room >= 75, |d| {
+                            d.when_some(chip.location.clone(), |d, location| {
+                                d.child(div().truncate().child(location))
+                            })
+                            .when_some(chip.account_badge.clone(), |d, badge| {
+                                d.child(div().truncate().child(badge))
+                            })
+                        }),
+                )
+            })
     };
     // A series takt could not expand cannot be changed from here.
     let event = EventRef::of_chip(chip).filter(|_| !chip.warning);
@@ -477,8 +739,9 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
         .w(relative(block.slot.span as f32 / columns))
         .pl(px(1.))
         .pr(px(3.))
-        .pb(px(1.))
         .cursor_pointer()
+        // A click belongs to the event in front only.
+        .block_mouse_except_scroll()
         .when(state.is_dragged(chip), |d| d.opacity(0.4))
         .on_mouse_down(MouseButton::Left, press(DragMode::Move))
         .on_click(select_on_click(&state.this, chip))
@@ -497,4 +760,24 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
         )
         .test_support()
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DAY_MINUTES, HOUR_HEIGHT, minutes_in_view};
+
+    #[test]
+    fn only_the_hours_near_the_screen_are_drawn() {
+        // Before the first frame the height is unknown.
+        assert_eq!(minutes_in_view(0., 0.), 0..DAY_MINUTES);
+        // Ten hours tall, from 08:00, and an hour on both sides.
+        let (top, height) = (8. * HOUR_HEIGHT, 10. * HOUR_HEIGHT);
+        assert_eq!(minutes_in_view(top, height), 7 * 60..19 * 60);
+        // At the ends of the day there is nothing further to draw.
+        assert_eq!(minutes_in_view(0., height), 0..11 * 60);
+        assert_eq!(
+            minutes_in_view(14. * HOUR_HEIGHT, height),
+            13 * 60..DAY_MINUTES
+        );
+    }
 }

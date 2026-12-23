@@ -94,6 +94,14 @@ pub fn strip_lines(tasks: &TaskDays, days: &[NaiveDate]) -> usize {
         .unwrap_or(0)
 }
 
+/// Height of the task row of the all-day strip: nothing without tasks.
+pub fn strip_height(tasks: &TaskDays, days: &[NaiveDate]) -> f32 {
+    match strip_lines(tasks, days) {
+        0 => 0.,
+        lines => lines as f32 * BAR_HEIGHT + 2.,
+    }
+}
+
 /// The tasks of each day, in a row of day columns under the all-day events.
 pub fn strip(
     days: &[NaiveDate],
@@ -101,8 +109,8 @@ pub fn strip(
     state: &GridState,
     cx: &App,
 ) -> Option<AnyElement> {
-    let lines = strip_lines(tasks, days);
-    if lines == 0 {
+    let height = strip_height(tasks, days);
+    if height == 0. {
         return None;
     }
     let t = tokens(cx);
@@ -110,7 +118,7 @@ pub fn strip(
         h_flex()
             .id("task-strip")
             .w_full()
-            .h(px(lines as f32 * BAR_HEIGHT + 2.))
+            .h(px(height))
             .children(days.iter().map(|day| {
                 let chips = tasks.get(day).map(Vec::as_slice).unwrap_or_default();
                 let more = chips.len().saturating_sub(STRIP_CAP);

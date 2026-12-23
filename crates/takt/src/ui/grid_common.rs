@@ -13,7 +13,7 @@ use crate::agenda::RowKey;
 use crate::grid::{Bar, Chip};
 use crate::ui::editing::{Drag, DragMode, EventRef, Preview};
 use crate::ui::main_view::MainView;
-use crate::ui::theme::{RADIUS_SM, TextStyles as _, event_tint, tokens};
+use crate::ui::theme::{RADIUS_SM, TextStyles as _, tokens};
 
 /// Height of one bar lane, gap included.
 pub const BAR_HEIGHT: f32 = 24.;
@@ -141,6 +141,12 @@ pub fn title_text(chip: &Chip) -> String {
 
 /// A bar in a row of `columns` day columns, `top` below the row's top edge.
 /// `row_day` is the row's first day, which makes the ID unique per row.
+/// The colour a bar gives to glass over it: its calendar's, when it is filled.
+pub fn bar_glow(bar: &Bar) -> Option<u32> {
+    let filled = !(bar.timed || bar.chip.declined || bar.chip.unanswered);
+    filled.then_some(bar.chip.color)
+}
+
 pub fn bar_element(
     bar: &Bar,
     columns: usize,
@@ -152,7 +158,7 @@ pub fn bar_element(
     let t = tokens(cx);
     let chip = &bar.chip;
     let selected = state.selected == Some(&chip.key);
-    let tint = event_tint(chip.color, t.dark);
+    let tint = t.event(chip.color);
     let columns = columns.max(1) as f32;
     let title = title_text(chip);
     let name = div()

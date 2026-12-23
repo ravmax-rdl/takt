@@ -8,7 +8,7 @@ use takt_store::{Occurrence, When, display_instant};
 use crate::agenda::{
     RowKey, Styling, day_span, event_key, format_time, label_for, short_date, title_of,
 };
-use crate::layout::{BarSpan, Slot, Span, pack_columns, pack_lanes};
+use crate::layout::{BarSpan, Slot, Span, pack_lanes, stack};
 use crate::view::zone_label;
 
 pub const DAY_MINUTES: u32 = 24 * 60;
@@ -58,6 +58,9 @@ pub struct TimedBlock {
     pub top: u32,
     pub bottom: u32,
     pub slot: Slot,
+    /// Minutes from `top` until an event lying on this one covers it; its
+    /// whole length when none does.
+    pub clear: u32,
 }
 
 /// An event drawn across the day columns `first..first + len` of a row.
@@ -372,14 +375,26 @@ pub fn build_time_grid(input: &GridInput, secondary: Option<Tz>) -> TimeGrid {
                     end: *bottom,
                 })
                 .collect();
+            let slots = stack(&spans);
             let blocks = pieces
                 .into_iter()
-                .zip(pack_columns(&spans))
-                .map(|((p, top, bottom), slot)| TimedBlock {
-                    chip: chip(p, date, input),
-                    top,
-                    bottom,
-                    slot,
+                .zip(&slots)
+                .map(|((p, top, bottom), slot)| {
+                    let covered_from = spans
+                        .iter()
+                        .zip(&slots)
+                        .filter(|(span, other)| {
+                            other.level > slot.level && (top..bottom).contains(&span.start)
+                        })
+                        .map(|(span, _)| span.start)
+                        .min();
+                    TimedBlock {
+                        chip: chip(p, date, input),
+                        top,
+                        bottom,
+                        slot: *slot,
+                        clear: covered_from.unwrap_or(bottom) - top,
+                    }
                 })
                 .collect();
             GridDay { date, blocks }
@@ -613,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn overlapping_events_share_the_day_column() {
+    fn overlapping_events_stack_in_the_day_column() {
         let grid = Fixture::week(vec![
             occ("a", at("2026-10-20T09:00:00Z"), at("2026-10-20T10:00:00Z")),
             occ("b", at("2026-10-20T09:30:00Z"), at("2026-10-20T10:30:00Z")),
@@ -623,9 +638,10 @@ mod tests {
         let slots: Vec<_> = grid.days[1]
             .blocks
             .iter()
-            .map(|b| (b.chip.title.as_str(), b.slot.column, b.slot.columns))
+            .map(|b| (b.chip.title.as_str(), b.slot.level, b.clear))
             .collect();
-        assert_eq!(slots, [("a", 0, 2), ("b", 1, 2), ("c", 0, 1)]);
+        // "b" covers "a" from half past.
+        assert_eq!(slots, [("a", 0, 30), ("b", 1, 60), ("c", 0, 60)]);
     }
 
     #[test]

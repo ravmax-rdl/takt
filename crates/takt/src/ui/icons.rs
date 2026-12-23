@@ -28,10 +28,17 @@ icon_assets!(
         ListIndentIncrease,
         ListTodo,
         MapPin,
+        Monitor,
+        Moon,
+        Palette,
+        PanelLeft,
         Pencil,
         Plus,
         RefreshCw,
         Repeat,
+        Search,
+        Settings,
+        Sun,
         TextAlignStart,
         Trash,
         TriangleAlert,
@@ -80,6 +87,9 @@ mod tests {
         for icon in [
             IconName::ListTodo,
             IconName::TextAlignStart,
+            IconName::PanelLeft,
+            IconName::Search,
+            IconName::Settings,
             // Used by gpui-kit's title bar.
             IconName::Minus,
         ] {

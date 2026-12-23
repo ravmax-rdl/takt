@@ -1,0 +1,168 @@
+//! What covers the window for a moment: the palette (Ctrl+K) and the settings
+//! (Ctrl+,). One at a time, over everything but the window's own buttons.
+
+use gpui_kit::component::h_flex;
+use gpui_kit::*;
+
+use crate::keys::{OpenPalette, OpenSettings, ToggleSidebar};
+use crate::ui::controls::BAR_HEIGHT;
+use crate::ui::look;
+use crate::ui::main_view::MainView;
+use crate::ui::palette::Palette;
+use crate::ui::settings_panel::SettingsPanel;
+
+/// Room left for the window's buttons, which must work with an overlay open:
+/// three as wide as gpui-kit's title bar is high, or macOS' traffic lights.
+const WINDOW_BUTTONS: f32 = if cfg!(target_os = "macos") { 80. } else { 104. };
+
+pub(super) struct Overlay {
+    shown: Shown,
+    /// What had the keyboard before.
+    return_to: Option<FocusHandle>,
+    _closed: Subscription,
+}
+
+enum Shown {
+    Palette(Entity<Palette>),
+    Settings(Entity<SettingsPanel>),
+}
+
+impl MainView {
+    pub(crate) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let return_to = self.focus_to_restore(window, cx);
+        let main = cx.entity().downgrade();
+        let model = self.model.clone();
+        let palette = cx.new(|cx| Palette::new(main, &model, window, cx));
+        let _closed = cx.subscribe_in(&palette, window, |this, _, _: &DismissEvent, window, cx| {
+            this.close_overlay(window, cx)
+        });
+        self.overlay = Some(Overlay {
+            shown: Shown::Palette(palette),
+            return_to,
+            _closed,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let return_to = self.focus_to_restore(window, cx);
+        let panel = cx.new(|cx| SettingsPanel::new(window, cx));
+        let _closed = cx.subscribe_in(&panel, window, |this, _, _: &DismissEvent, window, cx| {
+            this.close_overlay(window, cx)
+        });
+        self.overlay = Some(Overlay {
+            shown: Shown::Settings(panel),
+            return_to,
+            _closed,
+        });
+        cx.notify();
+    }
+
+    /// One overlay opened from the other returns to what was before both.
+    fn focus_to_restore(&mut self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        match self.overlay.take() {
+            Some(overlay) => overlay.return_to,
+            None => window.focused(cx),
+        }
+    }
+
+    /// Closes the palette or the settings and gives the keyboard back.
+    pub(crate) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(overlay) = self.overlay.take() else {
+            return;
+        };
+        match overlay.return_to {
+            Some(focus) => focus.focus(window, cx),
+            None => self.focus_view(window, cx),
+        }
+        cx.notify();
+    }
+
+    pub(super) fn toggle_palette(
+        &mut self,
+        _: &OpenPalette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match &self.overlay {
+            Some(overlay) if matches!(overlay.shown, Shown::Palette(_)) => {
+                self.close_overlay(window, cx)
+            }
+            _ => self.open_palette(window, cx),
+        }
+    }
+
+    pub(super) fn toggle_settings(
+        &mut self,
+        _: &OpenSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match &self.overlay {
+            Some(overlay) if matches!(overlay.shown, Shown::Settings(_)) => {
+                self.close_overlay(window, cx)
+            }
+            _ => self.open_settings(window, cx),
+        }
+    }
+
+    pub(super) fn toggle_sidebar(
+        &mut self,
+        _: &ToggleSidebar,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        look::update(cx, |look| look.sidebar = !look.sidebar);
+    }
+
+    pub(super) fn render_overlay(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let overlay = self.overlay.as_ref()?;
+        let height = f32::from(window.viewport_size().height);
+        let (card, top): (AnyView, f32) = match &overlay.shown {
+            Shown::Palette(palette) => (palette.clone().into(), (height * 0.14).max(BAR_HEIGHT)),
+            Shown::Settings(panel) => (panel.clone().into(), BAR_HEIGHT + 8.),
+        };
+        // Takes every click beside the card, and closes on one.
+        let backdrop = || {
+            div().absolute().occlude().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.close_overlay(window, cx);
+                }),
+            )
+        };
+        let bar = backdrop().top_0().h(px(BAR_HEIGHT));
+        let bar = if cfg!(target_os = "macos") {
+            bar.left(px(WINDOW_BUTTONS)).right_0()
+        } else {
+            bar.left_0().right(px(WINDOW_BUTTONS))
+        };
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(bar)
+                .child(backdrop().top(px(BAR_HEIGHT)).bottom_0().left_0().right_0())
+                .child(
+                    h_flex()
+                        .absolute()
+                        .top(px(top))
+                        .bottom(px(24.))
+                        .left_0()
+                        .right_0()
+                        .px_4()
+                        .items_start()
+                        .justify_center()
+                        .child(card),
+                )
+                .into_any_element(),
+        )
+    }
+}

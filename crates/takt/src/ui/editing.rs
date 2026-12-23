@@ -389,8 +389,11 @@ fn confirm(
         guests,
     } = question;
     let answered = Rc::new(Cell::new(false));
-    window.open_alert_dialog(cx, move |dialog, _, _| {
-        let dialog = dialog.title(title.clone()).description(description);
+    window.open_alert_dialog(cx, move |dialog, _, cx| {
+        let dialog = dialog
+            .bg(tokens(cx).popover)
+            .title(title.clone())
+            .description(description);
         // However the dialog goes away without an answer, that is a cancel,
         // told once.
         let cancel = {

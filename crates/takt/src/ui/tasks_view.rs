@@ -21,10 +21,10 @@ impl MainView {
         self.tasks_open
     }
 
-    /// Whether the panel is on screen: the editor and an event's details
-    /// take its place while they are open.
+    /// Whether the panel is on screen: the editor takes its place while it is
+    /// open.
     pub fn tasks_visible(&self) -> bool {
-        self.tasks_open && self.editor.is_none() && self.detail.is_none()
+        self.tasks_open && self.editor.is_none()
     }
 
     pub fn tasks_panel(&self) -> &Entity<TasksPanel> {
@@ -42,7 +42,6 @@ impl MainView {
         }
         self.tasks_open = open;
         if open {
-            self.hide_detail(cx);
             self.tasks.update(cx, |panel, cx| {
                 panel.reload(cx);
                 panel.focus_list(window, cx);

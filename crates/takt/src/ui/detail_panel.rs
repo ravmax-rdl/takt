@@ -1,4 +1,4 @@
-//! The selected event or task, beside the grid.
+//! The selected event or task, in a card that floats over the calendar.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
@@ -8,11 +8,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::detail::EventDetail;
-use crate::ui::controls::{button, ghost_button, icon, icon_button};
+use crate::ui::controls::{button, floating_card, ghost_button, icon, small_icon_button};
 use crate::ui::main_view::MainView;
-use crate::ui::theme::{RADIUS_MD, TextStyles as _, Tokens, event_tint, tokens};
+use crate::ui::theme::{RADIUS_MD, TextStyles as _, Tokens, tokens};
 
-pub const PANEL_WIDTH: f32 = 360.;
+pub const CARD_WIDTH: f32 = 340.;
+
+/// How long the card takes to fade in.
+const APPEAR: std::time::Duration = std::time::Duration::from_millis(120);
 
 pub enum DetailContent {
     Event(Box<EventDetail>),
@@ -44,49 +47,59 @@ fn head(
     t: &Tokens,
 ) -> Div {
     let (edit, delete, close) = (this.clone(), this.clone(), this.clone());
-    let color: Hsla = color.map_or(t.text_tertiary, |color| {
-        rgb(event_tint(color, t.dark).text).into()
-    });
     h_flex()
         .w_full()
+        .gap(px(2.))
         .items_center()
+        .when_some(color, |row, color| {
+            row.child(
+                div()
+                    .flex_none()
+                    .mr(px(6.))
+                    .size(px(10.))
+                    .rounded(px(3.))
+                    .bg(rgb(t.event(color).bar)),
+            )
+        })
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .caption_medium()
-                .text_color(color)
+                .text_color(t.text_tertiary)
                 .child(place),
         )
         .when(writable, |row| {
             row.child(
-                icon_button("detail-edit", IconName::Pencil, "Edit (E)").on_click(
-                    move |_, window, cx| {
+                small_icon_button("detail-edit", IconName::Pencil, "Edit (E)")
+                    .text_color(t.text_tertiary)
+                    .on_click(move |_, window, cx| {
                         let _ = edit.update(cx, |view, cx| {
                             if let Some(event) = view.shown_event(cx) {
                                 view.edit_event(event, window, cx);
                             }
                         });
-                    },
-                ),
+                    }),
             )
             .child(
-                icon_button("detail-delete", IconName::Trash, "Delete (Del)").on_click(
-                    move |_, window, cx| {
+                small_icon_button("detail-delete", IconName::Trash, "Delete (Del)")
+                    .text_color(t.text_tertiary)
+                    .on_click(move |_, window, cx| {
                         let _ = delete.update(cx, |view, cx| {
                             if let Some(event) = view.shown_event(cx) {
                                 view.delete_event(event, window, cx);
                             }
                         });
-                    },
-                ),
+                    }),
             )
         })
         .child(
-            icon_button("detail-close", IconName::X, "Close (Esc)").on_click(move |_, _, cx| {
-                let _ = close.update(cx, |view, cx| view.hide_detail(cx));
-            }),
+            small_icon_button("detail-close", IconName::X, "Close (Esc)")
+                .text_color(t.text_tertiary)
+                .on_click(move |_, _, cx| {
+                    let _ = close.update(cx, |view, cx| view.hide_detail(cx));
+                }),
         )
 }
 
@@ -151,18 +164,16 @@ fn property(name: IconName, lines: Vec<String>, t: &Tokens) -> Option<Div> {
     )
 }
 
-pub fn render(
-    content: &DetailContent,
-    show_raw: bool,
-    event_actions: &DetailActions,
-    this: &WeakEntity<MainView>,
-    cx: &App,
-) -> AnyElement {
+pub fn render(main: &MainView, this: &WeakEntity<MainView>, cx: &App) -> AnyElement {
+    let Some(content) = &main.detail else {
+        return Empty.into_any_element();
+    };
+    let (show_raw, event_actions) = (main.show_raw, &main.detail_actions);
     let t = tokens(cx);
     let title = |title: &str, when: &str| {
         v_flex()
-            .gap_2()
-            .child(div().title_large().child(title.to_owned()))
+            .gap_1()
+            .child(div().title_card().child(title.to_owned()))
             .child(
                 div()
                     .body()
@@ -178,7 +189,7 @@ pub fn render(
             list,
             completed,
         } => v_flex()
-            .gap_4()
+            .gap_3()
             .child(head(list.clone(), None, false, this, &t))
             .child(title(name, when))
             .child(line())
@@ -194,7 +205,7 @@ pub fn render(
         DetailContent::Event(d) => {
             let lines = |value: &Option<String>| value.clone().into_iter().collect::<Vec<_>>();
             v_flex()
-                .gap_4()
+                .gap_3()
                 .child(head(
                     d.calendar.clone(),
                     event_actions.color,
@@ -239,25 +250,40 @@ pub fn render(
                     .into_iter()
                     .flatten(),
                 )
-                .child(raw_json(d, show_raw, this, &t))
+                .child(raw_json(d, show_raw, this, cx))
         }
     };
-    div()
+    // The card is as tall as its content, up to the room it is given.
+    let card = floating_card(cx)
         .id("detail-panel")
-        .w(px(PANEL_WIDTH))
-        .h_full()
-        .flex_none()
-        .px_5()
-        .py_4()
-        .border_l_1()
-        .border_color(t.border)
-        .overflow_y_scroll()
-        .child(body)
-        .test_support()
+        .w_full()
+        .max_h_full()
+        .child(
+            div()
+                .id("detail-body")
+                .w_full()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(div().w_full().px_4().pt_3().pb_4().child(body)),
+        )
+        .test_support();
+    let opened = match &main.detail_key {
+        Some(key) => SharedString::from(format!("detail-{key:?}")),
+        None => "detail".into(),
+    };
+    v_flex()
+        .size_full()
+        .child(card)
+        .with_animation(
+            ElementId::from(opened),
+            Animation::new(APPEAR).with_easing(ease_out_quint()),
+            |card, progress| card.opacity(progress),
+        )
         .into_any_element()
 }
 
-fn raw_json(d: &EventDetail, shown: bool, this: &WeakEntity<MainView>, t: &Tokens) -> Div {
+fn raw_json(d: &EventDetail, shown: bool, this: &WeakEntity<MainView>, cx: &App) -> Div {
+    let t = tokens(cx);
     let toggle = this.clone();
     v_flex()
         .gap_2()
@@ -287,7 +313,7 @@ fn raw_json(d: &EventDetail, shown: bool, this: &WeakEntity<MainView>, t: &Token
                     .border_1()
                     .border_color(t.border)
                     .bg(t.bg_app)
-                    .mono()
+                    .mono(cx)
                     .child(d.raw_json.clone()),
             )
         })

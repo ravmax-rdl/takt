@@ -8,7 +8,8 @@ use gpui_kit::*;
 
 use crate::grid::{MonthGrid, MonthWeek};
 use crate::layout::{BarSpan, fit_lanes};
-use crate::ui::grid_common::{BAR_HEIGHT, GridState, bar_element, date_id, record_area};
+use crate::ui::glass;
+use crate::ui::grid_common::{BAR_HEIGHT, GridState, bar_element, bar_glow, date_id, record_area};
 use crate::ui::task_chips::{self, TaskDays};
 use crate::ui::theme::{TextStyles as _, tokens};
 
@@ -105,6 +106,13 @@ fn week_row(
         cap
     };
     let (shown, more) = fit_lanes(&spans, columns, cap);
+    let glows: Vec<_> = week
+        .bars
+        .iter()
+        .zip(&shown)
+        .filter(|(_, shown)| **shown)
+        .map(|(bar, _)| bar_glow(bar))
+        .collect();
     let more_top = DAY_LABEL_HEIGHT + cap.saturating_sub(1) as f32 * BAR_HEIGHT;
 
     div()
@@ -120,6 +128,11 @@ fn week_row(
                 .size_full()
                 .children(week.days.iter().map(|date| day_cell(*date, state, cx))),
         )
+        // The cells come before the bars.
+        .on_children_prepainted(glass::note(
+            glass::Part::Grid,
+            std::iter::once(None).chain(glows).collect(),
+        ))
         .children(
             week.bars
                 .iter()
