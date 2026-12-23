@@ -37,6 +37,8 @@ pub struct GridState<'a> {
     /// Where the grids record the area a drag is measured against.
     pub time_area: &'a Rc<Cell<Option<Bounds<Pixels>>>>,
     pub day_area: &'a Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Proposals and free time of the plan and share modes.
+    pub planner: Option<crate::ui::planner_view::Paint>,
 }
 
 impl GridState<'_> {

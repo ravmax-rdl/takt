@@ -158,7 +158,8 @@ pub fn render(
                             .text_color(t.text_tertiary)
                             .child(subtitle),
                     )
-                }),
+                })
+                .children(crate::ui::planner_view::mode_badge(main, cx)),
         )
         .child(
             h_flex()

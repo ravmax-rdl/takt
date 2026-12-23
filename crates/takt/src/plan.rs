@@ -34,6 +34,7 @@ use std::ops::Range;
 use chrono::{DateTime, Datelike as _, NaiveDate, TimeDelta, Utc, Weekday};
 use chrono_tz::Tz;
 
+use crate::config::PlanSettings;
 use crate::entry::format_minutes;
 use crate::free::{Span, WorkHours, free_slots, merge, padded};
 use crate::tasks::{PanelList, TaskRef};
@@ -483,6 +484,41 @@ pub fn plan(input: &PlanInput) -> Plan {
         placements,
         left_out,
     }
+}
+
+/// The earliest free slot, over `days` days from `first_day`, that holds
+/// `minutes` whole, with `break_minutes` kept free around events. The block
+/// starts where the slot does.
+pub fn next_slot(
+    busy: &[Span],
+    first_day: NaiveDate,
+    days: u32,
+    minutes: u32,
+    settings: &PlanSettings,
+    tz: Tz,
+    now: DateTime<Utc>,
+) -> Option<Span> {
+    let blocks = merge(padded(busy, settings.break_minutes));
+    (0..days).find_map(|n| {
+        let day = first_day + TimeDelta::days(n.into());
+        free_slots(&blocks, day, &settings.hours, tz, now, minutes)
+            .first()
+            .map(|slot| Span::new(slot.start, slot.start + TimeDelta::minutes(minutes.into())))
+    })
+}
+
+/// Where a planned task is, for the tasks panel: "Today 14:00", "Tomorrow
+/// 09:30", "Thu 14:00" within the week, else "24 Dec 14:00".
+pub fn planned_label(start: DateTime<Utc>, tz: Tz, today: NaiveDate, use_24h: bool) -> String {
+    let local = start.with_timezone(&tz);
+    let time = crate::entry::format_time(local.time(), use_24h);
+    let day = match (local.date_naive() - today).num_days() {
+        0 => "Today".to_owned(),
+        1 => "Tomorrow".to_owned(),
+        2..=6 => local.format("%a").to_string(),
+        _ => local.format("%-d %b").to_string(),
+    };
+    format!("{day} {time}")
 }
 
 // ---- Ranges ----
@@ -967,6 +1003,38 @@ mod tests {
             days_for(Reach::Week, d(28), &hours, Weekday::Mon),
             (d(28), d(31) + TimeDelta::days(3))
         );
+    }
+
+    #[test]
+    fn the_next_slot_is_the_first_one_that_holds_the_whole_block() {
+        let hours = WorkHours::default();
+        let busy = [Span::new(at(24, 9, 40), at(24, 12, 0))];
+        let tz = chrono_tz::UTC;
+        // 35 minutes before the meeting, with its break, then from 12:05.
+        let settings = PlanSettings::default();
+        let slot = |minutes| next_slot(&busy, d(24), 3, minutes, &settings, tz, at(24, 8, 0));
+        assert_eq!(slot(30), Some(Span::new(at(24, 9, 0), at(24, 9, 30))));
+        assert_eq!(slot(60), Some(Span::new(at(24, 12, 5), at(24, 13, 5))));
+        // Nothing holds a day and a half, and the days are counted.
+        assert_eq!(slot(1000), None);
+        // A day off is skipped over: Saturday and Sunday have no time.
+        let later = next_slot(&[], d(26), 5, 30, &settings, tz, at(24, 8, 0));
+        assert_eq!(later, Some(Span::new(at(28, 9, 0), at(28, 9, 30))));
+    }
+
+    #[test]
+    fn planned_tasks_say_when_in_the_words_of_the_panel() {
+        let tz: Tz = "Asia/Kolkata".parse().unwrap();
+        let today = d(24);
+        let label = |start: DateTime<Utc>, h24| planned_label(start, tz, today, h24);
+        // 14:00 in Kolkata.
+        assert_eq!(label(at(24, 8, 30), true), "Today 14:00");
+        assert_eq!(label(at(25, 8, 30), true), "Tomorrow 14:00");
+        assert_eq!(label(at(28, 8, 30), true), "Mon 14:00");
+        assert_eq!(label(at(28, 8, 30), false), "Mon 2:00 PM");
+        assert_eq!(label(at(31, 8, 30), true), "31 Dec 14:00");
+        // Late in the evening there is the next local day.
+        assert_eq!(label(at(24, 20, 0), true), "Tomorrow 01:30");
     }
 
     #[test]

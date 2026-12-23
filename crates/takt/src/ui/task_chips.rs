@@ -32,8 +32,8 @@ fn chip_name(prefix: &str, chip: &TaskChip, day: NaiveDate) -> ElementId {
 /// details.
 fn chip(chip: &TaskChip, day: NaiveDate, state: &GridState, cx: &App) -> AnyElement {
     let t = tokens(cx);
-    let (complete, open) = (state.this.clone(), state.this.clone());
-    let (task, open_task) = (chip.task.clone(), chip.clone());
+    let (complete, open, carry) = (state.this.clone(), state.this.clone(), state.this.clone());
+    let (task, open_task, carried) = (chip.task.clone(), chip.clone(), chip.task.clone());
     let done = chip.done;
     h_flex()
         .id(chip_name("task", chip, day))
@@ -49,6 +49,14 @@ fn chip(chip: &TaskChip, day: NaiveDate, state: &GridState, cx: &App) -> AnyElem
         .occlude()
         .cursor_pointer()
         .hover(|s| s.bg(t.bg_hover))
+        .when(!done, |d| {
+            // A press may become a drag to the hours.
+            d.on_mouse_down(MouseButton::Left, move |press, _, cx| {
+                let _ = carry.update(cx, |view: &mut MainView, cx| {
+                    view.begin_carry(carried.clone(), press.position, cx)
+                });
+            })
+        })
         .on_click(move |_, window, cx| {
             let _ = open.update(cx, |view: &mut MainView, cx| {
                 view.open_task_chip(&open_task, day, window, cx)

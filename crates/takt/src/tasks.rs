@@ -365,7 +365,8 @@ pub fn chips_by_day(
             title: if t.title.trim().is_empty() {
                 "(No title)".into()
             } else {
-                t.title.clone()
+                // The estimate has a label of its own in the panel.
+                crate::plan::strip_estimate(&t.title)
             },
             list_title: t.list_title.clone(),
             done: t.completed,

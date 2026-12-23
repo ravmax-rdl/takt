@@ -6,13 +6,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use async_channel::Sender;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_store::Store;
@@ -26,7 +26,7 @@ use crate::ui::controls::{
     PANEL_HEADER_HEIGHT, field, ghost_button, icon, icon_button, pill, primary_button, quiet_field,
     small_icon_button, task_check,
 };
-use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_LG, RADIUS_MD, TextStyles as _, tokens};
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_SM, TextStyles as _, tokens};
 
 /// Width of the panel.
 pub const PANEL_WIDTH: f32 = 360.;
@@ -55,6 +55,7 @@ gpui_kit::actions!(
         TasksIndent,
         TasksOutdent,
         TasksAdd,
+        TasksBlock,
     ]
 );
 
@@ -78,12 +79,34 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("tab", TasksIndent, Some(TASKS_LIST_CONTEXT)),
         KeyBinding::new("shift-tab", TasksOutdent, Some(TASKS_LIST_CONTEXT)),
         KeyBinding::new("a", TasksAdd, Some(TASKS_LIST_CONTEXT)),
+        KeyBinding::new("b", TasksBlock, Some(TASKS_LIST_CONTEXT)),
+        KeyBinding::new("shift-p", crate::keys::PlanDay, Some(TASKS_LIST_CONTEXT)),
     ]);
 }
 
 pub enum TasksEvent {
     /// Escape or `g` in the panel: the owner hides it.
     Close,
+    /// The button went down on a task, which may be carried to the hours.
+    Carry {
+        task: TaskRef,
+        position: Point<Pixels>,
+    },
+    /// `b` on a task: put it into the next free slot.
+    Block(TaskRef),
+    /// The planner button in the header.
+    Plan,
+    /// The place a planned task was put was clicked.
+    ShowPlanned(Planned),
+}
+
+/// The event a task was planned into.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Planned {
+    pub start: DateTime<Utc>,
+    pub account_id: String,
+    pub calendar_id: String,
+    pub event_id: String,
 }
 
 /// What a write was for, kept until sync answers it.
@@ -115,6 +138,10 @@ pub struct TasksPanel {
     commands: Sender<Command>,
     tz: Tz,
     pub lists: Vec<PanelList>,
+    /// Where tasks were put on the calendar, the soonest of each.
+    planned: HashMap<TaskRef, Planned>,
+    /// Times are written as 13:00, not 1:00 PM.
+    pub use_24h: bool,
     pub(super) selected: Option<TaskRef>,
     /// Lists whose completed section is open. Collapsed by default.
     done_open: HashSet<(String, String)>,
@@ -172,6 +199,8 @@ impl TasksPanel {
             commands,
             tz,
             lists: Vec::new(),
+            planned: HashMap::new(),
+            use_24h: true,
             selected: None,
             done_open: HashSet::new(),
             focus: cx.focus_handle(),
@@ -215,12 +244,13 @@ impl TasksPanel {
         let job = cx.background_spawn(async move {
             let store = Store::open_read_only(&db)?;
             let today = Utc::now().with_timezone(&tz).date_naive();
-            Ok::<_, takt_store::StoreError>(build_panel(
+            let lists = build_panel(
                 &store.task_lists()?,
                 &store.tasks_all()?,
                 &store.accounts()?,
                 today,
-            ))
+            );
+            Ok::<_, takt_store::StoreError>((lists, store.task_links(Utc::now())?))
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -231,7 +261,7 @@ impl TasksPanel {
     fn finish_load(
         &mut self,
         generation: u64,
-        result: Result<Vec<PanelList>, takt_store::StoreError>,
+        result: Result<(Vec<PanelList>, Vec<takt_store::TaskLink>), takt_store::StoreError>,
         cx: &mut Context<Self>,
     ) {
         if generation != self.generation {
@@ -239,8 +269,23 @@ impl TasksPanel {
         }
         self.load = None;
         match result {
-            Ok(lists) => {
+            Ok((lists, links)) => {
                 self.lists = lists;
+                self.planned.clear();
+                for link in links {
+                    let task = TaskRef {
+                        account_id: link.account_id.clone(),
+                        list_id: link.list_id,
+                        task_id: link.task_id,
+                    };
+                    // Soonest first: the first one of a task is its next.
+                    self.planned.entry(task).or_insert(Planned {
+                        start: link.start.as_utc(),
+                        account_id: link.account_id,
+                        calendar_id: link.calendar_id,
+                        event_id: link.event_id,
+                    });
+                }
                 if self
                     .selected
                     .as_ref()
@@ -262,6 +307,20 @@ impl TasksPanel {
             }
         }
         cx.notify();
+    }
+
+    /// The tasks that have an event planned, from now on.
+    pub fn planned_tasks(&self) -> HashSet<TaskRef> {
+        self.planned.keys().cloned().collect()
+    }
+
+    /// A task's title without its estimate, and how long a block for it is.
+    pub fn block_of(&self, task: &TaskRef, block_minutes: u32) -> Option<(String, u32)> {
+        let task = self.find(task).filter(|t| !t.done)?;
+        Some((
+            crate::plan::strip_estimate(task.title.trim()),
+            crate::plan::estimate_of(&task.title, &task.notes).unwrap_or(block_minutes),
+        ))
     }
 
     fn find(&self, task: &TaskRef) -> Option<&PanelTask> {
@@ -720,6 +779,10 @@ impl TasksPanel {
                     .child("Tasks"),
             )
             .child(
+                icon_button("tasks-plan", IconName::Sparkles, "Plan my day (Shift+P)")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(TasksEvent::Plan))),
+            )
+            .child(
                 icon_button("tasks-add", IconName::Plus, "Add a task (A)")
                     .on_click(cx.listener(|this, _, window, cx| this.focus_add(window, cx))),
             )
@@ -915,7 +978,7 @@ impl TasksPanel {
             .unwrap_or(task.done);
         let overdue = task.overdue && !done;
         let id = row_id(&task.task);
-        let (toggle, pick) = (task.task.clone(), task.task.clone());
+        let (toggle, pick, carry) = (task.task.clone(), task.task.clone(), task.task.clone());
         let line = h_flex()
             .w_full()
             .gap(px(8.))
@@ -941,9 +1004,11 @@ impl TasksPanel {
                             .child(if task.title.is_empty() {
                                 "(No title)".to_owned()
                             } else {
-                                task.title.clone()
+                                // The estimate has a label of its own.
+                                crate::plan::strip_estimate(&task.title)
                             }),
                     )
+                    .children(self.task_meta(task, done, cx))
                     .when(!task.notes.is_empty(), |column| {
                         column.child(
                             div()
@@ -975,10 +1040,73 @@ impl TasksPanel {
             .when(selected, |d| d.bg(t.bg_selected))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| this.select(pick.clone(), window, cx)))
+            // A press may become a drag to the hours; a click is still a click.
+            .when(!done, |row| {
+                row.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, press: &MouseDownEvent, _, cx| {
+                        cx.emit(TasksEvent::Carry {
+                            task: carry.clone(),
+                            position: press.position,
+                        })
+                    }),
+                )
+            })
             .child(line)
             .when(selected, |column| column.child(self.task_actions(task, cx)))
             .test_support()
             .into_any_element()
+    }
+
+    /// The line under a title: how long it takes, and when it is planned.
+    fn task_meta(&self, task: &PanelTask, done: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let estimate = crate::plan::estimate_of(&task.title, &task.notes);
+        let planned = self.planned.get(&task.task).filter(|_| !done);
+        if estimate.is_none() && planned.is_none() {
+            return None;
+        }
+        let t = tokens(cx);
+        let id = row_id(&task.task);
+        Some(
+            h_flex()
+                .gap(px(10.))
+                .items_center()
+                .caption()
+                .text_color(t.text_tertiary)
+                .children(estimate.map(|minutes| {
+                    h_flex()
+                        .id(eid(format!("task-estimate-{id}")))
+                        .gap(px(4.))
+                        .items_center()
+                        .child(icon(IconName::Clock, t.text_tertiary).with_size(px(12.)))
+                        .child(crate::entry::format_minutes(minutes.into()))
+                        .test_support()
+                }))
+                .children(planned.map(|at| {
+                    let label =
+                        crate::plan::planned_label(at.start, self.tz, self.today(), self.use_24h);
+                    let at = at.clone();
+                    h_flex()
+                        .id(eid(format!("task-planned-{id}")))
+                        .gap(px(4.))
+                        .items_center()
+                        .cursor_pointer()
+                        .rounded(px(RADIUS_SM))
+                        .text_color(t.accent_text)
+                        .hover(|s| s.underline())
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(TasksEvent::ShowPlanned(at.clone()))
+                        }))
+                        .child(icon(IconName::CalendarDays, t.accent_text).with_size(px(12.)))
+                        .child(label)
+                        .test_support()
+                })),
+        )
+    }
+
+    fn today(&self) -> chrono::NaiveDate {
+        Utc::now().with_timezone(&self.tz).date_naive()
     }
 
     /// The buttons under the selected task.
@@ -1137,6 +1265,12 @@ impl Render for TasksPanel {
                 }),
             )
             .on_action(cx.listener(|this, _: &TasksAdd, window, cx| this.focus_add(window, cx)))
+            .on_action(cx.listener(|_, _: &crate::keys::PlanDay, _, cx| cx.emit(TasksEvent::Plan)))
+            .on_action(cx.listener(|this, _: &TasksBlock, _, cx| {
+                if let Some(task) = this.selected.clone() {
+                    cx.emit(TasksEvent::Block(task));
+                }
+            }))
             .children(
                 self.lists
                     .clone()

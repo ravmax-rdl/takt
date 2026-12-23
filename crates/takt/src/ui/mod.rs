@@ -22,6 +22,8 @@ mod month_grid;
 mod overlay;
 mod palette;
 mod panes;
+pub mod planner;
+mod planner_view;
 mod repeat_fields;
 mod scope_prompt;
 #[cfg(test)]

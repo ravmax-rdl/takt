@@ -80,6 +80,9 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.in_mode() {
+            return;
+        }
         // The actions act on the selected event.
         self.selected = Some(event.key());
         self.focus_view(window, cx);
@@ -150,6 +153,9 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.in_mode() {
+            return;
+        }
         let slot = match slot {
             Slot::Pointer => match self.half_hour_at(at, cx) {
                 Some(start) => Slot::At(start),

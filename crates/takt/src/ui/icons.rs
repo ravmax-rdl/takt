@@ -43,6 +43,8 @@ icon_assets!(
         Repeat,
         Search,
         Settings,
+        Share,
+        Sparkles,
         Sun,
         TextAlignStart,
         Trash,

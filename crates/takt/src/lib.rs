@@ -69,6 +69,7 @@ pub fn run() {
             Some(paths.config_file.with_file_name("appearance.toml")),
             cx,
         );
+        ui::planner::init(config::load_plan_settings(&paths.config_file), cx);
         keys::bind(cx);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
