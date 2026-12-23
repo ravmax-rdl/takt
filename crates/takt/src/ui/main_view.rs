@@ -886,17 +886,18 @@ impl MainView {
         let snapshot = &model.snapshot;
         let this = cx.entity().downgrade();
         let state = self.grid_state(&this, window, cx);
+        let height = f32::from(window.viewport_size().height)
+            - BAR_HEIGHT
+            - SURFACE_MARGIN
+            // The surface's top and bottom edges.
+            - 2.;
         if snapshot.view == ViewKind::Month {
-            let height = f32::from(window.viewport_size().height)
-                - BAR_HEIGHT
-                - SURFACE_MARGIN
-                // The surface's top and bottom edges.
-                - 2.;
             return month_grid::render(&snapshot.month, &snapshot.tasks, height, &state, cx);
         }
         time_grid::render(
             &snapshot.grid,
             &self.grid_scroll,
+            height - time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks),
             Some((now.date_naive(), now.hour() * 60 + now.minute())),
             &state,
             cx,
@@ -1700,6 +1701,24 @@ mod tests {
                 _ => None,
             })
         }
+    }
+
+    #[gpui_kit::test]
+    fn a_grid_told_to_scroll_past_its_end_draws_what_is_there(cx: &mut TestAppContext) {
+        let today = crate::clock::now().date_naive();
+        let tea = timed("tea", "Tea", today, 16);
+        let grid = Grid::open(ViewKind::Week, &[tea], cx);
+        let view = grid.view.clone();
+        cx.update_window(grid.window, |_, window, cx| {
+            // As it happens at 23:59: the last screenful begins well before it.
+            let scroll = view.read(cx).grid_scroll.clone();
+            scroll.set_offset(point(px(0.), px(-22. * 52.)));
+            window.refresh();
+            window.render_frame(cx);
+            let block = id(format!("block-acc-cal-tea-{today}"));
+            assert!(window.try_find(block).is_some());
+        })
+        .unwrap();
     }
 
     #[gpui_kit::test]
