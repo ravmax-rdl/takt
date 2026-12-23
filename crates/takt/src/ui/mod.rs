@@ -1,5 +1,6 @@
 mod agenda_list;
 mod app_view;
+pub mod color;
 pub mod controls;
 mod detail_panel;
 pub mod editing;
@@ -8,15 +9,21 @@ mod editing_tests;
 pub mod editor;
 /// Public for the demo example.
 pub mod first_run;
+mod glass;
 mod grid_common;
 pub mod icons;
+pub mod look;
 mod main_view;
 mod mini_calendar;
 mod month_grid;
+mod overlay;
+mod palette;
+mod panes;
 mod repeat_fields;
 mod scope_prompt;
 #[cfg(test)]
 mod series_tests;
+mod settings_panel;
 mod shell_hooks;
 mod sidebar;
 pub mod status;
@@ -32,3 +39,7 @@ mod toolbar;
 pub use app_view::AppView;
 pub use main_view::MainView;
 pub use shell_hooks::{ActiveMainView, active_main_view};
+
+/// Below this the title bar's controls would run into each other.
+pub const MIN_WINDOW_SIZE: gpui_kit::Size<gpui_kit::Pixels> =
+    gpui_kit::size(gpui_kit::px(820.), gpui_kit::px(480.));

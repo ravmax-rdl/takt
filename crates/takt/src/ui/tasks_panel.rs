@@ -23,10 +23,10 @@ use crate::tasks::{
     edit_patch, read_due,
 };
 use crate::ui::controls::{
-    button, field, ghost_button, icon, icon_button, primary_button, small_icon_button, task_check,
+    PANEL_HEADER_HEIGHT, button, field, ghost_button, icon, icon_button, primary_button,
+    small_icon_button, task_check,
 };
 use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, tokens};
-use crate::ui::toolbar::TOOLBAR_HEIGHT;
 
 /// Width of the panel.
 pub const PANEL_WIDTH: f32 = 360.;
@@ -706,13 +706,13 @@ impl TasksPanel {
     fn header(&self, cx: &mut Context<Self>) -> Div {
         h_flex()
             .w_full()
-            .h(px(TOOLBAR_HEIGHT))
+            .h(px(PANEL_HEADER_HEIGHT))
             .flex_none()
             .pl(px(INSET))
             .pr(px(10.))
             .gap(px(2.))
             .items_center()
-            .child(div().flex_1().title_medium().child("Tasks"))
+            .child(div().flex_1().heading().child("Tasks"))
             .child(
                 icon_button("tasks-add", IconName::Plus, "Add a task (A)")
                     .on_click(cx.listener(|this, _, window, cx| this.focus_add(window, cx))),

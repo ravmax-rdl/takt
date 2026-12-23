@@ -9,6 +9,7 @@ mod error;
 mod events;
 mod query;
 mod reminders;
+mod search;
 mod task_panel;
 mod tasks;
 mod types;

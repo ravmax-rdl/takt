@@ -78,7 +78,7 @@ TaskOp::Move { task_id, parent, previous }
 
 ### The panel (`ui/tasks_panel.rs`)
 
-A right-hand panel, 340 px wide, shown with `g` or `MainView::toggle_tasks`. Top to bottom: title and Close; the add row (title, date, Add, and "In <list>" to change the list); a line for the last problem; and for each list its heading, its open tasks and its collapsed completed section.
+A right-hand panel, 340 px wide, shown with `g` or the button in the title bar. Top to bottom: title and Close; the add row (title, date, Add, and "In <list>" to change the list); a line for the last problem; and for each list its heading, its open tasks and its collapsed completed section.
 
 A task row has a checkbox, the title (struck through when done), the first line of the notes, and the date ("Today", "Tomorrow", a short date; red when overdue). Subtasks are indented. The selected row shows its buttons: ↑ ↓ ⇥ ⇤ where the move is possible, Subtask, Edit, Delete. Edit replaces the row with a form: title, notes, date, Save, Cancel.
 
@@ -125,7 +125,6 @@ A completion shows in its checkbox at once and goes back with a message if Googl
 - Moving a subtask whose parent is completed (shown as a task) detaches it from that parent in Google.
 - The agenda still shows tasks read-only: no checkbox there.
 - Tasks of read-only or shared lists are not told apart; Google refuses the write and takt shows its message.
-- No toolbar button yet: `MainView::toggle_tasks` is there for one.
 - Two edits to the same task from two places are not detected; the later one wins per field.
 
 ## Out of scope

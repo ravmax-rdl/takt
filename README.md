@@ -10,10 +10,11 @@ It shows several Google accounts together in day, week, month and agenda views, 
 |---|---|
 | ![Month view, dark](docs/images/month-dark.png) | ![Agenda](docs/images/agenda-light.png) |
 | ![Tasks panel](docs/images/tasks-light.png) | ![Event editor, dark](docs/images/editor-dark.png) |
+| ![Command palette](docs/images/palette-dark.png) | ![Settings](docs/images/settings-dark.png) |
 
-The interface follows the system's light or dark appearance. Its colours, type and controls come from the [design system in Figma](https://www.figma.com/design/KjfKlFi9AxVAOOOrRkIKeh/takt); `crates/takt/src/ui/theme.rs` holds the same tokens.
+The interface follows the system's light or dark appearance, with a theme for each; see [Appearance](#appearance). `crates/takt/src/ui/theme.rs` works every colour out from a theme's three inputs.
 
-Changes are listed in [CHANGELOG.md](CHANGELOG.md). The designs are under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views), `2026-11-12-takt-editing-design.md` (editing), `2026-11-12-takt-recurrence-design.md` (repeating events), `2026-12-23-takt-tasks-design.md` (tasks) and `2026-12-23-takt-reminders-design.md` (reminders and tray).
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). The designs are under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views), `2026-11-12-takt-editing-design.md` (editing), `2026-11-12-takt-recurrence-design.md` (repeating events), `2026-12-23-takt-tasks-design.md` (tasks), `2026-12-23-takt-reminders-design.md` (reminders and tray) and `2026-12-23-takt-interface-design.md` (the look: themes, frosted glass, layout, speed).
 
 ## Building
 
@@ -61,7 +62,7 @@ Refresh tokens are stored in the OS keychain under the service name `takt`, one 
 cargo run -p takt --release
 ```
 
-takt opens in the week view. The toolbar switches between day, week, month and agenda; the mini calendar in the sidebar jumps to a date; clicking a calendar in the sidebar shows or hides it in takt only (nothing is sent to Google). The panel on the right shows one thing at a time: the editor, an event's details, or your tasks.
+takt opens in the week view. The title bar switches between day, week, month and agenda; the mini calendar in the sidebar jumps to a date; clicking a calendar in the sidebar shows or hides it in takt only (nothing is sent to Google). An event's details float over the calendar, on the side away from the event. The panel on the right holds the editor or your tasks.
 
 | Key | Action |
 |---|---|
@@ -78,7 +79,12 @@ takt opens in the week view. The toolbar switches between day, week, month and a
 | `e` | Edit the selected event |
 | `Delete` / `Backspace` | Delete the selected event, after asking |
 | `g` | Show or hide the tasks panel |
-| `Ctrl+R` (`Cmd+R` on macOS) | Sync now |
+| `Ctrl+K` | Command palette: find an event, jump to a date, run a command |
+| `Ctrl+B` | Show or hide the sidebar |
+| `Ctrl+,` | Settings |
+| `Ctrl+R` | Sync now |
+
+On macOS, `Ctrl` is `Cmd`.
 
 ### Reminders and the tray
 
@@ -106,7 +112,7 @@ Set `TAKT_LOG=debug` for more detailed logs.
 
 With the mouse, in the day and week views: drag an event to move it, drag its bottom edge to change its end, drag on empty space to draw a new event, double-click empty space for an hour-long one. In the month and in the all-day strip, drag an event to another day.
 
-The detail panel has Edit and Delete, and Yes / Maybe / No for an invitation.
+The details have Edit and Delete, and Yes / Maybe / No for an invitation.
 
 What to know:
 
@@ -137,7 +143,7 @@ Limits:
 
 ### Tasks
 
-`g`, or the last button in the toolbar, opens the tasks panel on the right: every task list of every account, with the completed tasks folded away. Type a title and an optional date (`fri`, `+3`, `24 Dec`) and press `Enter` to add. Click a task to select it; the checkbox completes it, and its buttons edit, delete, add a subtask or move it (↑ ↓, ⇥ makes it a subtask, ⇤ makes it a task again). With the list focused: `j`/`k` select, `Space` completes, `e` edits, `Delete` deletes (twice), `Alt+↑`/`Alt+↓` move, `Tab`/`Shift+Tab` indent and outdent, `a` focuses the add row.
+`g`, or the last button before the window's own, opens the tasks panel on the right: every task list of every account, with the completed tasks folded away. Type a title and an optional date (`fri`, `+3`, `24 Dec`) and press `Enter` to add. Click a task to select it; the checkbox completes it, and its buttons edit, delete, add a subtask or move it (↑ ↓, ⇥ makes it a subtask, ⇤ makes it a task again). With the list focused: `j`/`k` select, `Space` completes, `e` edits, `Delete` deletes (twice), `Alt+↑`/`Alt+↓` move, `Tab`/`Shift+Tab` indent and outdent, `a` focuses the add row.
 
 Tasks with a date show on the day, week and month views with a round checkbox. An open task dated before today stays on its own day, in red. Like event changes, task changes need a connection and keep what you typed when they fail.
 
@@ -152,6 +158,41 @@ time_zone = "Europe/Berlin"               # default: the OS time zone
 secondary_time_zone = "America/New_York"  # a second column of hour labels in day and week
 week_start = "monday"                     # default: your Google Calendar setting
 ```
+
+### Appearance
+
+![Event details over the week view, dark](docs/images/week-dark.png)
+
+`Ctrl+,`, or the gear at the bottom of the sidebar, opens the settings. Changes apply as you make them:
+
+- **Theme**: ten built in. Light and dark are chosen separately and follow the system unless you fix one. **Customize** copies the current theme so you can change its base colour, accent colour and contrast; takt works out the rest and keeps text readable.
+- **Material**: frosted or opaque. Auto is frosted on Windows 11, unless Transparency effects are off in Windows, and on macOS. Linux is opaque.
+  - The title bar and sidebar let the desktop behind the window show, blurred.
+  - The command palette, the settings and an event's details are glass: the events under them glow through.
+  - Menus, dialogs and messages are slightly see-through, without a blur.
+  - A frosted window has no Alt+Space menu on Windows.
+- **Text**: any installed font, a monospaced font, and three sizes.
+
+takt writes these to `appearance.toml`, beside `config.toml`. You can edit it by hand or share a theme from it:
+
+```toml
+mode = "system"        # system, light or dark
+light = "takt Light"
+dark = "Plum"
+window = "auto"        # auto, frosted or opaque
+font = "Inter"
+mono_font = "Geist Mono"
+text_size = "default"  # small, default or large
+sidebar = true
+
+[[theme]]
+name = "Plum"
+base = "#17131c"
+accent = "#b07cff"
+contrast = 50          # 0 to 100
+```
+
+takt reads the file at startup, and rewrites it without your comments when you change a setting.
 
 ### Trying it without an account
 

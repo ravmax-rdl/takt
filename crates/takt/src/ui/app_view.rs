@@ -2,14 +2,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::{Theme, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::*;
 use takt_google::{Endpoints, KeyringTokenStore, OAuthClient, RetryPolicy};
 use takt_sync::{Intervals, SyncConfig, SyncHandle};
 
 use crate::config::{ConfigState, Paths, load, load_view_settings};
-use crate::ui::controls::window_frame;
+use crate::ui::controls::{message_frame, window_frame};
 use crate::ui::first_run::{FirstRun, centered};
+use crate::ui::look;
 use crate::ui::main_view::MainView;
 use crate::ui::theme::{TextStyles as _, tokens};
 
@@ -27,8 +28,8 @@ pub struct AppView {
     screen: Screen,
     /// Taken and shut down when the app quits.
     sync: Rc<RefCell<Option<SyncHandle>>>,
-    /// Keeps the theme following the OS light or dark appearance.
-    _appearance: Subscription,
+    /// Keeps the look following the system.
+    _look: [Subscription; 2],
 }
 
 impl AppView {
@@ -62,7 +63,7 @@ impl AppView {
             paths,
             screen: Screen::FirstRun { problem: None },
             sync,
-            _appearance: follow_system_appearance(window, cx),
+            _look: follow_system(window, cx),
         };
         match startup_error {
             Some(message) => view.screen = Screen::Fatal(message),
@@ -103,13 +104,20 @@ impl AppView {
     }
 }
 
-/// Matches the theme to the window's light or dark appearance now, and again
-/// whenever the OS changes it. gpui-kit's init always starts in light mode.
-fn follow_system_appearance(window: &mut Window, cx: &mut Context<AppView>) -> Subscription {
-    Theme::sync_system_appearance(Some(window), cx);
-    cx.observe_window_appearance(window, |_, window, cx| {
-        Theme::sync_system_appearance(Some(window), cx);
-    })
+/// Matches the look to the system's settings now, and again whenever they
+/// change. gpui-kit's init always starts in light mode.
+fn follow_system(window: &mut Window, cx: &mut Context<AppView>) -> [Subscription; 2] {
+    look::appearance_changed(window, cx);
+    [
+        cx.observe_window_appearance(window, |_, window, cx| {
+            look::appearance_changed(window, cx);
+        }),
+        cx.observe_window_activation(window, |_, window, cx| {
+            if window.is_window_active() {
+                look::window_activated(window, cx);
+            }
+        }),
+    ]
 }
 
 fn render_fatal(message: &str, cx: &App) -> AnyElement {
@@ -145,22 +153,21 @@ fn start_sync(paths: &Paths, oauth: OAuthClient) -> std::io::Result<SyncHandle> 
 
 impl Render for AppView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match &self.screen {
-            Screen::Main(view) => view.clone().into_any_element(),
-            Screen::Fatal(message) => render_fatal(message, cx),
+        match &self.screen {
+            Screen::Main(view) => window_frame(cx).child(view.clone()),
+            Screen::Fatal(message) => message_frame(render_fatal(message, cx), cx),
             Screen::FirstRun { problem } => {
                 let this = cx.entity().downgrade();
-                FirstRun {
+                let first_run = FirstRun {
                     path: self.paths.config_file.clone(),
                     problem: problem.clone(),
                     on_retry: Rc::new(move |window, cx| {
                         let _ = this.update(cx, |view, cx| view.retry(window, cx));
                     }),
-                }
-                .into_any_element()
+                };
+                message_frame(first_run, cx)
             }
-        };
-        window_frame("takt", body, cx)
+        }
     }
 }
 

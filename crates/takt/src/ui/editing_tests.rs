@@ -76,7 +76,9 @@ impl Rig {
         }
         cx.update(|cx| {
             gpui_kit::init(cx);
-            crate::ui::theme::init(cx);
+            crate::ui::look::init(None, cx);
+            // Dialogs slide in on the wall clock; a click could miss.
+            cx.set_reduce_motion(true);
             crate::keys::bind(cx);
             // Dialogs slide in on the wall clock, so a click lands where the
             // button was a frame ago. Reduced motion shows them at rest.

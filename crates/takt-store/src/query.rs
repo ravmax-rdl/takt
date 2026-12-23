@@ -10,14 +10,14 @@ use crate::convert::{exception_of, master_of, when_of, zone};
 use crate::{Occurrence, Store, StoreError, display_instant};
 
 /// A visible `events` row with its calendar's zone.
-struct Row {
-    account_id: String,
-    calendar_id: String,
-    calendar_tz: Option<String>,
-    fields: EventFields,
+pub(crate) struct Row {
+    pub account_id: String,
+    pub calendar_id: String,
+    pub calendar_tz: Option<String>,
+    pub fields: EventFields,
 }
 
-const VISIBLE: &str = "FROM events e JOIN calendars c
+pub(crate) const VISIBLE: &str = "FROM events e JOIN calendars c
      ON c.account_id = e.account_id AND c.calendar_id = e.calendar_id
      WHERE COALESCE(c.local_visible, c.selected) = 1 AND c.hidden = 0";
 
@@ -101,7 +101,7 @@ impl Store {
 
     /// Pushes the series' occurrences in `range`. False when it cannot be
     /// expanded and was shown as a single event instead.
-    fn expand_series(
+    pub(crate) fn expand_series(
         &self,
         master: &Row,
         range: &Range,
@@ -198,7 +198,7 @@ impl Store {
     }
 }
 
-fn occurrence(
+pub(crate) fn occurrence(
     row: &Row,
     event_id: &str,
     instance_id: String,

@@ -31,7 +31,11 @@ gpui_kit::actions!(
         ScopeAll,
         ScopeConfirm,
         ScopeNext,
-        ScopePrevious
+        ScopePrevious,
+        OpenPalette,
+        OpenSettings,
+        ToggleSidebar,
+        CloseSettings
     ]
 );
 
@@ -46,10 +50,18 @@ pub const EDITOR_CONTEXT: &str = "Editor";
 /// Key context of the prompt that asks which events of a series to change.
 pub const SCOPE_CONTEXT: &str = "ScopePrompt";
 
+/// Key context of the settings, which cover the main view.
+pub const SETTINGS_CONTEXT: &str = "Settings";
+
 pub fn bind(cx: &mut App) {
     crate::ui::tasks_panel::bind(cx);
     let grid = Some("Takt > Grid");
     cx.bind_keys([
+        // Everywhere, also while typing.
+        KeyBinding::new("secondary-k", OpenPalette, None),
+        KeyBinding::new("secondary-,", OpenSettings, None),
+        KeyBinding::new("secondary-b", ToggleSidebar, None),
+        KeyBinding::new("escape", CloseSettings, Some(SETTINGS_CONTEXT)),
         // Everywhere in the main view.
         KeyBinding::new("t", JumpToToday, Some(CONTEXT)),
         KeyBinding::new("secondary-r", SyncNow, Some(CONTEXT)),

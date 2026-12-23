@@ -17,7 +17,10 @@ Everything so far; no version has been released yet.
 - Reminders as OS notifications, including those that came due in the last 15 minutes of sleep.
 - A tray icon on Windows and macOS. Closing the window keeps takt running there; `close_to_tray = false` turns that off.
 - A single running instance: starting takt again shows the open window.
-- A light and a dark appearance that follow the system, built from the design system in Figma.
+- Themes: ten built in, a light and a dark one chosen separately, and your own from a base colour, an accent colour and a contrast.
+- A choice of interface font, monospaced font and text size. Inter and Geist Mono come with takt.
+- Frosted glass on Windows 11 and macOS: the desktop shows blurred through the title bar and sidebar, and events glow through the command palette, the settings and an event's details. One setting turns it all off.
+- A command palette (`Ctrl+K`) that finds events by title, jumps to a date and runs any command.
 - Continuous integration on Windows and Ubuntu, and release archives built from a tag.
 - A demo with made-up events that needs no account: `cargo run -p takt --example demo`.
 

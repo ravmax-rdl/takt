@@ -33,11 +33,12 @@ use crate::entry::{
 use crate::keys::{CancelEdit, EDITOR_CONTEXT, SaveEdit};
 use crate::rule::start_date;
 use crate::series::{self, Edit, Facts, Occurrence, Scope, SeriesOf};
-use crate::ui::controls::{button, field, icon_button, primary_button, small_icon_button};
+use crate::ui::controls::{
+    PANEL_HEADER_HEIGHT, button, field, icon_button, primary_button, small_icon_button,
+};
 use crate::ui::repeat_fields::{self, RepeatFields};
 use crate::ui::scope_prompt::{self, Picked, PromptSetup};
 use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, tokens};
-use crate::ui::toolbar::TOOLBAR_HEIGHT;
 
 pub const EDITOR_WIDTH: f32 = 360.;
 
@@ -943,9 +944,10 @@ impl EventEditor {
             return;
         }
         let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
+        window.open_alert_dialog(cx, move |dialog, _, cx| {
             let this = this.clone();
             dialog
+                .bg(tokens(cx).popover)
                 .title("Discard your changes?")
                 .description("Nothing has been sent to Google.")
                 .ok_text("Discard")
@@ -1076,7 +1078,7 @@ impl Render for EventEditor {
 
         let head = h_flex()
             .w_full()
-            .h(px(TOOLBAR_HEIGHT))
+            .h(px(PANEL_HEADER_HEIGHT))
             .flex_none()
             .pl(px(16.))
             .pr(px(10.))

@@ -1,6 +1,7 @@
 //! takt: a desktop client for Google Calendar and Google Tasks.
 
 pub mod agenda;
+pub mod appearance;
 pub mod config;
 pub mod detail;
 pub mod draft;
@@ -12,6 +13,7 @@ pub mod logging;
 pub mod model;
 pub mod reminders;
 pub mod rule;
+pub mod search;
 pub mod series;
 pub mod shell;
 pub mod single_instance;
@@ -60,13 +62,17 @@ pub fn run() {
         gpui_kit::init(cx);
         let data_dir = paths.db_file.parent().map(std::path::Path::to_path_buf);
         shell::init(cx, data_dir.as_deref().unwrap_or(std::path::Path::new(".")));
-        ui::theme::init(cx);
+        ui::look::init(
+            Some(paths.config_file.with_file_name("appearance.toml")),
+            cx,
+        );
         keys::bind(cx);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
+            window_min_size: Some(ui::MIN_WINDOW_SIZE),
             ..Default::default()
         };
-        let (window, _) = gpui_kit::open_window(options, cx, |window, cx| {
+        let (window, _) = ui::look::open_window(options, cx, |window, cx| {
             cx.new(|cx| {
                 ui::AppView::new(
                     paths.clone(),

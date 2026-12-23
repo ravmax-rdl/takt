@@ -97,7 +97,7 @@ impl RenderOnce for FirstRun {
                         .border_1()
                         .border_color(t.border)
                         .bg(t.bg_app)
-                        .mono()
+                        .mono(cx)
                         .child(EXAMPLE),
                 )
                 .when_some(self.problem, |this, problem| {

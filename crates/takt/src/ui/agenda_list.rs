@@ -9,7 +9,7 @@ use gpui_kit::*;
 use crate::agenda::{AgendaRow, DaySection, RowKey};
 use crate::model::CalendarModel;
 use crate::ui::controls::{ghost_button, icon};
-use crate::ui::theme::{TextStyles as _, event_tint, tokens};
+use crate::ui::theme::{TextStyles as _, tokens};
 
 pub struct AgendaDelegate {
     pub model: Entity<CalendarModel>,
@@ -187,7 +187,7 @@ impl ListDelegate for AgendaDelegate {
 /// One line per row: gpui-kit's list needs every item the same height.
 fn render_row(row: &AgendaRow, cx: &App) -> impl IntoElement {
     let t = tokens(cx);
-    let color = rgb(event_tint(row.color, t.dark).bar);
+    let color = rgb(t.event(row.color).bar);
     let muted = row.declined || row.completed;
     h_flex()
         .w_full()

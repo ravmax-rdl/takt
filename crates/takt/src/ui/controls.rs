@@ -7,26 +7,66 @@ use gpui_kit::component::{Icon, Selectable as _, Sizable as _, TitleBar, h_flex,
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, RADIUS_SM, TextStyles as _, tokens};
+use crate::ui::glass;
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_SM, TextStyles as _, tokens};
 
 /// Room between the calendar surface and the window's edges.
 pub const SURFACE_MARGIN: f32 = 8.;
 
-/// The window: a title bar in the chrome colour with `body` under it.
-pub fn window_frame(title: impl IntoElement, body: impl IntoElement, cx: &App) -> Div {
+/// Height of the title bar, which also holds the toolbar.
+pub const BAR_HEIGHT: f32 = 40.;
+/// Height of a side panel's header.
+pub const PANEL_HEADER_HEIGHT: f32 = 44.;
+
+/// The window's background, which every screen is drawn on. It is the only
+/// thing painted in the chrome colour: that may be see-through, and two layers
+/// of it would be denser than one.
+pub fn window_frame(cx: &App) -> Div {
     let t = tokens(cx);
-    v_flex()
-        .size_full()
-        .bg(t.bg_app)
-        .text_color(t.text)
-        .body()
-        .child(
-            TitleBar::new()
-                .bg(t.bg_app)
-                .border_color(t.bg_app)
-                .child(div().body_strong().child(title)),
-        )
+    v_flex().size_full().bg(t.chrome).text_color(t.text).body()
+}
+
+/// The title bar. It must not be part of a cached view: GPUI forgets the
+/// window buttons and the drag area of a view it replays.
+pub fn title_bar() -> TitleBar {
+    TitleBar::new()
+        .h(px(BAR_HEIGHT))
+        .bg(transparent_black())
+        .border_color(transparent_black())
+}
+
+/// A screen that is only a message: the app's name over `body`.
+pub fn message_frame(body: impl IntoElement, cx: &App) -> Div {
+    window_frame(cx)
+        .child(title_bar().child(div().body_medium().child("takt")))
         .child(div().flex_1().min_h_0().child(body))
+}
+
+/// A card that floats over the window: details, the palette, settings. What
+/// is under it gets no clicks, and shows through as frosted glass unless the
+/// window is opaque. It must not scroll itself, or the glass scrolls with it.
+pub fn floating_card(cx: &App) -> Div {
+    let t = tokens(cx);
+    let shade = |y: f32, blur: f32, alpha: f32| BoxShadow {
+        color: black().opacity(if t.dark { alpha * 2.2 } else { alpha }),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    };
+    v_flex()
+        .occlude()
+        .rounded(px(RADIUS_LG))
+        .border_1()
+        .border_color(t.border)
+        .map(|card| {
+            if t.glass.a < 1. {
+                card.child(glass::pane(RADIUS_LG - 1., &t))
+            } else {
+                card.bg(t.bg_raised)
+            }
+        })
+        .shadow(vec![shade(1., 3., 0.08), shade(12., 32., 0.16)])
 }
 
 pub fn icon(name: IconName, color: Hsla) -> Icon {
@@ -91,24 +131,18 @@ pub fn key_hint(key: &'static str, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(RADIUS_SM))
-        .border_1()
-        .border_color(t.border)
+        .bg(t.bg_hover)
         .micro()
         .text_color(t.text_tertiary)
         .child(key)
 }
 
-/// The track a row of [`segment`]s sits in.
-pub fn segmented(cx: &App) -> Div {
-    h_flex()
-        .flex_none()
-        .h(px(CONTROL_HEIGHT))
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(RADIUS_MD))
-        .bg(tokens(cx).bg_hover)
+/// A row of [`segment`]s.
+pub fn segmented() -> Div {
+    h_flex().flex_none().gap(px(2.))
 }
 
+/// One of a few choices: a small rounded tab, filled when it is the chosen one.
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -118,20 +152,17 @@ pub fn segment(
     let t = tokens(cx);
     Button::new(id)
         .ghost()
-        .small()
+        .xsmall()
         .label(label)
         .h(px(24.))
         .px(px(9.))
-        .rounded(px(5.))
-        .border_1()
+        .rounded(px(RADIUS_MD))
+        .text_size(rems(0.8))
         .font_weight(FontWeight::MEDIUM)
         .selected(chosen)
         .map(|button| {
             if chosen {
-                button
-                    .bg(t.bg_control)
-                    .border_color(t.border)
-                    .text_color(t.text)
+                button.bg(t.bg_selected).text_color(t.text)
             } else {
                 button.text_color(t.text_tertiary)
             }

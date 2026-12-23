@@ -174,9 +174,10 @@ pub fn ask(
         focus: cx.focus_handle(),
         took_focus: false,
     });
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let (answered, dismissed) = (answered.clone(), dismissed.clone());
         dialog
+            .bg(tokens(cx).popover)
             .title(title.clone())
             .w(px(400.))
             .child(prompt.clone())
