@@ -1,12 +1,13 @@
 //! The quick-add card driven through a headless window: a line typed in,
 //! the write sent to sync out, and what the calendar shows meanwhile.
 
-use chrono::{Datelike as _, NaiveDate, TimeDelta, Utc, Weekday};
+use chrono::{Datelike as _, NaiveDate, TimeDelta, Weekday};
 use gpui_kit::TestAppContext;
 use serde_json::{Value, json};
 use takt_google::model::{Item, TaskListFields};
 use takt_sync::{Command, TaskOp, WriteError, WriteOp};
 
+use crate::clock;
 use crate::quick::{Kind, Mode};
 use crate::ui::composer::Composer;
 use crate::ui::editing::Preview;
@@ -276,7 +277,7 @@ fn delete_in_a_menu_leaves_out_what_the_pill_read(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_menu_for_the_calendar_writes_its_word(cx: &mut TestAppContext) {
-    let rig = Rig::open(ViewKind::Week, &[lunch(Utc::now().date_naive())], cx);
+    let rig = Rig::open(ViewKind::Week, &[lunch(clock::now().date_naive())], cx);
     rig.press("c", cx);
     rig.input("Lunch", cx);
     rig.press("alt-c", cx);
@@ -366,7 +367,7 @@ fn gym(day: NaiveDate, id: &str) -> Value {
 
 #[gpui_kit::test]
 fn tab_takes_the_first_suggestion_from_the_past(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let past: Vec<Value> = (1..=4)
         .map(|n| gym(today - TimeDelta::days(n * 9), &format!("gym{n}")))
         .collect();
@@ -409,7 +410,7 @@ fn tab_takes_the_first_suggestion_from_the_past(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_word_is_finished_from_the_calendars_and_the_places_used_before(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let past: Vec<Value> = (1..=2)
         .map(|n| gym(today - TimeDelta::days(n * 3), &format!("gym{n}")))
         .collect();
@@ -438,7 +439,7 @@ fn a_word_is_finished_from_the_calendars_and_the_places_used_before(cx: &mut Tes
 
 #[gpui_kit::test]
 fn enter_in_a_list_of_words_picks_one_and_does_not_create(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[gym(today - TimeDelta::days(3), "g")], cx);
     rig.press("c", cx);
     rig.input("Run at pu", cx);

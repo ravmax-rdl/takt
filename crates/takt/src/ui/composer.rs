@@ -20,6 +20,7 @@ use gpui_kit::*;
 use serde_json::Value;
 use takt_store::{Store, StoreError};
 
+use crate::clock;
 use crate::draft::{DraftTime, EventDraft};
 use crate::entry::{format_date, format_minutes, format_time};
 use crate::habits::{self, Choice, History, Suggestion, Trigger, Words};
@@ -196,7 +197,7 @@ pub(super) struct Composer {
 
 fn read_history(db: &Path, tz: Tz) -> Result<History, StoreError> {
     let store = Store::open_read_only(db)?;
-    let since = Utc::now() - TimeDelta::days(PAST_DAYS);
+    let since = clock::now() - TimeDelta::days(PAST_DAYS);
     Ok(History::new(
         &store.past_events(since, 4000)?,
         &store.tasks_all()?,
@@ -350,14 +351,14 @@ impl Composer {
     }
 
     fn today(&self) -> NaiveDate {
-        Utc::now().with_timezone(&self.setup.tz).date_naive()
+        clock::now().with_timezone(&self.setup.tz).date_naive()
     }
 
     fn defaults(&self) -> Defaults {
         Defaults {
             tz: self.setup.tz,
             today: self.today(),
-            now: Utc::now().with_timezone(&self.setup.tz).time(),
+            now: clock::now().with_timezone(&self.setup.tz).time(),
             usual: self.setup.usual,
         }
     }

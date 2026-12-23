@@ -7,10 +7,10 @@
 use std::path::PathBuf;
 
 use async_channel::Receiver;
-use chrono::Utc;
 use gpui_kit::*;
 
 use crate::agenda::RowKey;
+use crate::clock;
 use crate::config::ReminderSettings;
 use crate::reminders::service::{self, ServiceOptions};
 use crate::tray::{self, Tray, TrayAction};
@@ -135,7 +135,7 @@ pub fn install(cx: &mut App, options: ShellOptions) {
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(2))
                 .await;
-            cx.update(|cx| service::show_test_notification(Utc::now(), cx));
+            cx.update(|cx| service::show_test_notification(clock::now(), cx));
         }));
     }
     cx.set_global(Shell {
