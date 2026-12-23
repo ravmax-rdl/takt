@@ -926,6 +926,10 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A mode is reading busy time of its own.
+        if self.in_mode() {
+            return;
+        }
         let settings = settings(cx);
         let Some((title, minutes)) = self.tasks.read(cx).block_of(&task, settings.block_minutes)
         else {
@@ -1204,16 +1208,9 @@ impl MainView {
         if text.is_empty() {
             return self.notice("Pick some free time first.", window, cx);
         }
-        let slots = text.lines().count().saturating_sub(1);
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.leave_mode(window, cx);
-        window.push_notification(
-            Notification::success(format!(
-                "Copied your free time, {slots} {}.",
-                if slots == 1 { "line" } else { "lines" }
-            )),
-            cx,
-        );
+        window.push_notification(Notification::success("Copied your free time."), cx);
     }
 
     // ---- Presses and drags the grid hands over ----
