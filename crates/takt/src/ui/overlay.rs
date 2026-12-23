@@ -1,7 +1,9 @@
 //! What covers the window for a moment: the palette (Ctrl+K), the settings
 //! (Ctrl+,) and the shortcuts (?). One at a time, over everything but the window's own buttons.
 
+use chrono::Utc;
 use gpui_kit::component::h_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::keys::{OpenPalette, OpenSettings, OpenShortcuts, ToggleSidebar};
@@ -9,8 +11,10 @@ use crate::ui::controls::BAR_HEIGHT;
 use crate::ui::look;
 use crate::ui::main_view::MainView;
 use crate::ui::palette::Palette;
+use crate::ui::entry_card::EntryCard;
 use crate::ui::settings_panel::SettingsPanel;
 use crate::ui::shortcuts::Shortcuts;
+use crate::ui::start_box::{MAX_RECENT, NowEvent, StartBox};
 
 /// Room left for the window's buttons, which must work with an overlay open:
 /// three as wide as gpui-kit's title bar is high, or macOS' traffic lights.
@@ -27,6 +31,10 @@ enum Shown {
     Palette(Entity<Palette>),
     Settings(Entity<SettingsPanel>),
     Shortcuts(Entity<Shortcuts>),
+    /// What are you working on?
+    Start(Entity<StartBox>),
+    /// One tracked entry, to change.
+    Entry(Entity<EntryCard>),
 }
 
 impl MainView {
@@ -72,6 +80,97 @@ impl MainView {
             _closed,
         });
         cx.notify();
+    }
+
+    /// Asks what to track.
+    pub(crate) fn open_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let return_to = self.focus_to_restore(window, cx);
+        let main = cx.entity().downgrade();
+        let model = self.model.read(cx);
+        let (tz, use_24h) = (model.tz, model.snapshot.use_24h);
+        let db = model.db().to_path_buf();
+        let now = Utc::now();
+        let today = now.with_timezone(&tz).date_naive();
+        // The event on now: a small read of today's events.
+        let current = takt_store::Store::open_read_only(&db)
+            .and_then(|store| {
+                store.occurrences(
+                    &takt_store::local_days(today, today + chrono::TimeDelta::days(1), tz),
+                    tz,
+                )
+            })
+            .map_err(|error| tracing::error!(%error, "cannot read today's events"))
+            .unwrap_or_default();
+        let calendars = self.time_calendars(cx);
+        let now_event = crate::tracked::happening_now(&current, now).map(|o| {
+            let color = calendars
+                .iter()
+                .find(|c| c.account_id == o.account_id && c.calendar_id == o.calendar_id)
+                .map(|c| c.color);
+            let clock = |when: takt_store::When| match when {
+                takt_store::When::At(at) => {
+                    crate::entry::format_time(at.with_timezone(&tz).time(), use_24h)
+                }
+                takt_store::When::Date(_) => String::new(),
+            };
+            NowEvent {
+                new: crate::tracked::entry_for_event(o, color),
+                color: color.unwrap_or(crate::agenda::DEFAULT_COLOR),
+                when: format!("{}–{}", clock(o.start), clock(o.end)),
+            }
+        });
+        let recent = self.time.tracker.read(cx).recent(MAX_RECENT);
+        let names = calendars
+            .iter()
+            .map(|c| (c.account_id.clone(), c.calendar_id.clone(), c.name.clone(), c.color))
+            .collect();
+        let start = cx.new(|cx| StartBox::new(main, now_event, recent, names, window, cx));
+        let _closed = cx.subscribe_in(&start, window, |this, _, _: &DismissEvent, window, cx| {
+            this.close_overlay(window, cx)
+        });
+        self.overlay = Some(Overlay {
+            shown: Shown::Start(start),
+            return_to,
+            _closed,
+        });
+        cx.notify();
+    }
+
+    /// The card of one tracked entry.
+    pub(crate) fn open_entry_card(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.time.tracker.read(cx).get(id) else {
+            return;
+        };
+        let return_to = self.focus_to_restore(window, cx);
+        let main = cx.entity().downgrade();
+        let tracker = self.time.tracker.clone();
+        let model = self.model.read(cx);
+        let (tz, use_24h) = (model.tz, model.snapshot.use_24h);
+        let calendars = self.time_calendars(cx);
+        let color = self.entry_color(&entry, cx);
+        let card = cx.new(|cx| {
+            EntryCard::new(main, tracker, entry, color, &calendars, tz, use_24h, window, cx)
+        });
+        let _closed = cx.subscribe_in(&card, window, |this, _, _: &DismissEvent, window, cx| {
+            this.close_overlay(window, cx)
+        });
+        self.overlay = Some(Overlay {
+            shown: Shown::Entry(card),
+            return_to,
+            _closed,
+        });
+        cx.notify();
+    }
+
+    /// Puts the caret in the title of the card that is open.
+    pub(crate) fn focus_card_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Overlay {
+            shown: Shown::Entry(card),
+            ..
+        }) = &self.overlay
+        {
+            card.update(cx, |card, cx| card.focus_title(window, cx));
+        }
     }
 
     pub(super) fn toggle_shortcuts(
@@ -156,7 +255,11 @@ impl MainView {
             Shown::Palette(palette) => (palette.clone().into(), (height * 0.14).max(BAR_HEIGHT)),
             Shown::Settings(panel) => (panel.clone().into(), BAR_HEIGHT + 8.),
             Shown::Shortcuts(sheet) => (sheet.clone().into(), BAR_HEIGHT + 8.),
+            Shown::Start(start) => (start.clone().into(), (height * 0.14).max(BAR_HEIGHT)),
+            Shown::Entry(card) => (card.clone().into(), BAR_HEIGHT + 8.),
         };
+        // The card of an entry hangs under the pill, at the right.
+        let at_right = matches!(overlay.shown, Shown::Entry(_));
         // Takes every click beside the card, and closes on one.
         let backdrop = || {
             div().absolute().occlude().on_mouse_down(
@@ -190,7 +293,8 @@ impl MainView {
                         .right_0()
                         .px_4()
                         .items_start()
-                        .justify_center()
+                        .when(at_right, |row| row.justify_end())
+                        .when(!at_right, |row| row.justify_center())
                         .child(card),
                 )
                 .into_any_element(),

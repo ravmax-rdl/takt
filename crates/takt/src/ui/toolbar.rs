@@ -115,6 +115,16 @@ pub fn render(
                 let _ = this.update(cx, |view, cx| view.toggle_tasks(window, cx));
             })
     };
+    let timesheet = {
+        let this = this.clone();
+        icon_button("toggle-timesheet", IconName::Timer, "Timesheet (Shift+T)")
+            .text_color(t.text_tertiary)
+            .selected(main.timesheet_visible())
+            .on_click(move |_, window, cx| {
+                let _ = this.update(cx, |view, cx| view.toggle_timesheet(window, cx));
+            })
+    };
+    let running = main.running_entry(cx).is_some();
     let views = segmented().children(ViewKind::ALL.into_iter().map(|kind| {
         let this = this.clone();
         let label = if narrow {
@@ -169,6 +179,8 @@ pub fn render(
         )
         .child(clickable(today))
         .child(div().flex_1())
+        // The timer that runs. It ticks on its own, apart from this bar.
+        .when(running, |row| row.child(main.time.pill.clone()))
         .child(clickable(views))
         .child(
             h_flex()
@@ -176,7 +188,8 @@ pub fn render(
                 .occlude()
                 .gap_1()
                 .child(search)
-                .child(tasks),
+                .child(tasks)
+                .child(timesheet),
         )
         .into_any_element()
 }

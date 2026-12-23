@@ -6,6 +6,8 @@ mod detail_panel;
 pub mod editing;
 #[cfg(test)]
 mod editing_tests;
+mod entry_card;
+mod entry_form;
 pub mod editor;
 mod event_menu;
 /// Public for the demo example.
@@ -30,6 +32,7 @@ mod settings_panel;
 mod shell_hooks;
 mod shortcuts;
 mod sidebar;
+mod start_box;
 pub mod status;
 mod task_chips;
 pub mod tasks_panel;
@@ -37,8 +40,17 @@ pub mod tasks_panel;
 mod tasks_tests;
 mod tasks_view;
 pub mod theme;
+mod time_drag;
 mod time_grid;
+mod time_lane;
+#[cfg(test)]
+mod time_tests;
+mod time_writes;
+mod timer_pill;
+mod timesheet;
+mod timing;
 mod toolbar;
+pub mod tracker;
 
 pub use app_view::AppView;
 pub use main_view::MainView;

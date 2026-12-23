@@ -41,7 +41,10 @@ gpui_kit::actions!(
         CopyEvent,
         ZoomIn,
         ZoomOut,
-        ZoomReset
+        ZoomReset,
+        ToggleTimer,
+        ToggleCompare,
+        ToggleTimesheet
     ]
 );
 
@@ -101,6 +104,15 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Time",
+        &[
+            ("S", "Start or stop the timer"),
+            ("Shift T", "Timesheet"),
+            ("Y", "Plan beside tracked time"),
+            ("Del", "Delete the tracked block selected"),
+        ],
+    ),
+    (
         "Tasks",
         &[
             ("J K", "Next, previous task"),
@@ -146,6 +158,17 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("secondary-+", ZoomIn, Some(CONTEXT)),
         KeyBinding::new("secondary--", ZoomOut, Some(CONTEXT)),
         KeyBinding::new("secondary-0", ZoomReset, Some(CONTEXT)),
+        // Tracked time. The timer's key also works in the tasks panel, where
+        // it tracks the task selected.
+        KeyBinding::new("s", ToggleTimer, Some(CONTEXT)),
+        KeyBinding::new("s", ToggleTimer, Some(crate::ui::tasks_panel::TASKS_LIST_CONTEXT)),
+        KeyBinding::new("y", ToggleCompare, Some(CONTEXT)),
+        KeyBinding::new("shift-t", ToggleTimesheet, Some(CONTEXT)),
+        KeyBinding::new(
+            "shift-t",
+            ToggleTimesheet,
+            Some(crate::ui::tasks_panel::TASKS_LIST_CONTEXT),
+        ),
         KeyBinding::new("delete", DeleteEvent, Some(CONTEXT)),
         KeyBinding::new("backspace", DeleteEvent, Some(CONTEXT)),
         // The editor. A focused input has its own Escape and Enter bindings,

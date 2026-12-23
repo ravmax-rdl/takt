@@ -36,6 +36,7 @@ use crate::ui::panes::{Pane, PaneKind};
 use crate::ui::sidebar::SIDEBAR_WIDTH;
 use crate::ui::tasks_panel::{self, TasksPanel, ToggleTasks};
 use crate::ui::theme::{RADIUS_LG, tokens};
+use crate::ui::timing::{TimeUi, TIME_WRITE_BASE};
 use crate::ui::{glass, month_grid, time_grid};
 use crate::view::ViewKind;
 
@@ -91,6 +92,8 @@ pub struct MainView {
     pub(super) tasks_open: bool,
     /// The palette or the settings, over everything else.
     pub(super) overlay: Option<Overlay>,
+    /// The timer, the timesheet and the tracked time on the calendar.
+    pub(super) time: TimeUi,
     /// The menu a right click opened.
     pub(super) menu: Option<OpenMenu>,
     /// What each part of the window is drawn by; see [`Pane`].
@@ -178,6 +181,7 @@ impl MainView {
             week_start: settings.week_start,
             view: settings.default_view,
         };
+        let time = TimeUi::new(&db, tz, window, cx);
         let tasks = cx.new(|cx| TasksPanel::new(db.clone(), commands.clone(), tz, window, cx));
         let model = cx.new(|cx| CalendarModel::new(db, options, today, cx));
         let delegate = AgendaDelegate {
@@ -196,7 +200,9 @@ impl MainView {
                     ModelEvent::Reloaded => this.on_reloaded(window, cx),
                     ModelEvent::TasksChanged => this.tasks.update(cx, |panel, cx| panel.reload(cx)),
                     ModelEvent::WriteDone { id, result } => {
-                        if !this.on_task_write_done(*id, result, window, cx) {
+                        if *id >= TIME_WRITE_BASE {
+                            this.on_time_write_done(*id, result, window, cx);
+                        } else if !this.on_task_write_done(*id, result, window, cx) {
                             this.on_write_done(*id, result, window, cx)
                         }
                     }
@@ -284,6 +290,7 @@ impl MainView {
             tasks,
             tasks_open: false,
             overlay: None,
+            time,
             menu: None,
             bar,
             sidebar,
@@ -719,6 +726,9 @@ impl MainView {
     }
 
     fn on_delete_event(&mut self, _: &DeleteEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.delete_selected_entry(window, cx) {
+            return;
+        }
         if let Some(event) = self.target_event(cx) {
             self.delete_event(event, window, cx);
         }
@@ -859,10 +869,11 @@ impl MainView {
             self.grid_scroll.set_offset(point(px(0.), px(-top.max(0.))));
             self.scroll_pending = false;
         }
-        let model = self.model.read(cx);
-        let snapshot = &model.snapshot;
         let this = cx.entity().downgrade();
-        let state = self.grid_state(&this, window, cx);
+        let tracked = self.tracked_layer(cx);
+        let mut state = self.grid_state(&this, window, cx);
+        state.tracked = Some(&tracked);
+        let snapshot = &self.model.read(cx).snapshot;
         if snapshot.view == ViewKind::Month {
             let height = f32::from(window.viewport_size().height)
                 - BAR_HEIGHT
@@ -905,6 +916,8 @@ impl MainView {
             EDITOR_WIDTH
         } else if self.tasks_open {
             tasks_panel::PANEL_WIDTH
+        } else if self.timesheet_visible() {
+            crate::ui::timesheet::PANEL_WIDTH
         } else {
             0.
         };
@@ -926,6 +939,7 @@ impl MainView {
             drag: self.drag.as_ref(),
             time_area: &self.time_area,
             day_area: &self.day_area,
+            tracked: None,
         }
     }
 
@@ -1021,10 +1035,13 @@ impl Render for MainView {
         )
         .absolute()
         .size_0();
-        // One panel at a time: the editor, else the tasks.
+        // One panel at a time: the editor, else the tasks, else the timesheet.
         let side: Option<AnyView> = match &self.editor {
             Some(editor) => Some(editor.clone().into()),
-            None => self.tasks_visible().then(|| self.tasks.clone().into()),
+            None if self.tasks_visible() => Some(self.tasks.clone().into()),
+            None => self
+                .timesheet_visible()
+                .then(|| self.time.sheet.clone().into()),
         };
         let joined = side.is_some();
         // The calendar's surface. With a side panel its right edge is the
@@ -1046,7 +1063,8 @@ impl Render for MainView {
             .child(div().flex_1().min_h_0().w_full().child(self.calendar(cx)))
             .children(self.details(cx))
             // At the bottom: notifications cover the top right corner.
-            .children(unfinished_bar);
+            .children(unfinished_bar)
+            .children(self.away_card(cx));
         // The editor sits beside this context, not inside it: its inputs must
         // not trigger the single-letter keys.
         let main = h_flex()
@@ -1101,7 +1119,11 @@ impl Render for MainView {
             .on_action(cx.listener(Self::toggle_palette))
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(Self::on_toggle_timer))
+            .on_action(cx.listener(Self::on_toggle_compare))
+            .on_action(cx.listener(Self::on_toggle_timesheet))
             .child(pointer_events)
+            .child(self.time_pointer_events(cx))
             .child(
                 title_bar().child(
                     div()

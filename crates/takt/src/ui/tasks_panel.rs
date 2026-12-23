@@ -84,6 +84,8 @@ pub fn bind(cx: &mut App) {
 pub enum TasksEvent {
     /// Escape or `g` in the panel: the owner hides it.
     Close,
+    /// Track the time spent on this task.
+    StartTimer(TaskRef, String),
 }
 
 /// What a write was for, kept until sync answers it.
@@ -994,6 +996,7 @@ impl TasksPanel {
             })
         };
         let (edit, sub, delete) = (task.task.clone(), task.task.clone(), task.task.clone());
+        let (track, title) = (task.task.clone(), task.title.clone());
         let delete_id = eid(format!("task-delete-{id}"));
         h_flex()
             .w_full()
@@ -1007,6 +1010,14 @@ impl TasksPanel {
                         this.start_edit(edit.clone(), window, cx)
                     })),
             )
+            .when(!task.done, |row| {
+                row.child(
+                    small_icon_button(eid(format!("task-timer-{id}")), IconName::Play, "Start timer (S)")
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(TasksEvent::StartTimer(track.clone(), title.clone()))
+                        })),
+                )
+            })
             .when(!task.done && task.depth == 0, |row| {
                 row.child(
                     small_icon_button(

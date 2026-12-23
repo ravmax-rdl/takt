@@ -20,6 +20,7 @@ use crate::ui::grid_common::{
 };
 use crate::ui::task_chips::{self, TaskDays};
 use crate::ui::theme::{RADIUS_LG, RADIUS_SM, TextStyles as _, Tokens, tokens};
+use crate::ui::time_lane;
 
 /// Height of the strip at a block's bottom edge that resizes it.
 const RESIZE_HANDLE: f32 = 6.;
@@ -553,13 +554,17 @@ fn day_column(
     let is_selected = |block: &&TimedBlock| state.selected == Some(&block.chip.key);
     // One layer per level, the lowest first, so what lies on top is drawn on
     // top. The selected event comes last, in front of whatever covered it.
+    // Tracked time leaves room at the right for itself.
+    let inset = state
+        .tracked
+        .map_or_else(|| px(0.).into(), |tracked| tracked.plan_inset(date));
     let layer = |level: usize| {
         div()
             .absolute()
             .top_0()
             .bottom_0()
             .left(px(level.min(MAX_INDENTS) as f32 * STACK_INDENT))
-            .right_0()
+            .right(inset)
     };
     let in_view = |block: &&TimedBlock| block.top < seen.end && block.bottom > seen.start;
     let levels = day.blocks.iter().map(|b| b.slot.level + 1).max();
@@ -632,6 +637,7 @@ fn day_column(
                 .child(block_element(block, date, state, t))
         }))
         .children(state.drag.and_then(|drag| ghost(drag, date, state, t)))
+        .children(time_lane::column_layers(date, seen, state, t))
         .into_any_element()
 }
 

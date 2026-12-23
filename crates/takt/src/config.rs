@@ -203,6 +203,66 @@ pub fn load_reminder_settings(path: &Path) -> ReminderSettings {
     }
 }
 
+/// The optional `[time]` section of config.toml.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeSettings {
+    /// Tracked times are moved to the nearest multiple of this many minutes
+    /// when they are added to a calendar. 0 keeps them exact.
+    pub round_minutes: u32,
+    /// Minutes without input, while a timer runs, after which takt asks what
+    /// to do with the time away. 0 turns the question off.
+    pub idle_minutes: u32,
+}
+
+impl Default for TimeSettings {
+    fn default() -> Self {
+        Self {
+            round_minutes: 5,
+            idle_minutes: 10,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct TimeFile {
+    #[serde(default)]
+    time: TimeSection,
+}
+
+#[derive(Deserialize, Default)]
+struct TimeSection {
+    round_minutes: Option<u32>,
+    idle_minutes: Option<u32>,
+}
+
+/// Reads `[time]`. A missing file or section gives the defaults; a value of
+/// the wrong type is logged and the defaults are used.
+pub fn load_time_settings(path: &Path) -> TimeSettings {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return TimeSettings::default();
+    };
+    match toml::from_str::<TimeFile>(&text) {
+        Ok(file) => {
+            let (section, default) = (file.time, TimeSettings::default());
+            TimeSettings {
+                // Past two hours a step stops being rounding.
+                round_minutes: section
+                    .round_minutes
+                    .unwrap_or(default.round_minutes)
+                    .min(120),
+                idle_minutes: section
+                    .idle_minutes
+                    .unwrap_or(default.idle_minutes)
+                    .min(24 * 60),
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "cannot read [time] from config.toml");
+            TimeSettings::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,6 +411,24 @@ week_start = \"monday\"
                 late_minutes: 5,
             }
         );
+    }
+
+    #[test]
+    fn time_settings_are_read_with_limits() {
+        let (_dir, path) = write("");
+        assert_eq!(load_time_settings(&path), TimeSettings::default());
+        let (_dir, path) = write("[time]\nround_minutes = 0\nidle_minutes = 3\n");
+        assert_eq!(
+            load_time_settings(&path),
+            TimeSettings {
+                round_minutes: 0,
+                idle_minutes: 3
+            }
+        );
+        let (_dir, path) = write("[time]\nround_minutes = 1000\n");
+        assert_eq!(load_time_settings(&path).round_minutes, 120);
+        let (_dir, path) = write("[time]\nround_minutes = \"five\"\n");
+        assert_eq!(load_time_settings(&path), TimeSettings::default());
     }
 
     #[test]

@@ -12,6 +12,8 @@ pub enum TrayAction {
     /// The menu's "Open takt", or a left click on the icon.
     Open,
     NewEvent,
+    /// Start the timer, or stop the one that runs.
+    ToggleTimer,
     SyncNow,
     Quit,
 }
@@ -23,10 +25,28 @@ pub const AVAILABLE: bool = cfg!(any(windows, target_os = "macos"));
 pub struct Tray {
     #[cfg(any(windows, target_os = "macos"))]
     _icon: tray_icon::TrayIcon,
+    #[cfg(any(windows, target_os = "macos"))]
+    timer: tray_icon::menu::MenuItem,
+}
+
+impl Tray {
+    /// Says in the tooltip what the timer is doing, and names the menu item
+    /// for what it would do.
+    pub fn set_timer(&self, tooltip: &str, running: bool) {
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let _ = self._icon.set_tooltip(Some(tooltip));
+            self.timer
+                .set_text(if running { "Stop timer" } else { "Start timer" });
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = (tooltip, running);
+    }
 }
 
 const OPEN: &str = "takt.open";
 const NEW_EVENT: &str = "takt.new-event";
+const TIMER: &str = "takt.timer";
 const SYNC_NOW: &str = "takt.sync-now";
 const QUIT: &str = "takt.quit";
 
@@ -35,6 +55,7 @@ pub fn action_for_menu_id(id: &str) -> Option<TrayAction> {
     match id {
         OPEN => Some(TrayAction::Open),
         NEW_EVENT => Some(TrayAction::NewEvent),
+        TIMER => Some(TrayAction::ToggleTimer),
         SYNC_NOW => Some(TrayAction::SyncNow),
         QUIT => Some(TrayAction::Quit),
         _ => None,
@@ -54,7 +75,7 @@ mod imp {
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    use super::{NEW_EVENT, OPEN, QUIT, SYNC_NOW, Tray, TrayAction, action_for_menu_id};
+    use super::{NEW_EVENT, OPEN, QUIT, SYNC_NOW, TIMER, Tray, TrayAction, action_for_menu_id};
 
     const ICON: &[u8] = include_bytes!("../assets/tray.png");
 
@@ -76,11 +97,13 @@ mod imp {
             let menu = Menu::new();
             let open = MenuItem::with_id(OPEN, "Open takt", true, None);
             let new_event = MenuItem::with_id(NEW_EVENT, "New event", true, None);
+            let timer = MenuItem::with_id(TIMER, "Start timer", true, None);
             let sync_now = MenuItem::with_id(SYNC_NOW, "Sync now", true, None);
             let quit = MenuItem::with_id(QUIT, "Quit", true, None);
             menu.append_items(&[
                 &open,
                 &new_event,
+                &timer,
                 &sync_now,
                 &PredefinedMenuItem::separator(),
                 &quit,
@@ -113,7 +136,7 @@ mod imp {
                 .with_icon(icon()?)
                 .build()
                 .map_err(|e| e.to_string())?;
-            Ok(Tray { _icon: icon })
+            Ok(Tray { _icon: icon, timer })
         })();
         match built {
             Ok(tray) => Some(tray),
@@ -144,6 +167,7 @@ mod tests {
     fn menu_ids_map_to_actions() {
         assert_eq!(action_for_menu_id(OPEN), Some(TrayAction::Open));
         assert_eq!(action_for_menu_id(NEW_EVENT), Some(TrayAction::NewEvent));
+        assert_eq!(action_for_menu_id(TIMER), Some(TrayAction::ToggleTimer));
         assert_eq!(action_for_menu_id(SYNC_NOW), Some(TrayAction::SyncNow));
         assert_eq!(action_for_menu_id(QUIT), Some(TrayAction::Quit));
         assert_eq!(action_for_menu_id("other"), None);

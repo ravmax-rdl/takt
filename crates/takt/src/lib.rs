@@ -7,6 +7,7 @@ pub mod detail;
 pub mod draft;
 pub mod entry;
 pub mod grid;
+pub mod idle;
 pub mod keys;
 pub mod layout;
 pub mod logging;
@@ -18,6 +19,8 @@ pub mod series;
 pub mod shell;
 pub mod single_instance;
 pub mod tasks;
+pub mod time_demo;
+pub mod tracked;
 pub mod tray;
 pub mod ui;
 pub mod view;
@@ -39,6 +42,7 @@ pub fn run() {
     let _log_guard = logging::init(&paths.log_dir);
     let config = config::load(&paths.config_file);
     let reminder_settings = config::load_reminder_settings(&paths.config_file);
+    let time_settings = config::load_time_settings(&paths.config_file);
     // A second takt would start a second sync on the same cache: ask the
     // running one to show its window instead.
     let show_requests = match single_instance::acquire(&single_instance::name_for_user()) {
@@ -67,6 +71,7 @@ pub fn run() {
             cx,
         );
         keys::bind(cx);
+        cx.set_global(time_settings);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
             window_min_size: Some(ui::MIN_WINDOW_SIZE),

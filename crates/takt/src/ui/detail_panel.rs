@@ -47,6 +47,7 @@ fn head(
     t: &Tokens,
 ) -> Div {
     let (edit, delete, close) = (this.clone(), this.clone(), this.clone());
+    let timer = this.clone();
     h_flex()
         .w_full()
         .gap(px(2.))
@@ -69,6 +70,19 @@ fn head(
                 .caption_medium()
                 .text_color(t.text_tertiary)
                 .child(place),
+        )
+        .child(
+            small_icon_button("detail-timer", IconName::Play, "Start timer (S)")
+                .text_color(t.text_tertiary)
+                .on_click(move |_, window, cx| {
+                    let _ = timer.update(cx, |view, cx| {
+                        if let Some(event) = view.shown_event(cx) {
+                            view.start_timer_for_event(&event, window, cx);
+                        } else {
+                            view.start_timer_for_shown_task(window, cx);
+                        }
+                    });
+                }),
         )
         .when(writable, |row| {
             row.child(

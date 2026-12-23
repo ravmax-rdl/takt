@@ -698,6 +698,7 @@ fn main() {
     let db = dir.path().join("takt.sqlite3");
     seed(&db, notify);
     seed_tasks(&db);
+    takt::time_demo::seed(&db, Utc::now());
     let data_dir = dir.path().to_path_buf();
     takt::ui::icons::application().run(move |cx| {
         gpui_kit::init(cx);
