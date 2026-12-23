@@ -2,6 +2,7 @@
 
 pub mod agenda;
 pub mod appearance;
+pub mod calls;
 pub mod config;
 pub mod detail;
 pub mod draft;
@@ -11,6 +12,7 @@ pub mod keys;
 pub mod layout;
 pub mod logging;
 pub mod model;
+pub mod next_up;
 pub mod reminders;
 pub mod rule;
 pub mod search;
