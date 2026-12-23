@@ -6,7 +6,7 @@ Three features that share one piece of logic: the free time of a working day.
 
 - **Drag a task onto the hours.** A press on a task in the panel or on a task chip above the grid becomes a drag after 4 px. Over the day or week hours a ghost block of the task's length follows the pointer, snapped to 15 minutes. Dropping creates an event in the account's calendar that the last block went to, else its primary one. The event carries `extendedProperties.private.takt_task` and `takt_list`, so the panel can show "Thu 14:00" under the task. Clicking that goes to the event.
 - **`b` on a task** puts it into the earliest free slot (14 days ahead) that holds it whole, and says where in a notification.
-- **Plan my day** (`Shift+P`). Proposals are drawn dashed in the accent; a bar at the bottom of the calendar says "4 tasks · 3h 15m. Tax return did not fit." Add sends one `events.insert` per proposal, a failed one is named and stays, and the rest are kept.
+- **Plan my day** (`Shift+P`). It starts on the first day with working time left: today, or after hours the next working day. Proposals are drawn dashed in the accent; a bar at the bottom of the calendar says "4 tasks · 3h 15m. Tax return did not fit." Add sends one `events.insert` per proposal, a failed one is named and stays, and the rest are kept.
 - **Share free time** (`f`). Free slots light up; a click takes or leaves one, a drag adds a stretch. A card shows the text that Enter copies.
 
 ## How it is built
