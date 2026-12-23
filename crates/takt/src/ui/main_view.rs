@@ -866,7 +866,6 @@ impl Render for MainView {
                 &this,
                 cx,
             ))
-            .children(unfinished_bar)
             .child(
                 h_flex()
                     .flex_1()
@@ -883,7 +882,9 @@ impl Render for MainView {
                             cx,
                         ))
                     }),
-            );
+            )
+            // At the bottom: notifications cover the top right corner.
+            .children(unfinished_bar);
         // The editor sits beside this context, not inside it: its inputs must
         // not trigger the single-letter keys.
         let main = h_flex()

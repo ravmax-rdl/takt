@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike as _, Utc};
 use chrono_tz::Tz;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex};
@@ -25,11 +26,13 @@ use crate::entry::next_half_hour;
 use crate::grid::Chip;
 use crate::model::Snapshot;
 use crate::series::{self, Edit, Facts, Occurrence, Scope, SeriesOf};
+use crate::ui::controls::{ghost_button, icon, primary_button};
 use crate::ui::editor::{
     CalendarChoice, EditorEvent, EditorSetup, EventEditor, Existing, SaveRequest,
 };
 use crate::ui::main_view::{MainView, find_chip};
 use crate::ui::scope_prompt::{self, Dismissed, Picked, PromptSetup};
+use crate::ui::theme::tokens;
 use crate::ui::time_grid::HOUR_HEIGHT;
 use crate::view::ViewKind;
 
@@ -868,29 +871,29 @@ impl MainView {
     /// The bar above the status bar while a split waits to be finished.
     pub(super) fn unfinished_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.unfinished.is_some().then(|| {
+            let t = tokens(cx);
             h_flex()
                 .id("unfinished")
-                .px_3()
-                .py_1()
-                .gap_2()
+                .w_full()
+                .flex_none()
+                .pl(px(16.))
+                .pr(px(12.))
+                .py(px(8.))
+                .gap(px(8.))
                 .items_center()
-                .text_sm()
-                .child(div().flex_1().child(
+                .border_t_1()
+                .border_color(t.border)
+                .child(icon(IconName::TriangleAlert, t.danger))
+                .child(div().flex_1().min_w_0().child(
                     "A change to a repeating event stopped half way: both the old and the new series exist.",
                 ))
                 .child(
-                    Button::new("unfinished-retry")
-                        .small()
-                        .primary()
-                        .label("Retry")
-                        .on_click(cx.listener(|this, _, _, cx| this.retry_unfinished(cx))),
+                    ghost_button("unfinished-dismiss", "Leave both")
+                        .on_click(cx.listener(|this, _, _, cx| this.drop_unfinished(cx))),
                 )
                 .child(
-                    Button::new("unfinished-dismiss")
-                        .small()
-                        .ghost()
-                        .label("Leave both")
-                        .on_click(cx.listener(|this, _, _, cx| this.drop_unfinished(cx))),
+                    primary_button("unfinished-retry", "Retry")
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_unfinished(cx))),
                 )
                 .into_any_element()
         })

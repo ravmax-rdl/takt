@@ -2,15 +2,17 @@
 //! of a custom rule under it.
 
 use chrono::{Datelike as _, NaiveDate, Weekday};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{Select, SelectState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _, h_flex};
+use gpui_kit::component::{IndexPath, Sizable as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::entry::{format_date, parse_date};
 use crate::rule::{End, Freq, On, Repeat, Rule, is_last_in_month, nth_in_month, presets};
-use crate::ui::editor::{EventEditor, choice, section};
+use crate::ui::controls::field;
+use crate::ui::editor::{EventEditor, choice, choices, field_row, line};
+use crate::ui::theme::{CONTROL_HEIGHT, TextStyles as _, tokens};
 
 const NONE: &str = "Does not repeat";
 const CUSTOM: &str = "Custom…";
@@ -297,23 +299,21 @@ pub(crate) fn render(
     date: NaiveDate,
     cx: &mut Context<EventEditor>,
 ) -> impl IntoElement {
-    let theme = cx.theme().clone();
     let fields = &editor.repeat;
     let week_start = fields.week_start;
     let other = fields.repeat == Repeat::Other;
-    let mut column = section("Repeats", cx).child(
-        Select::new(&fields.select)
-            .id("editor-repeat")
-            .small()
-            .disabled(other),
-    );
+    let select = Styled::h(
+        Select::new(&fields.select).id("editor-repeat").small(),
+        px(CONTROL_HEIGHT),
+    )
+    .disabled(other);
+    let mut column = v_flex().gap(px(8.)).child(field_row("Repeats", select, cx));
     if other {
-        return column.child(
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child("This rule can only be changed in Google Calendar."),
-        );
+        let note = div()
+            .caption()
+            .text_color(tokens(cx).text_tertiary)
+            .child("This rule can only be changed in Google Calendar.");
+        return column.child(field_row("", note, cx));
     }
     let Repeat::Simple(rule) = &fields.repeat else {
         return column;
@@ -328,12 +328,11 @@ pub(crate) fn render(
         (Freq::Monthly, "months"),
         (Freq::Yearly, "years"),
     ];
-    column = column.child(
-        h_flex()
-            .gap_2()
-            .items_center()
-            .child(div().w(px(36.)).text_sm().child("Every"))
-            .child(div().w(px(48.)).child(Input::new(&fields.interval).small()))
+    column = column.child(field_row(
+        "Every",
+        line()
+            .gap(px(2.))
+            .child(div().w(px(44.)).flex_none().child(field(&fields.interval)))
             .children(units.map(|(freq, name)| {
                 choice(
                     SharedString::from(format!("editor-repeat-unit-{name}")),
@@ -345,30 +344,29 @@ pub(crate) fn render(
                     cx.notify();
                 }))
             })),
-    );
+        cx,
+    ));
     match rule.freq {
         Freq::Weekly => {
             let chosen: Vec<Weekday> = match &rule.on {
                 On::Weekdays(days) => days.clone(),
                 _ => vec![date.weekday()],
             };
-            column = column.child(
-                h_flex()
-                    .gap_1()
-                    .items_center()
-                    .child(div().w(px(36.)).text_sm().child("On"))
-                    .children(week_from(week_start).map(|day| {
-                        choice(
-                            SharedString::from(format!("editor-repeat-day-{day}")),
-                            day.to_string(),
-                            chosen.contains(&day),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.repeat.toggle_day(day, date);
-                            cx.notify();
-                        }))
-                    })),
-            );
+            column = column.child(field_row(
+                "On",
+                choices().children(week_from(week_start).map(|day| {
+                    choice(
+                        SharedString::from(format!("editor-repeat-day-{day}")),
+                        day.to_string()[..2].to_owned(),
+                        chosen.contains(&day),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.repeat.toggle_day(day, date);
+                        cx.notify();
+                    }))
+                })),
+                cx,
+            ));
         }
         Freq::Monthly => {
             let day = date.weekday();
@@ -381,25 +379,24 @@ pub(crate) fn render(
             if is_last_in_month(date) {
                 ways.push((On::Last, "last", format!("On the last {day}")));
             }
-            column = column.child(
-                h_flex()
-                    .gap_1()
-                    .items_center()
-                    .children(ways.into_iter().map(|(on, name, text)| {
-                        let chosen = rule.on == on;
-                        choice(
-                            SharedString::from(format!("editor-repeat-monthly-{name}")),
-                            text,
-                            chosen,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(rule) = this.repeat.rule_mut() {
-                                rule.on = on.clone();
-                            }
-                            cx.notify();
-                        }))
-                    })),
-            );
+            column = column.child(field_row(
+                "",
+                choices().children(ways.into_iter().map(|(on, name, text)| {
+                    let chosen = rule.on == on;
+                    choice(
+                        SharedString::from(format!("editor-repeat-monthly-{name}")),
+                        text,
+                        chosen,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(rule) = this.repeat.rule_mut() {
+                            rule.on = on.clone();
+                        }
+                        cx.notify();
+                    }))
+                })),
+                cx,
+            ));
         }
         Freq::Daily | Freq::Yearly => {}
     }
@@ -408,11 +405,9 @@ pub(crate) fn render(
         (EndTag::On, "on", "On"),
         (EndTag::After, "after", "After"),
     ];
-    column.child(
-        h_flex()
-            .gap_1()
-            .items_center()
-            .child(div().w(px(36.)).text_sm().child("Ends"))
+    column.child(field_row(
+        "Ends",
+        choices()
             .children(ends.map(|(tag, name, text)| {
                 choice(
                     SharedString::from(format!("editor-repeat-end-{name}")),
@@ -425,11 +420,12 @@ pub(crate) fn render(
                 }))
             }))
             .when(fields.end == EndTag::On, |row| {
-                row.child(div().w(px(110.)).child(Input::new(&fields.until).small()))
+                row.child(div().w(px(110.)).child(field(&fields.until)))
             })
             .when(fields.end == EndTag::After, |row| {
-                row.child(div().w(px(48.)).child(Input::new(&fields.count).small()))
-                    .child(div().text_sm().child("times"))
+                row.child(div().w(px(48.)).child(field(&fields.count)))
+                    .child(div().px(px(4.)).caption().child("times"))
             }),
-    )
+        cx,
+    ))
 }
