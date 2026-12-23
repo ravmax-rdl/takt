@@ -180,6 +180,9 @@ pub struct CalendarModel {
     sections_before_later: Option<usize>,
     /// The last extension to later days found no new day: stop auto-loading.
     later_exhausted: bool,
+    /// Bumped whenever sync reports a change to the cache, anywhere in time.
+    /// Reads that keep their result (the insights' year) start over by it.
+    data_epoch: u64,
 }
 
 impl EventEmitter<ModelEvent> for CalendarModel {}
@@ -212,6 +215,7 @@ impl CalendarModel {
             generation: 0,
             sections_before_later: None,
             later_exhausted: false,
+            data_epoch: 0,
         };
         model.reload(cx);
         model
@@ -219,6 +223,11 @@ impl CalendarModel {
 
     pub fn db(&self) -> &Path {
         &self.db
+    }
+
+    /// Changes whenever the cache does.
+    pub fn data_epoch(&self) -> u64 {
+        self.data_epoch
     }
 
     pub fn is_loading(&self) -> bool {
@@ -403,6 +412,7 @@ impl CalendarModel {
     pub fn handle_sync_event(&mut self, event: SyncEvent, cx: &mut Context<Self>) {
         match event {
             SyncEvent::Changed { changes, .. } => {
+                self.data_epoch += 1;
                 let range = local_days(self.from, self.to, self.tz);
                 if changes.affects(range.start, range.end) {
                     self.reload(cx);
@@ -420,6 +430,7 @@ impl CalendarModel {
                 self.reload(cx);
             }
             SyncEvent::AccountsChanged => {
+                self.data_epoch += 1;
                 self.reload(cx);
                 cx.emit(ModelEvent::TasksChanged);
             }

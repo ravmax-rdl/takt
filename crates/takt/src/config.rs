@@ -2,11 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::Weekday;
+use chrono::{NaiveTime, Timelike as _, Weekday};
 use chrono_tz::Tz;
 use serde::Deserialize;
 use takt_google::OAuthClient;
 
+use crate::insights::WorkWeek;
 use crate::view::{ViewKind, parse_weekday};
 
 pub const EXAMPLE: &str = "[google]\nclient_id = \"<your id>.apps.googleusercontent.com\"\nclient_secret = \"<your secret>\"\n";
@@ -88,12 +89,26 @@ pub struct ViewSettings {
     pub secondary_time_zone: Option<Tz>,
     /// Overrides the Google account's "week starts on" setting.
     pub week_start: Option<Weekday>,
+    /// The working hours the insights panel counts free time in.
+    pub work: WorkWeek,
 }
 
 #[derive(Deserialize, Default)]
 struct ViewFile {
     #[serde(default)]
     view: ViewSection,
+    #[serde(default)]
+    insights: InsightsSection,
+}
+
+/// `[insights]`: `work_start = "09:00"`, `work_end = "17:30"` and
+/// `work_days = ["mon", "tue", "wed", "thu", "fri"]`.
+#[derive(Deserialize, Default)]
+struct InsightsSection {
+    // Any value: a mistake here must not cost the `[view]` settings.
+    work_start: Option<toml::Value>,
+    work_end: Option<toml::Value>,
+    work_days: Option<toml::Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -111,12 +126,55 @@ pub fn load_view_settings(path: &Path) -> ViewSettings {
         return ViewSettings::default();
     };
     match toml::from_str::<ViewFile>(&text) {
-        Ok(file) => view_settings(file.view),
+        Ok(file) => ViewSettings {
+            work: work_week(file.insights),
+            ..view_settings(file.view)
+        },
         Err(error) => {
             tracing::warn!(%error, "cannot read [view] from config.toml");
             ViewSettings::default()
         }
     }
+}
+
+fn work_week(section: InsightsSection) -> WorkWeek {
+    let mut work = WorkWeek::default();
+    let minutes = |key: &str, value: Option<toml::Value>| {
+        let value = value?;
+        let time = value
+            .as_str()
+            .and_then(|text| NaiveTime::parse_from_str(text.trim(), "%H:%M").ok());
+        if time.is_none() {
+            tracing::warn!(key, %value, "ignoring an unreadable [insights] setting");
+        }
+        time.map(|time| time.hour() * 60 + time.minute())
+    };
+    work.start = minutes("work_start", section.work_start).unwrap_or(work.start);
+    work.end = minutes("work_end", section.work_end).unwrap_or(work.end);
+    // Hours that end before they start would count no free time at all.
+    if work.end <= work.start {
+        tracing::warn!("ignoring [insights] work_start and work_end: the day ends first");
+        let usual = WorkWeek::default();
+        (work.start, work.end) = (usual.start, usual.end);
+    }
+    if let Some(names) = section.work_days {
+        let days: Option<Vec<Weekday>> = names.as_array().and_then(|names| {
+            names
+                .iter()
+                .map(|name| parse_weekday(name.as_str()?))
+                .collect()
+        });
+        match days {
+            Some(days) => {
+                work.days = [false; 7];
+                for day in days {
+                    work.days[day.num_days_from_monday() as usize] = true;
+                }
+            }
+            None => tracing::warn!("ignoring an unreadable [insights] work_days"),
+        }
+    }
+    work
 }
 
 fn view_settings(section: ViewSection) -> ViewSettings {
@@ -134,6 +192,7 @@ fn view_settings(section: ViewSection) -> ViewSettings {
         time_zone: read("time_zone", section.time_zone, zone),
         secondary_time_zone: read("secondary_time_zone", section.secondary_time_zone, zone),
         week_start: read("week_start", section.week_start, parse_weekday),
+        work: WorkWeek::default(),
     }
 }
 
@@ -305,8 +364,45 @@ week_start = \"sunday\"
                 time_zone: Some(Tz::Europe__Berlin),
                 secondary_time_zone: Some(Tz::America__New_York),
                 week_start: Some(Weekday::Sun),
+                ..ViewSettings::default()
             }
         );
+    }
+
+    #[test]
+    fn working_hours_are_read_and_a_typo_keeps_the_usual() {
+        let (_dir, path) = write(
+            "[insights]
+work_start = \"08:30\"
+work_end = \"16:00\"
+work_days = [\"mon\", \"tuesday\", \"sat\"]
+",
+        );
+        let work = load_view_settings(&path).work;
+        assert_eq!((work.start, work.end), (8 * 60 + 30, 16 * 60));
+        assert_eq!(work.days, [true, true, false, false, false, true, false]);
+
+        let (_dir, path) = write(
+            "[insights]
+work_start = \"nine\"
+work_end = \"18:00\"
+work_days = [\"mon\", \"someday\"]
+",
+        );
+        let work = load_view_settings(&path).work;
+        assert_eq!((work.start, work.end), (9 * 60, 18 * 60));
+        assert_eq!(work.days, WorkWeek::default().days);
+
+        // Other kinds of value are ignored as well, and keep the `[view]`.
+        let (_dir, path) =
+            write("[view]\ndefault = \"month\"\n[insights]\nwork_days = \"mon\"\nwork_start = 9\n");
+        let settings = load_view_settings(&path);
+        assert_eq!(settings.default_view, ViewKind::Month);
+        assert_eq!(settings.work, WorkWeek::default());
+
+        // A day that ends before it starts is not a day.
+        let (_dir, path) = write("[insights]\nwork_start = \"18:00\"\nwork_end = \"09:00\"\n");
+        assert_eq!(load_view_settings(&path).work, WorkWeek::default());
     }
 
     #[test]

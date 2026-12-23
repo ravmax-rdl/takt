@@ -8,6 +8,7 @@ pub mod draft;
 pub mod entry;
 pub mod grid;
 pub mod insights;
+pub mod insights_read;
 pub mod keys;
 pub mod layout;
 pub mod logging;
