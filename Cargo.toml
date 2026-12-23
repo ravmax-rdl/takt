@@ -12,6 +12,7 @@ takt-google = { path = "crates/takt-google" }
 takt-recur = { path = "crates/takt-recur" }
 takt-store = { path = "crates/takt-store" }
 takt-sync = { path = "crates/takt-sync" }
+takt-time = { path = "crates/takt-time" }
 
 async-channel = "2"
 base64 = "0.22"

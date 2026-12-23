@@ -20,6 +20,7 @@ takt-google.workspace = true
 takt-recur.workspace = true
 takt-store.workspace = true
 takt-sync.workspace = true
+takt-time.workspace = true
 toml.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
