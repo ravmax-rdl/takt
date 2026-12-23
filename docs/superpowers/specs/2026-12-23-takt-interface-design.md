@@ -1,27 +1,27 @@
-# takt interface: Linear-style components, themes, frosted window
+# takt interface: Linear-style components, themes, frosted glass
 
 Date: 2026-12-23
-Status: approved in conversation (option 1 of three, plus themes and fonts)
-Branch: `feat/linear-ui`, from `main` at `cc7e2ba`
+Status: implemented on `feat/linear-ui`, from `main` at `cc7e2ba`. Approved in conversation (option 1 of three, plus themes and fonts); glass for floating cards was asked for afterwards.
 
 ## Why
 
 takt should feel as fast and as native as Zed, Waku and Zeron, and look as close to Linear as a calendar can. The colours are the user's to change, and so is the font.
 
-Measured on `main` (release demo, week view, 1288×824, 165 Hz panel): scrolling costs 8.4 ms of CPU per wheel event. A frame has 6.1 ms. Every scroll rebuilds the whole window.
+Measured on `main` (release demo, week view, 1288×824, 165 Hz panel): scrolling costs 5.7 to 5.9 ms of CPU per wheel event. A frame has 6.1 ms. Every scroll rebuilds the whole window.
 
 ## Goals
 
 1. A component set close to Linear's: dim navigation, few and small icons, soft separators, one accent.
 2. Themes generated from three inputs, with built-in ones and the user's own.
 3. The interface font, monospace font and text size can be changed in the app.
-4. A frosted title bar and sidebar where the system supports it.
+4. A frosted title bar and sidebar where the system supports it, and glass for what floats over the calendar.
 5. Under 3 ms of CPU per wheel event in the same measurement.
 
 ## Not goals
 
 - Importing VS Code or Zed themes.
 - A frosted calendar surface. Text over a moving desktop is harder to read.
+- A patched GPUI. Zeron keeps a fork of the renderer for its backdrop blur; takt stays on the released crates.
 - Changes to sync, storage formats or the Google side.
 
 ## Approaches considered
@@ -56,7 +56,7 @@ mode = "system"            # system, light or dark
 light = "takt Light"
 dark = "takt Dark"
 window = "auto"            # auto, frosted or opaque
-font = "Geist"
+font = "Inter"
 mono_font = "Geist Mono"
 text_size = "default"      # small, default or large
 sidebar = true
@@ -73,9 +73,24 @@ A value that cannot be read is logged and replaced by its default. The file is w
 ## 3. Frosted window
 
 - `auto` frosts on Windows 11 and macOS and follows Windows' "Transparency effects" switch, which is read again whenever the window is activated. Linux stays opaque: blur there depends on the compositor.
-- Only the chrome (title bar, sidebar) is translucent. The calendar surface is opaque.
+- Of the window itself, only the chrome (title bar, sidebar) is translucent. The calendar surface is opaque.
 - The tint over the blur gets denser until secondary text reads at 4.5:1 against both a white and a black desktop. The sum is done per theme, not by eye.
 - GPUI turns ClearType off for a non-opaque window. That is the price of frost, and why `opaque` exists.
+- Windows draws its own caption buttons under a see-through title bar. A frosted window gives up its system menu (Alt+Space) to hide them.
+
+### Glass over the calendar
+
+The palette, the settings and an event's details are frosted glass (`ui/glass.rs`). GPUI blurs what is behind a window, not what the window has drawn, and has no backdrop filter up to 0.3.16. It does draw blurred rectangles, as shadows, and what lies under a card is mostly rectangles.
+
+- The calendar notes the position and colour of its filled events while it is laid out. A cached pane drawn from its last frame keeps its notes.
+- A card paints its own colour, then each event near it as a blurred shadow, then its tint. The glow follows when the calendar scrolls under the details.
+- Text, lines, outlined events and the agenda's rows are left out. Over them the glass is plain.
+- A glow keeps the event's hue and has a limited lightness. The tint is the thinnest at which secondary text reads at 4.5:1 and tertiary text at 3.8:1 over every hue.
+- Without a card open, none of this is painted.
+
+The component library draws menus, dialogs and messages, so nothing can be painted under them. They get a translucent colour, dense enough that text below differs from its background by at most 1.08:1.
+
+The `window` setting turns the glass on and off with the frost.
 
 ## 4. Layout
 
@@ -97,13 +112,29 @@ Event search asks the store for events whose title contains the text and returns
 - Tokens are worked out when the theme changes, not on every read.
 - The sidebar and the calendar are views of their own, cached by GPUI. A scroll redraws the calendar only.
 - Hour lines are painted in one pass instead of being 168 elements.
+- Events and hour labels out of view are not built.
 - No repeating animation. An idle window draws nothing between the 15-second ticks.
+- The day headers, all-day events and tasks above the hours are a cached view too, beside the hours: GPUI does not reuse a cached view inside one that is being drawn again.
+
+Result, old and new builds in alternating runs of 2.5 s:
+
+| | Before | After |
+|---|---|---|
+| Without the glass | 5.7 to 5.9 ms per wheel event | 3.2 to 3.8 ms |
+| With the glass, later the same day | 5.1 to 5.2 ms | 2.8 ms |
+
+That is 40 to 45% less. The 3 ms goal is met in the second session and missed in the first, so it holds only just. What is left is mostly GPUI's own layout, paint and present.
+
+The glass itself is within the noise of the measurement: at best 2.69 ms with and without it, and 3.02 against 2.94 ms while the details are open.
+
+Measure with `QueryProcessCycleTime`. Windows' process times are counted in clock ticks that drift against the display's refresh, and read anything from 1.6 to 6.7 ms for the same work.
 
 ## 7. Tests
 
 | Where | What |
 |---|---|
 | Colour | OKLCH round trips; every built-in theme and a sweep of odd custom ones reach their text ratios, on opaque and frosted chrome |
+| Glass | Text ratios over events of any colour; text under a menu stays faint; the glow stays inside round corners; the notes match the events on screen, and go when the view changes |
 | Settings | Round trip, unreadable values, unknown theme names |
 | Layout | Stacking: chains, equal starts, short gaps, independent clusters |
 | Store | Title search: recurring events, hidden calendars, order, LIKE wildcards typed as text |
@@ -111,4 +142,4 @@ Event search asks the store for events whose title contains the text and returns
 
 ## Order of work
 
-Themes and settings file, frosted window, top bar, components, grid, details, search, palette, settings screen, cached views, then measuring again.
+Themes and settings file, frosted window, top bar, components, grid, details, search, palette, settings screen, cached views, measuring again, then glass.

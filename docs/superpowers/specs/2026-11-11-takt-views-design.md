@@ -3,6 +3,7 @@
 Date: 2026-11-11
 Status: implemented on `feat/views`
 Scope: sub-project 2 of 6. The foundation it builds on: `2026-10-17-takt-foundation-design.md`.
+Changed since, by `2026-12-23-takt-interface-design.md`: the toolbar is part of the title bar, the detail panel is a card over the calendar, and overlapping events stack instead of always sharing the width.
 
 ## Purpose
 
