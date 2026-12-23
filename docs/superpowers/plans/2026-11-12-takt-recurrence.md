@@ -4,7 +4,7 @@
 
 **Goal:** Let takt set a repeat rule and apply an edit, delete, drag or reply to "this event", "this and following events" or "all events" of a series, with the results the Google Calendar web UI produces.
 
-**Architecture:** Two pure modules in the `takt` crate do the thinking: `rule.rs` (the rule model and its `RRULE` text) and `series.rs` (one draft plus a scope gives one `WriteOp`). `takt-sync` gains `WriteOp::Split`, two Google calls under the calendar lock with an undo, and syncs the calendar after any write to a series. The UI adds a Repeats field to the editor and one scope prompt shared by save, delete, drop and reply.
+**Architecture:** Two pure modules in the `takt` crate do the thinking: `rule.rs` (the rule model and its `RRULE` text) and `series.rs` (one draft plus a scope gives one `WriteOp`). `takt-sync` gains `WriteOp::Split`: under the calendar lock it inserts the new series, shortens the old one (undoing the insert if that fails) and re-creates the changed occurrences a title-only split keeps; it syncs the calendar after any write to a series. Google itself does the rest of what the web does to changed occurrences (`crates/takt/tests/fixtures/api/README.md`). The UI adds a Repeats field to the editor and one scope prompt shared by save, delete, drop and reply.
 
 **Tech Stack:** Rust 2024, gpui-kit 0.7 (`gpui_kit::component` is gpui-component), chrono, chrono-tz, serde_json, tokio, wiremock (tests), takt-recur (occurrence counting).
 
@@ -16,11 +16,12 @@
 - A write sends only the fields the user changed; the event's other JSON is never rebuilt from typed fields.
 - The UI never writes the cache. Every change goes through `Command::Write` and is stored by sync.
 - `rule.rs` and `series.rs` import no GPUI type.
-- No store migration and no new Google endpoint.
+- No store migration and no new Google endpoint. The store gains one read query, `Store::exception_raws` (Task 9), so a split can re-create a series' changed occurrences from the cache.
 - A series takt could not expand stays locked ("takt cannot read this event's repeat rule. Change it in Google Calendar.").
 - Commit messages: `type(scope): message`, no attribution lines.
-- Shell commands in this plan are for Git Bash.
-- Expectations tagged `// A1` to `// A10` follow the spec's assumption table. After Task 2 the recorded facts in `crates/takt/tests/fixtures/web/README.md` win: where a tagged expectation disagrees with them, change the expected value and the code that produces it, and say so in the commit message.
+- Shell commands in this plan are for Git Bash, except where a block is marked `powershell`.
+- The recording is done (Tasks 1 and 2, and the API probe after them). Every expected value in this plan is a recorded one: `crates/takt/tests/fixtures/web/README.md` says what the web wrote, `crates/takt/tests/fixtures/api/README.md` what Google does by itself. A `// A<n>` comment names the row of the spec's §1 table a value comes from. Read exact values from the fixtures with `jq`, never from memory.
+- `RRULE` text that takt reads and writes back unchanged must come out byte for byte as it went in when the web wrote it (spec §2): rule parts keep their order, `BYDAY` keeps the order of its days, and `WKST` is kept.
 
 ## Review Focus
 
@@ -29,23 +30,30 @@
 3. **A start on the 29th to 31st or on a fifth weekday.** There is no "fourth Tue" for the fifth one; the presets must offer "last" only, and a monthly rule on day 31 must read back. Pinned in Task 4 (`a_fifth_weekday_offers_only_last`).
 4. **The prompt dismissed after a drop.** The preview must go and nothing must be sent. Pinned in Task 9 (`escape_after_a_drop_sends_nothing_and_clears_the_preview`).
 5. **A changed occurrence whose series is not in the cache.** It must behave as a single event (no prompt, no crash). Pinned in Task 9 (`an_exception_without_its_series_is_edited_alone`).
+6. **Re-created occurrences.** A split that changes neither time, day nor rule must re-create exactly the changed occurrences after the split point, on the new series' instance IDs at the same original starts, a deleted one as a delete and a changed one with its own differences under the split's changes; any other split re-creates nothing. Pinned in Task 6 (`a_title_only_split_re_creates_the_changed_occurrences`, `a_split_that_changes_the_time_re_creates_nothing`) and Task 7 (`s04_rename_this_and_following`).
+7. **"All events" on a later occurrence moved to another day.** It is a split (A9), not a shift of the whole series, and a guest is then offered "This event" only. Pinned in Task 6 (`all_events_moving_a_later_occurrence_to_another_day_splits`, `the_scopes_offered_depend_on_the_change`) and Task 7 (`s03_move_all_events_to_wednesday`).
+8. **A re-creation that fails.** Sync must answer `Unfinished`, and sending the same request again must finish it with steps 1 to 3 as no-ops. Pinned in Task 8 (`a_re_creation_that_fails_is_unfinished_and_sending_again_finishes_it`).
 
 ## File Structure
 
 | File | Change | Responsibility |
 |---|---|---|
-| `crates/takt-google/examples/capture.rs` | modify | `--seed` and `--snapshot` modes for the web recording |
-| `crates/takt/tests/fixtures/web/` | create | `before.json`, `after.json`, `README.md` (recorded facts) |
+| `crates/takt-google/examples/capture.rs` | modify (done) | `--seed`, `--snapshot` and `--probe` modes for the recordings |
+| `crates/takt/tests/fixtures/web/` | create (done) | `before.json`, `after.json`, `README.md`: what the web UI wrote |
+| `crates/takt/tests/fixtures/api/` | create (done) | `before.json`, `after.json`, `README.md`: what Google does by itself with takt-style writes |
 | `crates/takt/src/rule.rs` | create | `Rule`, `Repeat`, reading and writing `RRULE` text, presets, ending a rule |
 | `crates/takt/src/draft.rs` | modify | `EventDraft.repeat`; `recurrence` in patches and insert bodies; `merge_patch`; `sides` |
-| `crates/takt/src/series.rs` | create | `Scope`, `SeriesOf`, `scopes`, `write`: a draft and a scope to a `WriteOp` |
-| `crates/takt/tests/web.rs` | create | One test per recorded scenario |
-| `crates/takt-sync/src/messages.rs` | modify | `WriteOp::Split`, `WriteError::Unfinished` |
-| `crates/takt-sync/src/engine.rs` | modify | Run a split; sync the calendar after a series write |
+| `crates/takt/src/series.rs` | create | `Scope`, `SeriesOf`, `scopes`, `write`: a draft and a scope to a `WriteOp`, re-created occurrences included |
+| `crates/takt/tests/web.rs` | create | One test per recorded scenario, against both fixture sets |
+| `crates/takt-sync/src/messages.rs` | modify | `WriteOp::Split`, `Recreate`, `WriteError::Unfinished` |
+| `crates/takt-sync/src/lib.rs` | modify | Export `Recreate` |
+| `crates/takt-sync/src/engine.rs` | modify | Run a split and its re-creations; sync the calendar after a series write |
 | `crates/takt-sync/tests/writes.rs` | modify | The split and the follow-up sync against the fake Google |
+| `crates/takt-store/src/events.rs` | modify | `Store::exception_raws`: a series' changed and deleted occurrences (a read query; no migration) |
+| `crates/takt-store/tests/events.rs` | modify | Test for `exception_raws` |
 | `crates/takt/src/keys.rs` | modify | Keys of the scope prompt |
 | `crates/takt/src/ui/scope_prompt.rs` | create | The one dialog that asks the scope |
-| `crates/takt/src/ui/editing.rs` | modify | `prepare` reads the series; delete, drop and reply ask the scope; Retry |
+| `crates/takt/src/ui/editing.rs` | modify | `prepare` reads the series and its changed occurrences; delete, drop and reply ask the scope; Retry |
 | `crates/takt/src/ui/main_view.rs` | modify | Holds an unfinished split; the Retry bar |
 | `crates/takt/src/ui/repeat_fields.rs` | create | The Repeats select and the Custom rows |
 | `crates/takt/src/ui/editor.rs` | modify | Holds the repeat state; save asks the scope |
@@ -56,6 +64,8 @@
 ---
 
 ### Task 1: Seed and snapshot modes for the recording
+
+Done in ffd6341.
 
 **Files:**
 - Modify: `crates/takt-google/examples/capture.rs`
@@ -258,6 +268,8 @@ git commit -m "feat(capture): seed and snapshot a calendar for the web recording
 
 ### Task 2: Record the web (needs the owner)
 
+Done in 3167f76. The API probe that followed (`capture --probe`, `crates/takt/tests/fixtures/api`) is in 49e6a59 and 4a1545f, and the spec was revised to both recordings in 4d402a8.
+
 **Files:**
 - Create: `crates/takt/tests/fixtures/web/before.json`, `crates/takt/tests/fixtures/web/after.json`, `crates/takt/tests/fixtures/web/README.md`
 - Modify: `docs/superpowers/specs/2026-11-12-takt-recurrence-design.md` (the assumption table in section 1)
@@ -274,14 +286,14 @@ Give them these steps verbatim:
 
 1. In Google Calendar on the web, create a calendar named `takt-web`. Leave its time zone as your own.
 2. Make sure takt has signed in to that account at least once (the capture tool reads its refresh token from the keychain).
-3. Run, with your config path and address:
+3. Run, with your address (PowerShell):
 
-```bash
-cargo run -p takt-google --example capture -- --config "$APPDATA/takt/config.toml" --email you@gmail.com --calendar takt-web --seed 2027-01-05
+```powershell
+cargo run -p takt-google --example capture -- --config "$env:APPDATA\takt\config\config.toml" --email you@gmail.com --calendar takt-web --seed 2027-01-05
 ```
 
-```bash
-cargo run -p takt-google --example capture -- --config "$APPDATA/takt/config.toml" --email you@gmail.com --calendar takt-web --snapshot before --out crates/takt/tests/fixtures/web
+```powershell
+cargo run -p takt-google --example capture -- --config "$env:APPDATA\takt\config\config.toml" --email you@gmail.com --calendar takt-web --snapshot before --out crates/takt/tests/fixtures/web
 ```
 
 - [ ] **Step 2: Ask the owner to make the edits on the web**
@@ -318,8 +330,8 @@ Then create these events on 2 Feb 2027 at 09:00 (S12), each titled as given, cho
 
 Then:
 
-```bash
-cargo run -p takt-google --example capture -- --config "$APPDATA/takt/config.toml" --email you@gmail.com --calendar takt-web --snapshot after --out crates/takt/tests/fixtures/web
+```powershell
+cargo run -p takt-google --example capture -- --config "$env:APPDATA\takt\config\config.toml" --email you@gmail.com --calendar takt-web --snapshot after --out crates/takt/tests/fixtures/web
 ```
 
 - [ ] **Step 3: Read the facts out of the fixtures**
@@ -394,7 +406,7 @@ git commit -m "test(takt): record the web's series edits as fixtures"
   - `pub enum Freq { Daily, Weekly, Monthly, Yearly }`
   - `pub enum On { Start, Weekdays(Vec<Weekday>), Nth, Last }`
   - `pub enum End { Never, Until(NaiveDate), Count(u32) }`
-  - `pub struct Rule { pub freq: Freq, pub interval: u32, pub on: On, pub end: End }`
+  - `pub struct Rule { pub freq: Freq, pub interval: u32, pub on: On, pub end: End, pub week_start: Option<Weekday> }`
   - `pub enum Repeat { None, Simple(Rule), Other }`
   - `Repeat::read(recurrence: &Value, anchor: NaiveDate, zone: Option<Tz>) -> Repeat`
   - `Repeat::lines(&self, time: &DraftTime, old: &Value) -> Value`
@@ -404,6 +416,8 @@ git commit -m "test(takt): record the web's series edits as fixtures"
   - `pub(crate) fn last_second(day: NaiveDate, zone: Tz) -> String` (an `UNTIL` value; Task 4 uses it)
 
 `On` is relative to the event's start. `Start` means the start's weekday (weekly), day of the month (monthly) or date (yearly). `Nth` and `Last` mean the start's weekday counted within its month. The text is worked out from the rule and the start it is written for, so moving an event to another day changes the text but not the rule.
+
+The text is written as the web writes it (A1, recorded): `FREQ;WKST;UNTIL;INTERVAL;BYDAY`, with `COUNT` where `UNTIL` would be, for example `RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270130T235959Z;INTERVAL=2;BYDAY=MO,WE` and `RRULE:FREQ=DAILY;WKST=SU;COUNT=5`. Every line the web wrote must read and write back byte for byte, so `On::Weekdays` keeps the order its days were read in (the web's "Every weekday" is `BYDAY=FR,MO,TH,TU,WE`) and `week_start` keeps a `WKST` (the web writes it on custom daily and weekly rules only).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -438,7 +452,7 @@ mod tests {
     }
 
     fn rule(freq: Freq, on: On) -> Rule {
-        Rule { freq, interval: 1, on, end: End::Never }
+        Rule { freq, interval: 1, on, end: End::Never, week_start: None }
     }
 
     /// 20 Oct 2026 is the third Tuesday; 27 Oct 2026 the fourth and last.
@@ -461,10 +475,11 @@ mod tests {
             ("RRULE:FREQ=DAILY", THIRD_TUE, rule(Freq::Daily, On::Start)),
             ("RRULE:FREQ=WEEKLY", THIRD_TUE, rule(Freq::Weekly, On::Start)),
             ("RRULE:FREQ=WEEKLY;BYDAY=TU", THIRD_TUE, rule(Freq::Weekly, On::Start)),
+            // The days keep the order they were read in.
             (
                 "RRULE:FREQ=WEEKLY;BYDAY=WE,MO",
                 THIRD_TUE,
-                rule(Freq::Weekly, On::Weekdays(vec![Weekday::Mon, Weekday::Wed])),
+                rule(Freq::Weekly, On::Weekdays(vec![Weekday::Wed, Weekday::Mon])),
             ),
             ("RRULE:FREQ=MONTHLY", THIRD_TUE, rule(Freq::Monthly, On::Start)),
             ("RRULE:FREQ=MONTHLY;BYMONTHDAY=20", THIRD_TUE, rule(Freq::Monthly, On::Start)),
@@ -472,7 +487,11 @@ mod tests {
             ("RRULE:FREQ=MONTHLY;BYDAY=-1TU", LAST_TUE, rule(Freq::Monthly, On::Last)),
             ("RRULE:FREQ=MONTHLY;BYDAY=4TU", LAST_TUE, rule(Freq::Monthly, On::Nth)),
             ("RRULE:FREQ=YEARLY", THIRD_TUE, rule(Freq::Yearly, On::Start)),
-            ("rrule:freq=weekly;wkst=SU;byday=tu", THIRD_TUE, rule(Freq::Weekly, On::Start)),
+            (
+                "rrule:freq=weekly;wkst=SU;byday=tu",
+                THIRD_TUE,
+                Rule { week_start: Some(Weekday::Sun), ..rule(Freq::Weekly, On::Start) },
+            ),
         ];
         for (line, anchor, expected) in cases {
             assert_eq!(read(line, anchor), Repeat::Simple(expected), "{line}");
@@ -488,6 +507,7 @@ mod tests {
                 interval: 2,
                 on: On::Start,
                 end: End::Count(10),
+                week_start: None,
             })
         );
         // The end of 19 Dec in New York is 04:59:59 UTC on the 20th.
@@ -523,6 +543,8 @@ mod tests {
             "RRULE:FREQ=MONTHLY;BYMONTHDAY=15",  // the anchor is the 20th
             "RRULE:FREQ=MONTHLY;BYDAY=TU;BYMONTHDAY=20",
             "RRULE:FREQ=WEEKLY;BYDAY=1TU",
+            "RRULE:FREQ=WEEKLY;BYDAY=TU,TU",
+            "RRULE:FREQ=WEEKLY;WKST=XX;BYDAY=TU",
             "RRULE:FREQ=WEEKLY;BYDAY=",
             "RRULE:FREQ=WEEKLY;INTERVAL=0",
             "RRULE:FREQ=WEEKLY;COUNT=3;UNTIL=20261220",
@@ -542,45 +564,122 @@ mod tests {
 
     #[test]
     fn rules_are_written_as_the_web_writes_them() {
-        let start = timed(d(2026, 10, 20), chrono_tz::UTC);
+        // A1, recorded: `S12 daily`, `S12 weekly`, `S12 monthly nth`,
+        // `S12 yearly` and `S12 weekdays`, made on Tue 2 Feb 2027.
+        let start = timed(d(2027, 2, 2), chrono_tz::UTC);
+        let weekdays = On::Weekdays(vec![
+            Weekday::Fri,
+            Weekday::Mon,
+            Weekday::Thu,
+            Weekday::Tue,
+            Weekday::Wed,
+        ]);
         let cases = [
-            (rule(Freq::Daily, On::Start), "RRULE:FREQ=DAILY"), // A1
-            (rule(Freq::Weekly, On::Start), "RRULE:FREQ=WEEKLY;BYDAY=TU"), // A1
-            (
-                rule(Freq::Weekly, On::Weekdays(vec![Weekday::Mon, Weekday::Wed])),
-                "RRULE:FREQ=WEEKLY;BYDAY=MO,WE",
-            ),
-            (rule(Freq::Monthly, On::Start), "RRULE:FREQ=MONTHLY"), // A1
-            (rule(Freq::Monthly, On::Nth), "RRULE:FREQ=MONTHLY;BYDAY=3TU"), // A1
-            (rule(Freq::Yearly, On::Start), "RRULE:FREQ=YEARLY"), // A1
+            (rule(Freq::Daily, On::Start), "RRULE:FREQ=DAILY"),
+            (rule(Freq::Weekly, On::Start), "RRULE:FREQ=WEEKLY;BYDAY=TU"),
+            (rule(Freq::Monthly, On::Nth), "RRULE:FREQ=MONTHLY;BYDAY=1TU"),
+            (rule(Freq::Yearly, On::Start), "RRULE:FREQ=YEARLY"),
+            (rule(Freq::Weekly, weekdays), "RRULE:FREQ=WEEKLY;BYDAY=FR,MO,TH,TU,WE"),
+            // Not recorded: the web has no "monthly on day 2" preset, and the
+            // custom form's "on day 2" was not made in the recording.
+            (rule(Freq::Monthly, On::Start), "RRULE:FREQ=MONTHLY"),
         ];
         for (rule, expected) in cases {
             assert_eq!(rule.to_rrule(&start), expected);
         }
-        let last = rule(Freq::Monthly, On::Last).to_rrule(&timed(d(2026, 10, 27), chrono_tz::UTC));
-        assert_eq!(last, "RRULE:FREQ=MONTHLY;BYDAY=-1TU");
+        // A1, recorded: `S12 custom last`, made on Fri 26 Feb 2027, the
+        // month's last Friday. No `WKST` on a monthly rule.
+        let last = rule(Freq::Monthly, On::Last).to_rrule(&timed(d(2027, 2, 26), chrono_tz::UTC));
+        assert_eq!(last, "RRULE:FREQ=MONTHLY;BYDAY=-1FR");
     }
 
     #[test]
-    fn end_and_interval_come_before_the_days() {
+    fn week_start_end_and_interval_come_before_the_days() {
+        // A1 and A2, recorded: `S12 custom until`, every 2 weeks on Monday
+        // and Wednesday, ends on 30 Jan 2027, made on 2 Feb 2027 in UTC.
         let every_other = Rule {
             freq: Freq::Weekly,
             interval: 2,
             on: On::Weekdays(vec![Weekday::Mon, Weekday::Wed]),
-            end: End::Until(d(2026, 12, 20)),
+            end: End::Until(d(2027, 1, 30)),
+            week_start: Some(Weekday::Sun),
         };
-        // A1 (part order), A2 (the last second of the day, in UTC).
         assert_eq!(
-            every_other.to_rrule(&timed(d(2026, 10, 19), chrono_tz::UTC)),
-            "RRULE:FREQ=WEEKLY;UNTIL=20261220T235959Z;INTERVAL=2;BYDAY=MO,WE"
+            every_other.to_rrule(&timed(d(2027, 2, 2), chrono_tz::UTC)),
+            "RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270130T235959Z;INTERVAL=2;BYDAY=MO,WE"
         );
-        let all_day = DraftTime::AllDay { first: d(2026, 10, 19), last: d(2026, 10, 19) };
+        // All-day: the end is the date (A3).
+        let all_day = DraftTime::AllDay { first: d(2027, 2, 2), last: d(2027, 2, 2) };
         assert_eq!(
             every_other.to_rrule(&all_day),
-            "RRULE:FREQ=WEEKLY;UNTIL=20261220;INTERVAL=2;BYDAY=MO,WE" // A2
+            "RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270130;INTERVAL=2;BYDAY=MO,WE"
         );
-        let five = Rule { end: End::Count(5), ..rule(Freq::Daily, On::Start) };
-        assert_eq!(five.to_rrule(&all_day), "RRULE:FREQ=DAILY;COUNT=5");
+        // A1, recorded: `S12 custom count`, daily, ends after 5 times.
+        let five = Rule {
+            end: End::Count(5),
+            week_start: Some(Weekday::Sun),
+            ..rule(Freq::Daily, On::Start)
+        };
+        assert_eq!(
+            five.to_rrule(&timed(d(2027, 2, 2), chrono_tz::UTC)),
+            "RRULE:FREQ=DAILY;WKST=SU;COUNT=5"
+        );
+        // A2, recorded in Asia/Colombo (UTC+5:30): the last second of 25 Jan
+        // there is 18:29:59 UTC.
+        let colombo = Rule { end: End::Until(d(2027, 1, 25)), ..rule(Freq::Weekly, On::Start) };
+        assert_eq!(
+            colombo.to_rrule(&timed(d(2027, 1, 5), chrono_tz::Asia::Colombo)),
+            "RRULE:FREQ=WEEKLY;UNTIL=20270125T182959Z;BYDAY=TU"
+        );
+    }
+
+    #[test]
+    fn the_recorded_lines_are_written_back_unchanged() {
+        let (utc, colombo) = (chrono_tz::UTC, chrono_tz::Asia::Colombo);
+        // Every rule line in `crates/takt/tests/fixtures/web` (the seed, the
+        // S12 events, what the edits left) and in `fixtures/api`, with the
+        // day its event starts on, its zone and whether it is all-day.
+        let lines = [
+            ("RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU", d(2027, 1, 5), utc, false),
+            ("RRULE:FREQ=WEEKLY;BYDAY=TU", d(2027, 1, 5), utc, false),
+            ("RRULE:FREQ=DAILY", d(2027, 2, 2), utc, false),
+            ("RRULE:FREQ=MONTHLY;BYDAY=1TU", d(2027, 2, 2), utc, false),
+            ("RRULE:FREQ=YEARLY", d(2027, 2, 2), utc, false),
+            ("RRULE:FREQ=WEEKLY;BYDAY=FR,MO,TH,TU,WE", d(2027, 2, 2), utc, false),
+            (
+                "RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270130T235959Z;INTERVAL=2;BYDAY=MO,WE",
+                d(2027, 2, 2),
+                utc,
+                false,
+            ),
+            ("RRULE:FREQ=DAILY;WKST=SU;COUNT=5", d(2027, 2, 2), utc, false),
+            ("RRULE:FREQ=MONTHLY;BYDAY=-1FR", d(2027, 2, 26), utc, false),
+            ("RRULE:FREQ=WEEKLY;UNTIL=20270125T235959Z;BYDAY=TU", d(2027, 1, 5), utc, false),
+            ("RRULE:FREQ=WEEKLY;UNTIL=20270118T235959Z;BYDAY=TU", d(2027, 1, 5), utc, false),
+            ("RRULE:FREQ=WEEKLY;COUNT=7;BYDAY=TU", d(2027, 1, 26), utc, false),
+            ("RRULE:FREQ=WEEKLY;WKST=SU;BYDAY=TU,TH", d(2027, 1, 5), utc, false),
+            ("RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=WE", d(2027, 1, 20), utc, false),
+            ("RRULE:FREQ=WEEKLY;UNTIL=20270125;BYDAY=TU", d(2027, 1, 5), utc, true),
+            ("RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=WE", d(2027, 1, 27), utc, true),
+            (
+                "RRULE:FREQ=WEEKLY;UNTIL=20270125T182959Z;BYDAY=TU",
+                d(2027, 1, 5),
+                colombo,
+                false,
+            ),
+        ];
+        for (line, day, zone, all_day) in lines {
+            let time = if all_day {
+                DraftTime::AllDay { first: day, last: day }
+            } else {
+                timed(day, zone)
+            };
+            let read = Repeat::read(&json!([line]), day, (!all_day).then_some(zone));
+            let Repeat::Simple(rule) = read else {
+                panic!("{line} is not a rule the form shows: {read:?}")
+            };
+            assert_eq!(rule.to_rrule(&time), line);
+        }
     }
 
     #[test]
@@ -598,12 +697,19 @@ mod tests {
             rule(Freq::Daily, On::Start),
             rule(Freq::Weekly, On::Start),
             rule(Freq::Weekly, On::Weekdays(vec![Weekday::Tue, Weekday::Thu])),
+            rule(Freq::Weekly, On::Weekdays(vec![Weekday::Fri, Weekday::Mon])),
             rule(Freq::Monthly, On::Start),
             rule(Freq::Monthly, On::Nth),
             rule(Freq::Monthly, On::Last),
             rule(Freq::Yearly, On::Start),
             Rule { interval: 3, end: End::Until(d(2027, 3, 1)), ..rule(Freq::Weekly, On::Start) },
             Rule { end: End::Count(4), ..rule(Freq::Monthly, On::Nth) },
+            Rule {
+                interval: 2,
+                end: End::Count(5),
+                week_start: Some(Weekday::Sun),
+                ..rule(Freq::Daily, On::Start)
+            },
         ];
         for rule in rules {
             let line = rule.to_rrule(&start);
@@ -672,7 +778,9 @@ pub enum On {
     /// The start's weekday (weekly), day of the month (monthly) or date
     /// (yearly). Daily rules always have this.
     Start,
-    /// Weekly on these days, Monday first.
+    /// Weekly on these days, in the order the rule lists them: the web
+    /// writes its "Every weekday" preset alphabetically (`FR,MO,TH,TU,WE`)
+    /// and its custom form in week order. No day twice.
     Weekdays(Vec<Weekday>),
     /// Monthly on the start's weekday, counted from the start of the month:
     /// "the third Tuesday".
@@ -697,6 +805,10 @@ pub struct Rule {
     pub interval: u32,
     pub on: On,
     pub end: End,
+    /// The `WKST` part, the day the week starts on. The web's custom form
+    /// writes it on daily and weekly rules; its presets and its monthly
+    /// rules have none (A1).
+    pub week_start: Option<Weekday>,
 }
 
 /// Whether and how an event repeats.
@@ -819,17 +931,23 @@ fn read_rule(line: &str, anchor: NaiveDate, zone: Option<Tz>) -> Option<Rule> {
         (None, Some(until)) => End::Until(until_date(until, zone)?),
         (Some(_), Some(_)) => return None,
     };
+    let week_start = match parts.get("WKST") {
+        Some(code) => Some(day_of(code)?),
+        None => None,
+    };
     let (by_day, by_month_day) = (parts.get("BYDAY"), parts.get("BYMONTHDAY"));
     let on = match (freq, by_day, by_month_day) {
         (Freq::Daily | Freq::Yearly, None, None) => On::Start,
         (Freq::Weekly, None, None) => On::Start,
         (Freq::Weekly, Some(list), None) => {
-            let mut days = list
+            // The order is kept, so the line is written back as it was read.
+            let days = list
                 .split(',')
                 .map(|code| day_of(code.trim()))
                 .collect::<Option<Vec<_>>>()?;
-            days.sort_by_key(Weekday::num_days_from_monday);
-            days.dedup();
+            if (1..days.len()).any(|i| days[..i].contains(&days[i])) {
+                return None;
+            }
             if days == [anchor.weekday()] {
                 On::Start
             } else {
@@ -857,6 +975,7 @@ fn read_rule(line: &str, anchor: NaiveDate, zone: Option<Tz>) -> Option<Rule> {
         interval,
         on,
         end,
+        week_start,
     })
 }
 
@@ -912,10 +1031,14 @@ impl Repeat {
 
 impl Rule {
     /// The `RRULE` line for an event that starts at `time`, in the form the
-    /// Google Calendar web UI writes: `FREQ`, the end, `INTERVAL`, `BYDAY`.
+    /// Google Calendar web UI writes (A1): `FREQ`, `WKST`, the end (`UNTIL`
+    /// or `COUNT`), `INTERVAL`, `BYDAY`.
     pub fn to_rrule(&self, time: &DraftTime) -> String {
         let date = start_date(time);
         let mut parts = vec![format!("FREQ={}", self.freq.name())];
+        if let Some(day) = self.week_start {
+            parts.push(format!("WKST={}", day_code(day)));
+        }
         match self.end {
             End::Never => {}
             End::Count(count) => parts.push(format!("COUNT={count}")),
@@ -951,7 +1074,7 @@ impl Rule {
 - [ ] **Step 4: Run the tests**
 
 Run: `cargo test -p takt --lib rule::`
-Expected: 10 tests pass.
+Expected: 11 tests pass.
 
 - [ ] **Step 5: Lint and commit**
 
@@ -973,10 +1096,10 @@ git commit -m "feat(takt): model repeat rules and read and write their RRULE tex
 **Interfaces:**
 - Consumes: Task 3's types, `line_name`, `last_second`; `takt_store::When`.
 - Produces:
-  - `pub fn presets(date: NaiveDate) -> Vec<(String, Rule)>`: label and rule, in menu order.
-  - `pub fn shortened(lines: &[String], split: When, zone: Tz) -> Option<Vec<String>>`: the lines with the one rule ending before the occurrence that starts at `split`; `None` with several rules, an `RDATE` or an `EXRULE`.
+  - `pub fn presets(date: NaiveDate) -> Vec<(String, Rule)>`: label and rule, in menu order: Daily, Weekly on the start's weekday, Monthly on its nth weekday (and on the last when it is the month's last), Annually, Every weekday. No "monthly on day N" (A1, recorded); no `WKST` on any of them.
+  - `pub fn shortened(lines: &[String], split: When, zone: Tz) -> Option<Vec<String>>`: the lines with the one rule ending before the occurrence that starts at `split`; `None` with several rules, an `RDATE` or an `EXRULE`. The end goes after `FREQ` and `WKST`, where the web writes it.
   - `pub fn count_of(lines: &[String]) -> Option<u32>`, `pub fn with_count(lines: &[String], count: u32) -> Vec<String>`
-  - `pub fn moved_weekday(rule: &Rule, from: Weekday, to: Weekday) -> Rule`
+  - `pub fn moved_weekday(rule: &Rule, from: Weekday, to: Weekday) -> Rule`: a listed weekday is replaced in place, so the rest of `BYDAY` keeps its order.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1000,12 +1123,12 @@ Add inside `mod tests` in `crates/takt/src/rule.rs`:
 
     #[test]
     fn presets_follow_the_start_date() {
+        // A1, recorded: the web offers no "monthly on day 20".
         assert_eq!(
             labels(d(2026, 10, 20)),
             [
                 "Daily",
                 "Weekly on Tue",
-                "Monthly on day 20",
                 "Monthly on the third Tue",
                 "Annually on 20 Oct",
                 "Every weekday (Mon to Fri)",
@@ -1013,9 +1136,34 @@ Add inside `mod tests` in `crates/takt/src/rule.rs`:
         );
         // The fourth Tuesday of October 2026 is also its last.
         assert_eq!(
-            labels(d(2026, 10, 27))[2..5],
-            ["Monthly on day 27", "Monthly on the fourth Tue", "Monthly on the last Tue"]
+            labels(d(2026, 10, 27))[2..4],
+            ["Monthly on the fourth Tue", "Monthly on the last Tue"]
         );
+    }
+
+    #[test]
+    fn the_presets_write_what_the_web_wrote() {
+        // A1, recorded: the S12 events made from the web's menu on Tue
+        // 2 Feb 2027, 09:00 UTC.
+        let day = d(2027, 2, 2);
+        let start = DraftTime::Timed {
+            start: day.and_hms_opt(9, 0, 0).unwrap(),
+            end: day.and_hms_opt(10, 0, 0).unwrap(),
+            zone: chrono_tz::UTC,
+        };
+        let written: Vec<(String, String)> = presets(day)
+            .into_iter()
+            .map(|(label, rule)| (label, rule.to_rrule(&start)))
+            .collect();
+        let expected = [
+            ("Daily", "RRULE:FREQ=DAILY"),
+            ("Weekly on Tue", "RRULE:FREQ=WEEKLY;BYDAY=TU"),
+            ("Monthly on the first Tue", "RRULE:FREQ=MONTHLY;BYDAY=1TU"),
+            ("Annually on 2 Feb", "RRULE:FREQ=YEARLY"),
+            ("Every weekday (Mon to Fri)", "RRULE:FREQ=WEEKLY;BYDAY=FR,MO,TH,TU,WE"),
+        ]
+        .map(|(label, line)| (label.to_owned(), line.to_owned()));
+        assert_eq!(written, expected);
     }
 
     #[test]
@@ -1049,15 +1197,26 @@ Add inside `mod tests` in `crates/takt/src/rule.rs`:
 
     #[test]
     fn a_rule_is_ended_the_day_before_the_split() {
-        // A3: the last second of the day before, in the event's zone. A4:
-        // the count goes.
+        // A3 and A4, recorded (S04, S05, S07, S08, S09): split at the 26 Jan
+        // 2027 occurrence, the old series ends at the last second of 25 Jan
+        // in its zone, and its count goes.
         assert_eq!(
             shortened(
                 &owned(&["RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"]),
-                at(2026, 11, 10, 12),
+                at(2027, 1, 26, 12),
                 chrono_tz::UTC
             ),
-            Some(owned(&["RRULE:FREQ=WEEKLY;UNTIL=20261109T235959Z;BYDAY=TU"]))
+            Some(owned(&["RRULE:FREQ=WEEKLY;UNTIL=20270125T235959Z;BYDAY=TU"]))
+        );
+        // A3, recorded in Asia/Colombo (`fixtures/api`): 12:00 there is
+        // 06:30 UTC, and 25 Jan ends there at 18:29:59 UTC.
+        assert_eq!(
+            shortened(
+                &owned(&["RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"]),
+                When::At(Utc.with_ymd_and_hms(2027, 1, 26, 6, 30, 0).unwrap()),
+                chrono_tz::Asia::Colombo
+            ),
+            Some(owned(&["RRULE:FREQ=WEEKLY;UNTIL=20270125T182959Z;BYDAY=TU"]))
         );
         // 17:00 UTC on 10 Nov is 12:00 in New York; the 9th ends there at
         // 04:59:59 UTC on the 10th.
@@ -1069,14 +1228,24 @@ Add inside `mod tests` in `crates/takt/src/rule.rs`:
             ),
             Some(owned(&["RRULE:FREQ=WEEKLY;UNTIL=20261110T045959Z;BYDAY=TU"]))
         );
-        // All-day: a date. An earlier UNTIL is replaced, other lines stay.
+        // A3, recorded (S10): all-day, the date. An earlier UNTIL is
+        // replaced, other lines stay.
         assert_eq!(
             shortened(
-                &owned(&["EXDATE;VALUE=DATE:20261103", "RRULE:FREQ=WEEKLY;UNTIL=20270101;BYDAY=TU"]),
-                When::Date(d(2026, 11, 10)),
+                &owned(&["EXDATE;VALUE=DATE:20270119", "RRULE:FREQ=WEEKLY;UNTIL=20270301;BYDAY=TU"]),
+                When::Date(d(2027, 1, 26)),
                 chrono_tz::UTC
             ),
-            Some(owned(&["EXDATE;VALUE=DATE:20261103", "RRULE:FREQ=WEEKLY;UNTIL=20261109;BYDAY=TU"]))
+            Some(owned(&["EXDATE;VALUE=DATE:20270119", "RRULE:FREQ=WEEKLY;UNTIL=20270125;BYDAY=TU"]))
+        );
+        // A1: the end goes after `WKST`.
+        assert_eq!(
+            shortened(
+                &owned(&["RRULE:FREQ=WEEKLY;WKST=SU;INTERVAL=2;BYDAY=MO,WE"]),
+                at(2027, 1, 25, 9),
+                chrono_tz::UTC
+            ),
+            Some(owned(&["RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270124T235959Z;INTERVAL=2;BYDAY=MO,WE"]))
         );
     }
 
@@ -1114,23 +1283,29 @@ Add inside `mod tests` in `crates/takt/src/rule.rs`:
             owned(&["RRULE:FREQ=WEEKLY;COUNT=7;BYDAY=TU", "EXDATE;VALUE=DATE:20261103"])
         );
         assert_eq!(count_of(&owned(&["RRULE:FREQ=WEEKLY"])), None);
+        // The count goes where it was, after `WKST`.
+        assert_eq!(
+            with_count(&owned(&["RRULE:FREQ=DAILY;WKST=SU;COUNT=5"]), 3),
+            owned(&["RRULE:FREQ=DAILY;WKST=SU;COUNT=3"])
+        );
     }
 
     #[test]
     fn a_listed_weekday_moves_with_the_event() {
+        use Weekday::{Fri, Mon, Sat, Thu, Tue, Wed};
         let days = |list: &[Weekday]| rule(Freq::Weekly, On::Weekdays(list.to_vec()));
-        // A9: the weekday the event was on is replaced by the one it moved to.
+        // A9: the weekday the event was on is replaced, in place, by the one
+        // it moved to.
+        assert_eq!(moved_weekday(&days(&[Mon, Wed]), Mon, Tue), days(&[Tue, Wed]));
+        assert_eq!(moved_weekday(&days(&[Wed, Mon]), Mon, Tue), days(&[Wed, Tue]));
+        assert_eq!(moved_weekday(&days(&[Mon, Wed]), Mon, Wed), days(&[Wed]));
         assert_eq!(
-            moved_weekday(&days(&[Weekday::Mon, Weekday::Wed]), Weekday::Mon, Weekday::Tue),
-            days(&[Weekday::Tue, Weekday::Wed])
-        );
-        assert_eq!(
-            moved_weekday(&days(&[Weekday::Mon, Weekday::Wed]), Weekday::Mon, Weekday::Wed),
-            days(&[Weekday::Wed])
+            moved_weekday(&days(&[Fri, Mon, Thu, Tue, Wed]), Tue, Sat),
+            days(&[Fri, Mon, Thu, Sat, Wed])
         );
         // A rule that follows the start needs no change.
         let weekly = rule(Freq::Weekly, On::Start);
-        assert_eq!(moved_weekday(&weekly, Weekday::Mon, Weekday::Tue), weekly);
+        assert_eq!(moved_weekday(&weekly, Mon, Tue), weekly);
     }
 ```
 
@@ -1145,22 +1320,20 @@ Add `use takt_store::When;` to the imports of `crates/takt/src/rule.rs`, and add
 
 ```rust
 /// The repeat choices the web offers for an event starting on `date`, with
-/// their labels, in menu order.
+/// their labels, in menu order (A1, recorded). There is no "monthly on day
+/// N"; the custom form has it.
 pub fn presets(date: NaiveDate) -> Vec<(String, Rule)> {
     let rule = |freq, on| Rule {
         freq,
         interval: 1,
         on,
         end: End::Never,
+        week_start: None,
     };
     let day = date.weekday();
     let mut list = vec![
         ("Daily".to_owned(), rule(Freq::Daily, On::Start)),
         (format!("Weekly on {day}"), rule(Freq::Weekly, On::Start)),
-        (
-            format!("Monthly on day {}", date.day()),
-            rule(Freq::Monthly, On::Start),
-        ),
     ];
     const ORDINALS: [&str; 4] = ["first", "second", "third", "fourth"];
     if let Some(ordinal) = ORDINALS.get(nth_in_month(date) as usize - 1) {
@@ -1179,16 +1352,17 @@ pub fn presets(date: NaiveDate) -> Vec<(String, Rule)> {
         format!("Annually on {}", date.format("%-d %b")),
         rule(Freq::Yearly, On::Start),
     ));
+    // The web writes these days in alphabetical order (A1, recorded).
     list.push((
         "Every weekday (Mon to Fri)".to_owned(),
         rule(
             Freq::Weekly,
             On::Weekdays(vec![
+                Weekday::Fri,
                 Weekday::Mon,
+                Weekday::Thu,
                 Weekday::Tue,
                 Weekday::Wed,
-                Weekday::Thu,
-                Weekday::Fri,
             ]),
         ),
     ));
@@ -1224,13 +1398,17 @@ fn parts_without<'a>(line: &'a str, drop: &[&str]) -> Vec<&'a str> {
         .collect()
 }
 
-/// Puts `part` after `FREQ`, where the web writes the end of a rule.
+/// Puts `part` after `FREQ` and `WKST`, where the web writes the end of a
+/// rule (A1).
 fn with_end(mut parts: Vec<&str>, part: &str) -> String {
-    let after_freq = parts
+    let after = parts
         .iter()
-        .position(|p| p.trim().to_ascii_uppercase().starts_with("FREQ="))
+        .rposition(|p| {
+            let key = p.split('=').next().unwrap_or_default().trim();
+            key.eq_ignore_ascii_case("FREQ") || key.eq_ignore_ascii_case("WKST")
+        })
         .map_or(parts.len(), |index| index + 1);
-    parts.insert(after_freq, part);
+    parts.insert(after, part);
     format!("RRULE:{}", parts.join(";"))
 }
 
@@ -1279,16 +1457,21 @@ pub fn with_count(lines: &[String], count: u32) -> Vec<String> {
 }
 
 /// The rule after its event moved from one weekday to another: a listed
-/// weekday goes along. Rules that follow the start need no change.
+/// weekday goes along, in its place in the list (A9). Rules that follow the
+/// start need no change.
 pub fn moved_weekday(rule: &Rule, from: Weekday, to: Weekday) -> Rule {
     let mut rule = rule.clone();
     if let On::Weekdays(days) = &mut rule.on
         && from != to
         && days.contains(&from)
     {
-        days.retain(|day| *day != from && *day != to);
-        days.push(to);
-        days.sort_by_key(Weekday::num_days_from_monday);
+        let mut moved = Vec::with_capacity(days.len());
+        for day in days.iter().map(|day| if *day == from { to } else { *day }) {
+            if !moved.contains(&day) {
+                moved.push(day);
+            }
+        }
+        *days = moved;
     }
     rule
 }
@@ -1297,7 +1480,7 @@ pub fn moved_weekday(rule: &Rule, from: Weekday, to: Weekday) -> Rule {
 - [ ] **Step 4: Run the tests**
 
 Run: `cargo test -p takt --lib rule::`
-Expected: 18 tests pass.
+Expected: 20 tests pass.
 
 - [ ] **Step 5: Lint and commit**
 
@@ -1342,6 +1525,7 @@ Add inside `mod tests` in `crates/takt/src/draft.rs`:
             interval: 1,
             on: On::Start,
             end: End::Never,
+            week_start: None,
         })
     }
 
@@ -1362,6 +1546,25 @@ Add inside `mod tests` in `crates/takt/src/draft.rs`:
         assert_eq!(draft.repeat, weekly());
         assert_eq!(draft.patch(&raw, chrono_tz::UTC, "r"), json!({}));
         assert_eq!(EventDraft::new(draft.time).repeat, Repeat::None);
+    }
+
+    #[test]
+    fn a_rule_the_web_wrote_is_left_alone_when_untouched() {
+        // A1, recorded: `S12 custom until`.
+        let raw = json!({
+            "id": "c", "etag": "\"1\"", "summary": "Review",
+            "start": {"dateTime": "2027-02-02T09:00:00Z", "timeZone": "UTC"},
+            "end": {"dateTime": "2027-02-02T10:00:00Z", "timeZone": "UTC"},
+            "recurrence": ["RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270130T235959Z;INTERVAL=2;BYDAY=MO,WE"]
+        });
+        let mut draft = EventDraft::from_raw(&raw, chrono_tz::UTC).unwrap();
+        assert_eq!(draft.patch(&raw, chrono_tz::UTC, "r"), json!({}));
+        // A title change does not rewrite the rule either.
+        draft.summary = "Design review".into();
+        assert_eq!(
+            draft.patch(&raw, chrono_tz::UTC, "r"),
+            json!({"summary": "Design review"})
+        );
     }
 
     #[test]
@@ -1399,7 +1602,8 @@ Add inside `mod tests` in `crates/takt/src/draft.rs`:
             zone,
         };
         let patch = draft.patch(&raw, chrono_tz::UTC, "r");
-        assert_eq!(patch["recurrence"], json!(["RRULE:FREQ=WEEKLY;BYDAY=WE"])); // A9
+        // A9: moved from its own first day, the series takes the new weekday.
+        assert_eq!(patch["recurrence"], json!(["RRULE:FREQ=WEEKLY;BYDAY=WE"]));
         assert_eq!(patch["start"]["dateTime"], "2026-10-21T12:00:00Z");
     }
 
@@ -1637,7 +1841,7 @@ and make the doc comment of `occurrence_raw` read:
 - [ ] **Step 7: Run everything**
 
 Run: `cargo test --workspace`
-Expected: all pass, including the nine new `draft::` tests. A failure in an existing `draft::` or `editing_tests` test that compares a whole `EventDraft` means a literal is missing `repeat`; add `repeat: Repeat::None` there.
+Expected: all pass, including the ten new `draft::` tests. A failure in an existing `draft::` or `editing_tests` test that compares a whole `EventDraft` means a literal is missing `repeat`; add `repeat: Repeat::None` there.
 
 - [ ] **Step 8: Lint and commit**
 
@@ -1656,18 +1860,19 @@ git commit -m "feat(takt): carry the repeat rule in the draft and its patches"
 - Create: `crates/takt/src/series.rs`
 - Modify: `crates/takt/src/lib.rs` (add `pub mod series;` after `pub mod rule;`)
 - Modify: `crates/takt/Cargo.toml` (add `takt-recur.workspace = true` under `[dependencies]`, after `takt-google.workspace = true`)
-- Modify: `crates/takt-sync/src/messages.rs` (add the `Split` variant; Task 8 makes sync run it)
+- Modify: `crates/takt-sync/src/messages.rs` (add the `Split` variant and `Recreate`; Task 8 makes sync run them)
+- Modify: `crates/takt-sync/src/lib.rs` (export `Recreate`)
 - Modify: `crates/takt-sync/src/engine.rs` (one placeholder arm so the workspace compiles; Task 8 replaces it)
 - Modify: `crates/takt/examples/demo.rs` (one arm so the example compiles; Task 12 replaces it)
 
 **Interfaces:**
-- Consumes: `EventDraft::{from_raw, patch, sides}`, `base_of`, `merge_patch`, `rule::{Repeat, End, shortened, count_of, with_count, moved_weekday, start_date}`, `takt_recur::{Master, Range, expand}`.
+- Consumes: `EventDraft::{from_raw, patch, sides}`, `base_of`, `merge_patch`, `occurrence_raw`, `rule::{Repeat, End, shortened, count_of, with_count, moved_weekday, start_date}`, `takt_recur::{Master, Range, expand, instance_id}`.
 - Produces:
-  - `WriteOp::Split { series_id: String, etag: Option<String>, shorten: Value, body: Value }` in `takt-sync`
+  - `WriteOp::Split { series_id: String, etag: Option<String>, shorten: Value, body: Value, recreate: Vec<Recreate> }` and `pub enum Recreate { Patch { id: String, patch: Value }, Delete { id: String } }` in `takt-sync`
   - `pub enum Scope { This, Following, All }`
-  - `pub struct SeriesOf { pub id: String, pub raw: Value, pub original_start: When }`: the series an occurrence belongs to and where the rule placed that occurrence.
+  - `pub struct SeriesOf { pub id: String, pub raw: Value, pub original_start: When, pub exceptions: Vec<Value> }`: the series an occurrence belongs to, where the rule placed that occurrence, and the series' rows of occurrences changed or deleted on their own, as the cache held them (Task 9 reads them).
   - `pub struct Occurrence<'a> { pub id: &'a str, pub etag: Option<&'a str>, pub raw: &'a Value }`
-  - `pub struct Facts { pub time_changed: bool, pub rule_changed: bool, pub calendar_changed: bool, pub reply: bool }` with `Default`
+  - `pub struct Facts { pub time_changed: bool, pub day_changed: bool, pub rule_changed: bool, pub no_repeat: bool, pub calendar_changed: bool, pub reply: bool }` with `Default`
   - `pub struct Edit<'a> { pub series: &'a SeriesOf, pub occurrence: Occurrence<'a>, pub draft: &'a EventDraft, pub display: Tz, pub request_id: &'a str, pub new_id: &'a str, pub move_to: Option<String> }`
   - `pub fn facts(occurrence: &Value, draft: &EventDraft, display: Tz) -> Facts`
   - `pub fn scopes(series: &SeriesOf, facts: Facts) -> Vec<Scope>`
@@ -1677,13 +1882,29 @@ git commit -m "feat(takt): carry the repeat rule in the draft and its patches"
   - `pub fn delete_all(series: &SeriesOf) -> WriteOp`
   - `pub fn when_of(side: &Value) -> Option<When>`, `pub fn is_guest_copy(raw: &Value) -> bool`
 
-- [ ] **Step 1: Add the `Split` variant so the types exist**
+What `write` gives for each edit, from the spec's §3 and the recordings. "Google" means Google does it by itself when the write arrives (`crates/takt/tests/fixtures/api/README.md`); takt sends nothing for it.
+
+| Edit | Scope | Write | Changed occurrences |
+|---|---|---|---|
+| fields | All | `Update` of the series | Google gives them the new fields (A6) |
+| time of day | All | `Update`: the series' start shifted by the same amount | Google resets them (A7) |
+| day, from the first occurrence | All | `Update`: the shift, with the weekday replaced in `BYDAY` | Google resets them (A7) |
+| day, from a later occurrence | All | `Split` at that occurrence: the old `COUNT` whole, the new weekday in `BYDAY` (A9) | Google resets those after the split (A8) |
+| rule | All | `Update` of `recurrence` | Google keeps them (A7) |
+| "Does not repeat" | All | `Update` with `recurrence: null` and the occurrence's times (A10) | Google resets them (A10) |
+| fields only | Following | `Split` with the remaining `COUNT` (A4) | Google drops those after the split; `recreate` makes them again (A8) |
+| time of day | Following | `Split` with the remaining `COUNT` (A4) | Google resets those after the split (A8) |
+| day | Following | `Split` with the old `COUNT` whole (A4) | Google resets those after the split (A8) |
+| rule | Following | `Split` with the rule as entered (A4) | Google resets those after the split (A8) |
+
+- [ ] **Step 1: Add the `Split` variant and `Recreate` so the types exist**
 
 In `crates/takt-sync/src/messages.rs`, add to `enum WriteOp` after the `Delete` variant:
 
 ```rust
-    /// "This and following": a new series from one occurrence on, and the
-    /// old series ended before it. Two calls to Google; see the engine.
+    /// "This and following", and "all events" from a later occurrence moved
+    /// to another day: a new series from one occurrence on, and the old
+    /// series ended before it. Several calls to Google; see the engine.
     Split {
         series_id: String,
         /// The old series' etag when the edit started.
@@ -1694,8 +1915,28 @@ In `crates/takt-sync/src/messages.rs`, add to `enum WriteOp` after the `Delete` 
         /// so that sending the same request again finds what the first
         /// attempt made.
         body: Value,
+        /// Occurrences changed on their own to make again on the new series,
+        /// in order. Empty unless the split changes neither time, day nor
+        /// rule.
+        recreate: Vec<Recreate>,
     },
 ```
+
+and below `enum WriteOp`:
+
+```rust
+/// One occurrence a split makes again on its new series. Sending it twice
+/// leaves the same result.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Recreate {
+    /// Patch the new series' instance `id` with `patch`.
+    Patch { id: String, patch: Value },
+    /// Delete the new series' instance `id`.
+    Delete { id: String },
+}
+```
+
+In `crates/takt-sync/src/lib.rs`, add `Recreate` to the `pub use messages::{...}` list, after `InstanceOf`.
 
 In `crates/takt-sync/src/engine.rs`, add to the `match &request.op` in `write`, after the `Delete` arm:
 
@@ -1727,7 +1968,7 @@ mod tests {
     use chrono::{TimeDelta, TimeZone as _, Utc, Weekday};
     use serde_json::{Value, json};
     use takt_store::When;
-    use takt_sync::WriteOp;
+    use takt_sync::{Recreate, WriteOp};
 
     use super::*;
     use crate::draft::{DraftTime, EventDraft, exception_raw, occurrence_raw};
@@ -1752,7 +1993,8 @@ mod tests {
         Utc.with_ymd_and_hms(2026, 10, 6, 12, 0, 0).unwrap() + TimeDelta::weeks(n - 1)
     }
 
-    /// The `n`th occurrence of `raw` as the editor sees it.
+    /// The `n`th occurrence of `raw` as the editor sees it. The series has
+    /// no occurrences changed on their own.
     fn nth(raw: &Value, n: i64) -> (SeriesOf, String, Value) {
         let start = When::At(start_of(n));
         let end = When::At(start_of(n) + TimeDelta::hours(1));
@@ -1761,9 +2003,40 @@ mod tests {
             id: "s".into(),
             raw: raw.clone(),
             original_start: start,
+            exceptions: Vec::new(),
         };
         let occurrence = occurrence_raw(raw, &id, start, end);
         (series, id, occurrence)
+    }
+
+    /// Lunch's own row for its `n`th occurrence, as Google keeps one once the
+    /// occurrence is changed on its own; `change` makes the change.
+    fn exception(n: i64, change: impl FnOnce(&mut Value)) -> Value {
+        let start = When::At(start_of(n));
+        let end = When::At(start_of(n) + TimeDelta::hours(1));
+        let mut row = occurrence_raw(&lunch(), &takt_recur::instance_id("s", &start), start, end);
+        row["recurringEventId"] = "s".into();
+        row["etag"] = "\"9\"".into();
+        if let Some(fields) = row.as_object_mut() {
+            fields.remove("recurrence");
+        }
+        change(&mut row);
+        row
+    }
+
+    /// The recording's seed (`fixtures/web/README.md`): the 6th occurrence
+    /// moved an hour later, the 7th deleted, the 8th retitled. And the 2nd
+    /// retitled, which a split at the 4th leaves with the old series.
+    fn changed_rows() -> Vec<Value> {
+        vec![
+            exception(2, |row| row["summary"] = "Lunch (2nd)".into()),
+            exception(6, |row| {
+                row["start"]["dateTime"] = "2026-11-10T13:00:00Z".into();
+                row["end"]["dateTime"] = "2026-11-10T14:00:00Z".into();
+            }),
+            exception(7, |row| row["status"] = "cancelled".into()),
+            exception(8, |row| row["summary"] = "Lunch (8th)".into()),
+        ]
     }
 
     fn draft_of(occurrence: &Value) -> EventDraft {
@@ -1781,14 +2054,13 @@ mod tests {
         };
     }
 
-    fn run(
-        scope: Scope,
-        series: &SeriesOf,
-        id: &str,
-        occurrence: &Value,
-        draft: &EventDraft,
-    ) -> Option<WriteOp> {
-        let edit = Edit {
+    fn edit<'a>(
+        series: &'a SeriesOf,
+        id: &'a str,
+        occurrence: &'a Value,
+        draft: &'a EventDraft,
+    ) -> Edit<'a> {
+        Edit {
             series,
             occurrence: Occurrence {
                 id,
@@ -1800,8 +2072,17 @@ mod tests {
             request_id: "r",
             new_id: "new1",
             move_to: None,
-        };
-        write(scope, &edit).unwrap()
+        }
+    }
+
+    fn run(
+        scope: Scope,
+        series: &SeriesOf,
+        id: &str,
+        occurrence: &Value,
+        draft: &EventDraft,
+    ) -> Option<WriteOp> {
+        write(scope, &edit(series, id, occurrence, draft)).unwrap()
     }
 
     fn update(op: Option<WriteOp>) -> (String, Option<String>, Value, Value) {
@@ -1817,16 +2098,17 @@ mod tests {
         }
     }
 
-    fn split(op: Option<WriteOp>) -> (Value, Value) {
+    fn split(op: Option<WriteOp>) -> (Value, Value, Vec<Recreate>) {
         match op {
             Some(WriteOp::Split {
                 series_id,
                 etag,
                 shorten,
                 body,
+                recreate,
             }) => {
                 assert_eq!((series_id.as_str(), etag.as_deref()), ("s", Some("\"1\"")));
-                (shorten, body)
+                (shorten, body, recreate)
             }
             other => panic!("expected a split, got {other:?}"),
         }
@@ -1847,18 +2129,31 @@ mod tests {
             [All]
         );
         assert_eq!(offered(Facts { reply: true, ..Facts::default() }), [This, All]);
+        let moved = Facts {
+            time_changed: true,
+            day_changed: true,
+            ..Facts::default()
+        };
+        assert_eq!(offered(moved), [This, Following, All]);
 
         let (first, ..) = nth(&lunch(), 1);
         assert_eq!(scopes(&first, Facts::default()), [This, All]);
+        assert_eq!(scopes(&first, moved), [This, All]);
 
         let mut extra = lunch();
         extra["recurrence"] = json!([RULE, "RDATE;VALUE=DATE:20261224"]);
         assert_eq!(scopes(&nth(&extra, 4).0, Facts::default()), [This, All]);
+        // "All events" from a later occurrence moved to another day is a
+        // split (A9), which needs a rule that can be ended...
+        assert_eq!(scopes(&nth(&extra, 4).0, moved), [This]);
 
         let mut invited = lunch();
         invited["organizer"] = json!({"email": "sam@example.com"});
         invited["attendees"] = json!([{"email": "me@example.com", "self": true}]);
         assert_eq!(scopes(&nth(&invited, 4).0, Facts::default()), [This, All]);
+        // ... and the account to organize the event.
+        assert_eq!(scopes(&nth(&invited, 4).0, moved), [This]);
+        assert_eq!(scopes(&nth(&invited, 1).0, moved), [This, All]);
     }
 
     #[test]
@@ -1866,14 +2161,24 @@ mod tests {
         let (_, _, occurrence) = nth(&lunch(), 4);
         let mut draft = draft_of(&occurrence);
         assert_eq!(facts(&occurrence, &draft, UTC), Facts::default());
-        later(&mut draft, TimeDelta::days(1));
-        // Another day is a change of time, not of the rule.
+        later(&mut draft, TimeDelta::hours(1));
         assert_eq!(
             facts(&occurrence, &draft, UTC),
             Facts { time_changed: true, ..Facts::default() }
         );
+        later(&mut draft, TimeDelta::days(1));
+        // Another day is a change of time and day, not of the rule.
+        assert_eq!(
+            facts(&occurrence, &draft, UTC),
+            Facts {
+                time_changed: true,
+                day_changed: true,
+                ..Facts::default()
+            }
+        );
         draft.repeat = Repeat::None;
-        assert!(facts(&occurrence, &draft, UTC).rule_changed);
+        let ended = facts(&occurrence, &draft, UTC);
+        assert!(ended.rule_changed && ended.no_repeat, "{ended:?}");
     }
 
     #[test]
@@ -1900,6 +2205,7 @@ mod tests {
 
     #[test]
     fn all_events_renames_the_series() {
+        // Google gives the new title to the changed occurrences itself (A6).
         let (series, id, occurrence) = nth(&lunch(), 4);
         let mut draft = draft_of(&occurrence);
         draft.summary = "Brunch".into();
@@ -1916,20 +2222,19 @@ mod tests {
         let mut draft = draft_of(&occurrence);
         later(&mut draft, TimeDelta::hours(1));
         let (_, _, patch, _) = update(run(Scope::All, &series, &id, &occurrence, &draft));
-        // The series still starts on its first day, an hour later.
+        // A7: the series still starts on its first day, an hour later.
         assert_eq!(patch["start"]["dateTime"], "2026-10-06T13:00:00Z");
         assert_eq!(patch["end"]["dateTime"], "2026-10-06T14:00:00Z");
         assert!(patch.get("recurrence").is_none(), "{patch}");
     }
 
     #[test]
-    fn all_events_on_another_weekday_moves_the_rule() {
-        let (series, id, occurrence) = nth(&lunch(), 3);
+    fn all_events_from_the_first_occurrence_on_another_weekday_moves_the_rule() {
+        let (series, id, occurrence) = nth(&lunch(), 1);
         let mut draft = draft_of(&occurrence);
         later(&mut draft, TimeDelta::days(1));
         let (_, _, patch, base) = update(run(Scope::All, &series, &id, &occurrence, &draft));
         assert_eq!(patch["start"]["dateTime"], "2026-10-07T12:00:00Z");
-        // A9
         assert_eq!(patch["recurrence"], json!(["RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=WE"]));
         assert_eq!(base["recurrence"], json!([RULE]));
     }
@@ -1938,27 +2243,55 @@ mod tests {
     fn all_events_with_a_listed_weekday_replaces_that_day() {
         let mut raw = lunch();
         raw["recurrence"] = json!(["RRULE:FREQ=WEEKLY;BYDAY=TU,TH"]);
-        let (series, id, occurrence) = nth(&raw, 2);
+        let (series, id, occurrence) = nth(&raw, 1);
         let mut draft = draft_of(&occurrence);
         later(&mut draft, TimeDelta::days(1));
         let (_, _, patch, _) = update(run(Scope::All, &series, &id, &occurrence, &draft));
-        assert_eq!(patch["recurrence"], json!(["RRULE:FREQ=WEEKLY;BYDAY=WE,TH"])); // A9
+        assert_eq!(patch["start"]["dateTime"], "2026-10-07T12:00:00Z");
+        assert_eq!(patch["recurrence"], json!(["RRULE:FREQ=WEEKLY;BYDAY=WE,TH"]));
+    }
+
+    #[test]
+    fn all_events_moving_a_later_occurrence_to_another_day_splits() {
+        // A9, recorded (S03): the third occurrence moved from Tuesday to
+        // Wednesday with "All events".
+        let (series, id, occurrence) = nth(&lunch(), 3);
+        let mut draft = draft_of(&occurrence);
+        later(&mut draft, TimeDelta::days(1));
+        let (shorten, body, recreate) =
+            split(run(Scope::All, &series, &id, &occurrence, &draft));
+        assert_eq!(
+            shorten,
+            json!({"recurrence": ["RRULE:FREQ=WEEKLY;UNTIL=20261019T235959Z;BYDAY=TU"]})
+        );
+        assert_eq!(body["id"], "new1");
+        assert_eq!(body["summary"], "Lunch");
+        assert_eq!(body["start"]["dateTime"], "2026-10-21T12:00:00Z");
+        assert_eq!(body["recurrence"], json!(["RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=WE"]));
+        assert!(recreate.is_empty());
+
+        // A split cannot also move the series to another calendar.
+        let mut moving = edit(&series, &id, &occurrence, &draft);
+        moving.move_to = Some("work".into());
+        assert!(write(Scope::All, &moving).is_err());
     }
 
     #[test]
     fn all_events_takes_a_new_rule() {
+        // A7, recorded (S06): the custom form's Tuesday and Thursday.
         let (series, id, occurrence) = nth(&lunch(), 2);
         let mut draft = draft_of(&occurrence);
         draft.repeat = Repeat::Simple(Rule {
             freq: Freq::Weekly,
             interval: 1,
             on: On::Weekdays(vec![Weekday::Tue, Weekday::Thu]),
-            end: End::Count(10),
+            end: End::Never,
+            week_start: Some(Weekday::Sun),
         });
         let (_, _, patch, _) = update(run(Scope::All, &series, &id, &occurrence, &draft));
         assert_eq!(
             patch,
-            json!({"recurrence": ["RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU,TH"]})
+            json!({"recurrence": ["RRULE:FREQ=WEEKLY;WKST=SU;BYDAY=TU,TH"]})
         );
     }
 
@@ -1980,7 +2313,8 @@ mod tests {
         let (series, id, occurrence) = nth(&lunch(), 4);
         let mut draft = draft_of(&occurrence);
         draft.summary = "Brunch".into();
-        let (shorten, body) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
+        let (shorten, body, recreate) =
+            split(run(Scope::Following, &series, &id, &occurrence, &draft));
         // A3, A4: the old series ends the day before, without its count.
         assert_eq!(
             shorten,
@@ -1998,6 +2332,8 @@ mod tests {
         for key in ["etag", "iCalUID", "organizer", "originalStartTime"] {
             assert!(body.get(key).is_none(), "{key} is left out");
         }
+        // The series has no changed occurrences to make again.
+        assert!(recreate.is_empty());
     }
 
     #[test]
@@ -2010,11 +2346,31 @@ mod tests {
             interval: 1,
             on: On::Start,
             end: End::Never,
+            week_start: None,
         });
-        let (_, body) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
+        let (_, body, _) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
         assert_eq!(body["start"]["dateTime"], "2026-10-27T13:00:00Z");
         assert_eq!(body["end"]["dateTime"], "2026-10-27T14:00:00Z");
+        // A4: the rule as entered, its end included.
         assert_eq!(body["recurrence"], json!(["RRULE:FREQ=DAILY"]));
+    }
+
+    #[test]
+    fn this_and_following_on_another_day_keeps_the_whole_count() {
+        // A4, recorded (S10): moved a day later, the new series has the old
+        // count whole and the new weekday.
+        let (series, id, occurrence) = nth(&lunch(), 4);
+        let mut draft = draft_of(&occurrence);
+        later(&mut draft, TimeDelta::days(1));
+        let (shorten, body, recreate) =
+            split(run(Scope::Following, &series, &id, &occurrence, &draft));
+        assert_eq!(
+            shorten,
+            json!({"recurrence": ["RRULE:FREQ=WEEKLY;UNTIL=20261026T235959Z;BYDAY=TU"]})
+        );
+        assert_eq!(body["start"]["dateTime"], "2026-10-28T12:00:00Z");
+        assert_eq!(body["recurrence"], json!(["RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=WE"]));
+        assert!(recreate.is_empty());
     }
 
     #[test]
@@ -2022,8 +2378,63 @@ mod tests {
         let (series, id, occurrence) = nth(&lunch(), 4);
         let mut draft = draft_of(&occurrence);
         draft.repeat = Repeat::None;
-        let (_, body) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
+        let (_, body, _) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
         assert!(body.get("recurrence").is_none(), "{body}");
+    }
+
+    #[test]
+    fn a_title_only_split_re_creates_the_changed_occurrences() {
+        let (mut series, id, occurrence) = nth(&lunch(), 4);
+        series.exceptions = changed_rows();
+        let mut draft = draft_of(&occurrence);
+        draft.summary = "Brunch".into();
+        let (_, _, recreate) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
+        // A8: the 6th, 7th and 8th, in that order, on the new series'
+        // instances at the same original starts. The 2nd is before the split
+        // and stays with the old series.
+        assert_eq!(
+            recreate,
+            [
+                Recreate::Patch {
+                    id: "new1_20261110T120000Z".into(),
+                    patch: json!({
+                        "start": {"dateTime": "2026-11-10T13:00:00Z", "timeZone": "UTC"},
+                        "end": {"dateTime": "2026-11-10T14:00:00Z", "timeZone": "UTC"},
+                        "summary": "Brunch"
+                    }),
+                },
+                Recreate::Delete {
+                    id: "new1_20261117T120000Z".into(),
+                },
+                // The new title replaces the occurrence's own.
+                Recreate::Patch {
+                    id: "new1_20261124T120000Z".into(),
+                    patch: json!({"summary": "Brunch"}),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_split_that_changes_the_time_re_creates_nothing() {
+        // A8: Google discards them, and so does the web.
+        let (mut series, id, occurrence) = nth(&lunch(), 4);
+        series.exceptions = changed_rows();
+        let mut draft = draft_of(&occurrence);
+        later(&mut draft, TimeDelta::hours(1));
+        let (_, _, recreate) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
+        assert!(recreate.is_empty(), "{recreate:?}");
+
+        let mut draft = draft_of(&occurrence);
+        draft.repeat = Repeat::Simple(Rule {
+            freq: Freq::Weekly,
+            interval: 1,
+            on: On::Weekdays(vec![Weekday::Tue, Weekday::Thu]),
+            end: End::Never,
+            week_start: Some(Weekday::Sun),
+        });
+        let (_, _, recreate) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
+        assert!(recreate.is_empty(), "{recreate:?}");
     }
 
     #[test]
@@ -2036,15 +2447,18 @@ mod tests {
             "start": {"dateTime": "2026-10-28T15:00:00Z", "timeZone": "UTC"},
             "end": {"dateTime": "2026-10-28T16:00:00Z", "timeZone": "UTC"}
         });
+        let mut exceptions = changed_rows();
+        exceptions.push(row.clone());
         let series = SeriesOf {
             id: "s".into(),
             raw: lunch(),
             original_start: When::At(start_of(4)),
+            exceptions,
         };
         let occurrence = exception_raw(&row, &series.raw);
         let mut draft = draft_of(&occurrence);
         draft.summary = "Brunch".into();
-        let (shorten, body) = split(run(
+        let (shorten, body, recreate) = split(run(
             Scope::Following,
             &series,
             "s_20261027T120000Z",
@@ -2058,6 +2472,9 @@ mod tests {
         );
         assert_eq!(body["start"]["dateTime"], "2026-10-28T15:00:00Z");
         assert!(body.get("recurringEventId").is_none());
+        // The new series starts where the occurrence was moved to, so its
+        // occurrences are not at the old ones' starts: nothing is made again.
+        assert!(recreate.is_empty(), "{recreate:?}");
     }
 
     #[test]
@@ -2072,11 +2489,13 @@ mod tests {
             id: "s".into(),
             raw: raw.clone(),
             original_start: day(27),
+            exceptions: Vec::new(),
         };
         let occurrence = occurrence_raw(&raw, "s_20261027", day(27), day(28));
         let mut draft = draft_of(&occurrence);
         draft.summary = "Recycling".into();
-        let (shorten, body) = split(run(Scope::Following, &series, "s_20261027", &occurrence, &draft));
+        let (shorten, body, _) =
+            split(run(Scope::Following, &series, "s_20261027", &occurrence, &draft));
         assert_eq!(
             shorten,
             json!({"recurrence": ["RRULE:FREQ=WEEKLY;UNTIL=20261026;BYDAY=TU"]}) // A3
@@ -2128,12 +2547,25 @@ mod tests {
     }
 
     #[test]
-    fn the_note_says_what_is_reset() {
+    fn the_note_says_which_choices_reset_changed_occurrences() {
         use Scope::{All, Following, This};
+        let every = [This, Following, All];
+        // A title: "all events" and a split both keep them (A6, A8).
+        assert_eq!(note(Facts::default(), &every), None);
+        // A time or a day: both reset them (A7, A8, A9).
         let moved = Facts { time_changed: true, ..Facts::default() };
-        assert!(note(moved, &[This, Following, All]).unwrap().contains("reset"));
-        assert!(note(Facts::default(), &[This, Following, All]).unwrap().contains("following"));
-        assert_eq!(note(Facts::default(), &[This, All]), None);
+        assert_eq!(note(moved, &every), Some(BOTH_RESET));
+        assert_eq!(note(moved, &[This, All]), Some(ALL_RESETS));
+        // A rule: a split resets them, "all events" keeps them (A7, A8).
+        let rule = Facts { rule_changed: true, ..Facts::default() };
+        assert_eq!(note(rule, &[Following, All]), Some(FOLLOWING_RESETS));
+        // "Does not repeat": both reset them (A8, A10).
+        let single = Facts {
+            rule_changed: true,
+            no_repeat: true,
+            ..Facts::default()
+        };
+        assert_eq!(note(single, &[Following, All]), Some(BOTH_RESET));
         assert_eq!(note(Facts { reply: true, ..Facts::default() }, &[This, All]), None);
     }
 }
@@ -2151,14 +2583,14 @@ Expected: does not compile: `SeriesOf`, `Scope`, `Edit`, `write` and the rest ar
 Insert above the `tests` module in `crates/takt/src/series.rs`:
 
 ```rust
-use chrono::{DateTime, Datelike as _, Utc};
+use chrono::{DateTime, Datelike as _, TimeDelta, Utc};
 use chrono_tz::Tz;
 use serde_json::{Map, Value, json};
 use takt_recur::{Master, Range};
 use takt_store::When;
-use takt_sync::WriteOp;
+use takt_sync::{Recreate, WriteOp};
 
-use crate::draft::{DraftTime, EventDraft, base_of, merge_patch};
+use crate::draft::{DraftTime, EventDraft, base_of, merge_patch, occurrence_raw};
 use crate::rule::{self, End, Repeat, start_date};
 
 /// Which events of a series a change applies to.
@@ -2178,6 +2610,10 @@ pub struct SeriesOf {
     /// Where the rule placed the occurrence, which is not where it is now
     /// if it was moved on its own.
     pub original_start: When,
+    /// The series' rows of occurrences changed or deleted on their own, as
+    /// the cache held them when the edit started. A split that keeps them
+    /// makes them again from these (A8).
+    pub exceptions: Vec<Value>,
 }
 
 /// The occurrence an edit started from: the ID writes to it go to, its etag
@@ -2189,11 +2625,17 @@ pub struct Occurrence<'a> {
     pub raw: &'a Value,
 }
 
-/// What kind of change is being made, for deciding which scopes fit.
+/// What kind of change is being made, for deciding which scopes fit and
+/// what each writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Facts {
+    /// The start or the end moved.
     pub time_changed: bool,
+    /// The start moved to another day.
+    pub day_changed: bool,
     pub rule_changed: bool,
+    /// The rule was set to "Does not repeat".
+    pub no_repeat: bool,
     pub calendar_changed: bool,
     pub reply: bool,
 }
@@ -2216,6 +2658,13 @@ pub struct Edit<'a> {
 
 const NO_TIME: &str = "This event has no time takt can read.";
 const CANNOT_END: &str = "takt cannot end this repeat rule. Change it in Google Calendar.";
+const MOVE_AND_SPLIT: &str = "takt cannot move a repeating event to another day and to another calendar at once. Save one change, then the other.";
+
+const BOTH_RESET: &str =
+    "\"This and following\" and \"All events\" reset the occurrences you changed on their own.";
+const FOLLOWING_RESETS: &str =
+    "\"This and following\" resets the later occurrences you changed on their own.";
+const ALL_RESETS: &str = "\"All events\" resets the occurrences you changed on their own.";
 
 /// What a new series does not take over from the one it was split from.
 const IDENTITY: [&str; 13] = [
@@ -2233,6 +2682,9 @@ const IDENTITY: [&str; 13] = [
     "recurringEventId",
     "originalStartTime",
 ];
+
+/// Keys of an occurrence's own row that are not changes made to it.
+const NOT_CHANGES: [&str; 4] = ["status", "recurrence", "start", "end"];
 
 /// A `start`, `end` or `originalStartTime` object as a [`When`].
 pub fn when_of(side: &Value) -> Option<When> {
@@ -2274,49 +2726,69 @@ fn is_empty(patch: &Value) -> bool {
     patch.as_object().is_none_or(Map::is_empty)
 }
 
+/// The occurrence is the series' first, so "this and following" would be
+/// "all events".
+fn is_first(series: &SeriesOf) -> bool {
+    when_of(&series.raw["start"]) == Some(series.original_start)
+}
+
+/// "All events" from a later occurrence moved to another day splits the
+/// series at that occurrence, as the web does (A9). "Does not repeat" does
+/// not: it leaves one event (A10).
+fn all_splits(series: &SeriesOf, facts: Facts) -> bool {
+    facts.day_changed && !facts.no_repeat && !is_first(series)
+}
+
 /// What changed between the occurrence as it was and as edited.
 pub fn facts(occurrence: &Value, draft: &EventDraft, display: Tz) -> Facts {
-    let before = EventDraft::from_raw(occurrence, display);
+    let Some(before) = EventDraft::from_raw(occurrence, display) else {
+        return Facts::default();
+    };
     Facts {
-        time_changed: before.as_ref().is_some_and(|b| b.time != draft.time),
-        rule_changed: before.is_some_and(|b| b.repeat != draft.repeat),
+        time_changed: before.time != draft.time,
+        day_changed: start_date(&before.time) != start_date(&draft.time),
+        rule_changed: before.repeat != draft.repeat,
+        no_repeat: before.repeat != Repeat::None && draft.repeat == Repeat::None,
         ..Facts::default()
     }
 }
 
-/// The scopes that fit a change, in the order they are listed. "All events"
-/// always fits.
+/// The scopes that fit a change, in the order they are listed.
 pub fn scopes(series: &SeriesOf, facts: Facts) -> Vec<Scope> {
-    let first = when_of(&series.raw["start"]) == Some(series.original_start);
     let can_end =
         rule::shortened(&lines_of(&series.raw), series.original_start, chrono_tz::UTC).is_some();
+    let guest = is_guest_copy(&series.raw);
     let this = !facts.rule_changed && !facts.calendar_changed;
-    let following = !facts.calendar_changed
-        && !facts.reply
-        && !first
-        && can_end
-        && !is_guest_copy(&series.raw);
+    let following =
+        !facts.calendar_changed && !facts.reply && !is_first(series) && can_end && !guest;
+    // A split for "all events" needs what "this and following" needs.
+    let all = !all_splits(series, facts) || (can_end && !guest);
     [
         (this, Scope::This),
         (following, Scope::Following),
-        (true, Scope::All),
+        (all, Scope::All),
     ]
     .into_iter()
     .filter_map(|(offered, scope)| offered.then_some(scope))
     .collect()
 }
 
-/// What to tell the user a wider scope does to occurrences they changed on
-/// their own.
+/// What to tell the user the offered scopes do to occurrences they changed
+/// on their own: a split resets them unless it changes neither time, day
+/// nor rule (A8); "all events" resets them when it changes the time or the
+/// day or ends the repeat (A7, A9, A10).
 pub fn note(facts: Facts, offered: &[Scope]) -> Option<&'static str> {
     if facts.reply {
-        None
-    } else if facts.time_changed || facts.rule_changed {
-        Some("Beyond this event, occurrences you changed on their own are reset.")
-    } else if offered.contains(&Scope::Following) {
-        Some("\"This and following\" resets later occurrences you changed on their own.")
-    } else {
-        None
+        return None;
+    }
+    let following =
+        offered.contains(&Scope::Following) && (facts.time_changed || facts.rule_changed);
+    let all = offered.contains(&Scope::All) && (facts.time_changed || facts.no_repeat);
+    match (following, all) {
+        (true, true) => Some(BOTH_RESET),
+        (true, false) => Some(FOLLOWING_RESETS),
+        (false, true) => Some(ALL_RESETS),
+        (false, false) => None,
     }
 }
 
@@ -2326,6 +2798,7 @@ pub fn write(scope: Scope, edit: &Edit) -> Result<Option<WriteOp>, String> {
     let own = edit
         .draft
         .patch(occurrence.raw, edit.display, edit.request_id);
+    let facts = facts(occurrence.raw, edit.draft, edit.display);
     match scope {
         Scope::This => Ok((!is_empty(&own)).then(|| WriteOp::Update {
             event_id: occurrence.id.to_owned(),
@@ -2334,6 +2807,12 @@ pub fn write(scope: Scope, edit: &Edit) -> Result<Option<WriteOp>, String> {
             patch: own,
             move_to: None,
         })),
+        Scope::All if all_splits(series, facts) => {
+            if edit.move_to.is_some() {
+                return Err(MOVE_AND_SPLIT.into());
+            }
+            split(edit, own, facts).map(Some)
+        }
         Scope::All => {
             let patch = all_patch(edit, own)?;
             if is_empty(&patch) && edit.move_to.is_none() {
@@ -2348,11 +2827,10 @@ pub fn write(scope: Scope, edit: &Edit) -> Result<Option<WriteOp>, String> {
             }))
         }
         Scope::Following => {
-            let facts = facts(occurrence.raw, edit.draft, edit.display);
             if is_empty(&own) && !facts.rule_changed {
                 return Ok(None);
             }
-            split(edit, own).map(Some)
+            split(edit, own, facts).map(Some)
         }
     }
 }
@@ -2415,39 +2893,55 @@ fn all_patch(edit: &Edit, own: Value) -> Result<Value, String> {
     Ok(Value::Object(patch))
 }
 
-/// How many occurrences the rule places before this one.
-fn occurrences_before(series: &SeriesOf, display: Tz) -> Result<u32, String> {
+/// The series as `takt_recur` takes it.
+fn master_of(series: &SeriesOf, display: Tz) -> Result<Master, String> {
     let raw = &series.raw;
     let (Some(start), Some(end)) = (when_of(&raw["start"]), when_of(&raw["end"])) else {
         return Err(NO_TIME.into());
     };
-    let master = Master {
+    Ok(Master {
         id: series.id.clone(),
         start,
         end,
         tz: zone_of(raw, display),
         recurrence: lines_of(raw),
-    };
-    let range = Range {
-        start: start.as_utc(),
-        end: series.original_start.as_utc(),
-    };
-    let earlier = takt_recur::expand(&master, &[], &range).map_err(|error| error.to_string())?;
-    let count = earlier
-        .iter()
-        .filter(|o| o.original_start < series.original_start)
-        .count();
-    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    })
 }
 
-/// The `recurrence` of the series a split creates; `null` for none.
-fn rule_after_split(edit: &Edit, before: &EventDraft) -> Result<Value, String> {
+/// The original starts the series' rule gives, from its first up to and
+/// including `last`.
+fn starts_until(series: &SeriesOf, display: Tz, last: When) -> Result<Vec<When>, String> {
+    let master = master_of(series, display)?;
+    let range = Range {
+        start: master.start.as_utc(),
+        end: last.as_utc() + TimeDelta::seconds(1),
+    };
+    let given = takt_recur::expand(&master, &[], &range).map_err(|error| error.to_string())?;
+    Ok(given
+        .into_iter()
+        .map(|o| o.original_start)
+        .filter(|start| start.as_utc() <= last.as_utc())
+        .collect())
+}
+
+/// How many occurrences the rule places before this one.
+fn occurrences_before(series: &SeriesOf, display: Tz) -> Result<u32, String> {
+    let before = starts_until(series, display, series.original_start)?
+        .into_iter()
+        .filter(|start| start.as_utc() < series.original_start.as_utc())
+        .count();
+    Ok(u32::try_from(before).unwrap_or(u32::MAX))
+}
+
+/// The `recurrence` of the series a split creates; `null` for none (A4): a
+/// changed rule as entered; otherwise the old rule, with the old `COUNT`
+/// whole when the day changed, and what is left of it when not.
+fn rule_after_split(edit: &Edit, before: &EventDraft, facts: Facts) -> Result<Value, String> {
     let (series, draft) = (edit.series, edit.draft);
     let old = &series.raw["recurrence"];
-    let changed = draft.repeat != before.repeat;
     match &draft.repeat {
         Repeat::None => Ok(Value::Null),
-        Repeat::Simple(rule) if changed => {
+        Repeat::Simple(rule) if facts.rule_changed => {
             Ok(Repeat::Simple(rule.clone()).lines(&draft.time, old))
         }
         Repeat::Simple(rule) => {
@@ -2456,7 +2950,9 @@ fn rule_after_split(edit: &Edit, before: &EventDraft) -> Result<Value, String> {
                 start_date(&before.time).weekday(),
                 start_date(&draft.time).weekday(),
             );
-            if let End::Count(total) = rule.end {
+            if !facts.day_changed
+                && let End::Count(total) = rule.end
+            {
                 let left = total.saturating_sub(occurrences_before(series, edit.display)?);
                 rule.end = End::Count(left.max(1));
             }
@@ -2465,17 +2961,94 @@ fn rule_after_split(edit: &Edit, before: &EventDraft) -> Result<Value, String> {
         Repeat::Other => {
             let lines = lines_of(&series.raw);
             Ok(match rule::count_of(&lines) {
-                Some(total) => {
+                Some(total) if !facts.day_changed => {
                     let left = total.saturating_sub(occurrences_before(series, edit.display)?);
                     json!(rule::with_count(&lines, left.max(1)))
                 }
-                None => old.clone(),
+                _ => old.clone(),
             })
         }
     }
 }
 
-fn split(edit: &Edit, own: Value) -> Result<WriteOp, String> {
+/// What an occurrence's own `row` has other than what its series gives it
+/// at that `slot`, as a patch: its own values, `null` where it dropped one,
+/// and both times when either moved.
+fn differences(slot: &Value, row: &Value) -> Map<String, Value> {
+    let mut patch = Map::new();
+    let (Some(given), Some(own)) = (slot.as_object(), row.as_object()) else {
+        return patch;
+    };
+    for key in given.keys().chain(own.keys()) {
+        if IDENTITY.contains(&key.as_str()) || NOT_CHANGES.contains(&key.as_str()) {
+            continue;
+        }
+        let value = own.get(key).unwrap_or(&Value::Null);
+        if given.get(key).unwrap_or(&Value::Null) != value {
+            patch.insert(key.clone(), value.clone());
+        }
+    }
+    if when_of(&slot["start"]) != when_of(&row["start"])
+        || when_of(&slot["end"]) != when_of(&row["end"])
+    {
+        patch.insert("start".into(), row["start"].clone());
+        patch.insert("end".into(), row["end"].clone());
+    }
+    patch
+}
+
+/// The occurrences changed on their own after the split point, made again
+/// on the new series (A8), in the order of their original starts: a deleted
+/// one is deleted there; a changed one gets what it differs from its series
+/// in, with the split's own `changes` over that, so a new title replaces an
+/// occurrence's own. A row whose original start the old rule no longer
+/// gives has no instance to make again and is left out.
+fn recreated(edit: &Edit, changes: &Value) -> Result<Vec<Recreate>, String> {
+    let series = edit.series;
+    let split_at = series.original_start.as_utc();
+    let mut rows: Vec<(When, &Value)> = series
+        .exceptions
+        .iter()
+        .filter_map(|row| Some((when_of(&row["originalStartTime"])?, row)))
+        .filter(|(original, _)| original.as_utc() > split_at)
+        .collect();
+    rows.sort_by_key(|(original, _)| original.as_utc());
+    let Some(&(last, _)) = rows.last() else {
+        return Ok(Vec::new());
+    };
+    let given = starts_until(series, edit.display, last)?;
+    let master = master_of(series, edit.display)?;
+    let length = master.end.as_utc() - master.start.as_utc();
+    let mut out = Vec::new();
+    for (original, row) in rows {
+        if !given.contains(&original) {
+            continue;
+        }
+        let id = takt_recur::instance_id(edit.new_id, &original);
+        if row["status"] == "cancelled" {
+            out.push(Recreate::Delete { id });
+            continue;
+        }
+        let end = match original {
+            When::At(at) => When::At(at + length),
+            When::Date(day) => When::Date(day + length),
+        };
+        let slot = occurrence_raw(&series.raw, &id, original, end);
+        let mut patch = differences(&slot, row);
+        if let Some(changes) = changes.as_object() {
+            patch.extend(changes.iter().map(|(key, value)| (key.clone(), value.clone())));
+        }
+        if !patch.is_empty() {
+            out.push(Recreate::Patch {
+                id,
+                patch: Value::Object(patch),
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn split(edit: &Edit, own: Value, facts: Facts) -> Result<WriteOp, String> {
     let (series, draft) = (edit.series, edit.draft);
     let before = EventDraft::from_raw(edit.occurrence.raw, edit.display).ok_or(NO_TIME)?;
     let shortened = rule::shortened(
@@ -2485,16 +3058,29 @@ fn split(edit: &Edit, own: Value) -> Result<WriteOp, String> {
     )
     .ok_or(CANNOT_END)?;
 
-    let mut body = series.raw.clone();
-    let mut changes = match own {
+    let mut fields = match own {
         Value::Object(fields) => fields,
         _ => Map::new(),
     };
-    changes.remove("start");
-    changes.remove("end");
-    merge_patch(&mut body, &Value::Object(changes));
+    // The new series starts at the occurrence's time, set below.
+    fields.remove("start");
+    fields.remove("end");
+    let changes = Value::Object(fields);
+    let mut body = series.raw.clone();
+    merge_patch(&mut body, &changes);
     let (start, end) = draft.sides();
-    let recurrence = rule_after_split(edit, &before)?;
+    let recurrence = rule_after_split(edit, &before, facts)?;
+    // With the same time, day and rule, the new series' occurrences fall on
+    // the old series' original starts, and the web keeps the changed ones
+    // there (A8). Google drops them, so they are made again.
+    let recreate = if facts.time_changed
+        || facts.rule_changed
+        || when_of(&start) != Some(series.original_start)
+    {
+        Vec::new()
+    } else {
+        recreated(edit, &changes)?
+    };
     if let Some(fields) = body.as_object_mut() {
         for key in IDENTITY {
             fields.remove(key);
@@ -2513,6 +3099,7 @@ fn split(edit: &Edit, own: Value) -> Result<WriteOp, String> {
         etag: etag_of(&series.raw),
         shorten: json!({"recurrence": shortened}),
         body,
+        recreate,
     })
 }
 
@@ -2546,16 +3133,16 @@ pub fn delete_all(series: &SeriesOf) -> WriteOp {
 - [ ] **Step 5: Run the tests**
 
 Run: `cargo test -p takt --lib series::`
-Expected: 18 tests pass.
+Expected: 22 tests pass.
 
-If `the_scopes_offered_depend_on_the_change` fails on the first occurrence, check `occurrence_raw`'s start against the series' start: both must parse to the same `When::At`.
+If `the_scopes_offered_depend_on_the_change` fails on the first occurrence, check `occurrence_raw`'s start against the series' start: both must parse to the same `When::At`. If `a_title_only_split_re_creates_the_changed_occurrences` has an extra key in a patch, it is a bookkeeping key of the row that belongs in `IDENTITY` or `NOT_CHANGES`.
 
 - [ ] **Step 6: Lint and commit**
 
 Run: `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
 
 ```bash
-git add crates/takt/src/series.rs crates/takt/src/lib.rs crates/takt/Cargo.toml Cargo.lock crates/takt-sync/src/messages.rs crates/takt-sync/src/engine.rs crates/takt/examples/demo.rs
+git add crates/takt/src/series.rs crates/takt/src/lib.rs crates/takt/Cargo.toml Cargo.lock crates/takt-sync/src/messages.rs crates/takt-sync/src/lib.rs crates/takt-sync/src/engine.rs crates/takt/examples/demo.rs
 git commit -m "feat(takt): turn an edit and a scope into one series write"
 ```
 
