@@ -667,6 +667,46 @@ mod tests {
     }
 
     #[test]
+    fn the_day_ends_at_local_midnight_when_the_clocks_change() {
+        let tz = chrono_tz::America::New_York;
+        // 1 November 2026: the clocks go back at 02:00, so the day has 25 hours
+        // and its midnight is 05:00 UTC.
+        let utc = |day, hour, minute| {
+            Utc.with_ymd_and_hms(2026, 11, day, hour, minute, 0)
+                .unwrap()
+        };
+        let data = UpNextData {
+            events: vec![
+                event("Late", utc(2, 4, 30), 20),
+                event("Early", utc(2, 5, 30), 30),
+            ],
+            tasks: Vec::new(),
+            use_24h: true,
+        };
+        // 20:00 on the 1st: one event left, 23:30 to 23:50.
+        let g = glance(&data, utc(2, 1, 0), tz);
+        assert_eq!(g.head, "1 event left, 20m. Free from 23:50.");
+        // Just past midnight, the early one is today's.
+        let g = glance(&data, utc(2, 5, 10), tz);
+        assert_eq!(g.head, "1 event left, 30m. Free from 01:00.");
+        // Spring forward, 8 March 2026: 23 hours, midnight is 05:00 UTC.
+        let data = UpNextData {
+            events: vec![event(
+                "Late",
+                Utc.with_ymd_and_hms(2026, 3, 9, 3, 30, 0).unwrap(),
+                20,
+            )],
+            tasks: Vec::new(),
+            use_24h: true,
+        };
+        let now = Utc.with_ymd_and_hms(2026, 3, 9, 1, 0, 0).unwrap();
+        assert_eq!(
+            glance(&data, now, tz).head,
+            "1 event left, 20m. Free from 23:50."
+        );
+    }
+
+    #[test]
     fn todays_open_tasks_follow_the_events() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
         let task = |id: &str, due, completed| TaskItem {

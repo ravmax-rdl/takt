@@ -22,7 +22,7 @@ use crate::keys::{
     JoinCall, OpenUpNext, UP_NEXT_CONTEXT, UpNextClose, UpNextNext, UpNextOpen, UpNextPrevious,
 };
 use crate::next_up::{self, Glance, GlanceRow, Phase, UpNextData, Upcoming};
-use crate::ui::controls::{button, floating_card, primary_button};
+use crate::ui::controls::{BAR_HEIGHT, button, floating_card, primary_button};
 use crate::ui::editing::EventRef;
 use crate::ui::main_view::MainView;
 use crate::ui::theme::{RADIUS_MD, RADIUS_PILL, TextStyles as _, Tokens, tokens};
@@ -400,7 +400,6 @@ impl MainView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let card = self.up_next.card.as_ref()?;
-        let area = self.up_next.pill_area.get()?;
         let t = tokens(cx);
         let glance = self.glance(cx);
         let rows: Vec<AnyElement> = glance
@@ -455,13 +454,17 @@ impl MainView {
                             .child(v_flex().w_full().p_1().children(rows)),
                     )
             });
-        let left = area
-            .left()
-            .min(window.viewport_size().width - px(width) - px(8.));
+        // Under the pill; with no pill drawn (no room, or nothing that matters),
+        // in the middle under the bar.
+        let room = window.viewport_size().width - px(width) - px(8.);
+        let at = match self.up_next.pill_area.get() {
+            Some(area) => point(area.left().min(room), area.bottom() + px(6.)),
+            None => point(room / 2., px(BAR_HEIGHT + 6.)),
+        };
         Some(
             deferred(
                 anchored()
-                    .position(point(left, area.bottom() + px(6.)))
+                    .position(at)
                     .snap_to_window_with_margin(px(8.))
                     .anchor(Anchor::TopLeft)
                     .child(body),
@@ -622,12 +625,13 @@ pub(super) fn pill(
     room: f32,
     cx: &App,
 ) -> Option<AnyElement> {
-    if room < MIN_PILL_ROOM {
-        return None;
-    }
     let up = &main.up_next;
     let now = Utc::now();
-    let focus = next_up::focus(&up.data.events, now)?;
+    let focus = next_up::focus(&up.data.events, now).filter(|_| room >= MIN_PILL_ROOM);
+    let Some(focus) = focus else {
+        up.pill_area.set(None);
+        return None;
+    };
     let t = tokens(cx);
     let text = focus.text(now);
     let call = focus.joinable(now).cloned();

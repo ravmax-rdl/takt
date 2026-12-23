@@ -20,6 +20,7 @@ Everything so far; no version has been released yet.
 - Themes: ten built in, a light and a dark one chosen separately, and your own from a base colour, an accent colour and a contrast.
 - A choice of interface font, monospaced font and text size. Inter and Geist Mono come with takt.
 - Frosted glass on Windows 11 and macOS: the desktop shows blurred through the title bar and sidebar, and events glow through the command palette, the settings and an event's details. One setting turns it all off.
+- A pill in the title bar for the event on now or next, with a Join button for its video call; `o` joins from anywhere, `i` shows today at a glance, the tray and reminders name the next call, and `Ctrl+Z` undoes the last change.
 - A command palette (`Ctrl+K`) that finds events by title, jumps to a date and runs any command.
 - Continuous integration on Windows and Ubuntu, and release archives built from a tag.
 - A demo with made-up events that needs no account: `cargo run -p takt --example demo`.
