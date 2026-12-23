@@ -2,7 +2,9 @@
 
 A desktop client for Google Calendar and Google Tasks, written in Rust with [gpui-kit](https://github.com/longbridge/gpui-kit).
 
-Sub-projects 1 to 4 of 6 are done: day, week, month and agenda views that merge several Google accounts and read from a local cache, creating, editing, deleting and dragging events, and editing repeating events. Designs, under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views), `2026-11-12-takt-editing-design.md` (editing) and `2026-11-12-takt-recurrence-design.md` (repeating events).
+It shows several Google accounts together in day, week, month and agenda views, reads from a local cache, and creates, edits, deletes and drags events, repeating ones included. A side panel holds your tasks. Reminders arrive as OS notifications, and takt stays in the system tray when you close its window.
+
+The designs are under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views), `2026-11-12-takt-editing-design.md` (editing), `2026-11-12-takt-recurrence-design.md` (repeating events), `2026-12-23-takt-tasks-design.md` (tasks) and `2026-12-23-takt-reminders-design.md` (reminders and tray).
 
 ## Building
 
@@ -68,6 +70,24 @@ takt opens in the week view. The toolbar switches between day, week, month and a
 | `Delete` / `Backspace` | Delete the selected event, after asking |
 | `g` | Show or hide the tasks panel |
 | `Ctrl+R` (`Cmd+R` on macOS) | Sync now |
+
+### Reminders and the tray
+
+takt shows your events' popup reminders as OS notifications (email reminders are Google's to send). Clicking one brings takt forward and selects the event. A reminder that came due while the computer slept is still shown if it is at most 15 minutes old; older ones are skipped.
+
+**Closing the window keeps takt running in the tray** (Windows and macOS), so reminders still arrive. Click the tray icon to reopen the window; its menu has Open takt, New event, Sync now and Quit. Quit is the only way to stop takt. On Linux there is no tray, and closing the window quits. Starting takt a second time shows the running window instead of starting another.
+
+Set what you want in `config.toml`; these are the defaults:
+
+```toml
+[reminders]
+enabled = true        # show popup reminders as notifications
+tray = true           # tray icon (Windows, macOS)
+close_to_tray = true  # false: closing the window quits takt
+late_minutes = 15     # how long after its time a reminder may still be shown
+```
+
+To try notifications and the tray with no account: `cargo run -p takt --example demo -- notify`. On Windows that registers takt's notification identity under `HKCU\Software\Classes\AppUserModelId\dev.takt.takt`; delete the key to undo it.
 
 Set `TAKT_LOG=debug` for more detailed logs.
 

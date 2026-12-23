@@ -9,17 +9,25 @@
 //! Add `new` to open with the editor on a new event, or `tasks` to open with
 //! the tasks panel.
 //!
+//! Add `notify` to try reminders and the tray without an account: a tray icon
+//! with the menu, a test notification two seconds after start, and a made-up
+//! event "Reminder demo" three minutes out whose reminders come one and two
+//! minutes ahead of it. Closing the window hides it in the tray; click the
+//! icon to bring it back, or use Quit in the tray menu. On Windows this
+//! registers takt's notification identity under
+//! `HKCU\Software\Classes\AppUserModelId\dev.takt.takt`.
+//!
 //! Changes are answered by a stand-in for the sync thread that applies them
 //! to the temporary cache, so creating, editing, dragging and deleting can be
 //! tried, and so can adding, completing, editing, moving and deleting tasks.
 //! Repeating events answer all three scopes of the prompt. It does not reset
 //! occurrences changed on their own when a series changes, as Google does.
 
-use chrono::{Datelike as _, NaiveDate, NaiveDateTime, TimeDelta, Utc};
+use chrono::{Datelike as _, NaiveDate, NaiveDateTime, TimeDelta, Timelike as _, Utc};
 use gpui_kit::component::{ActiveTheme as _, Theme, TitleBar, v_flex};
 use gpui_kit::*;
 use serde_json::{Value, json};
-use takt::config::ViewSettings;
+use takt::config::{ReminderSettings, ViewSettings};
 use takt::draft::{merge_patch, occurrence_raw};
 use takt::series::when_of;
 use takt::ui::MainView;
@@ -64,7 +72,7 @@ fn all_day(id: &str, title: &str, day: NaiveDate, days: i64) -> Value {
     })
 }
 
-fn seed(db: &std::path::Path) {
+fn seed(db: &std::path::Path, notify: bool) {
     let mut store = Store::open(db).unwrap();
     let today = Utc::now().date_naive();
     let monday = today - TimeDelta::days(i64::from(today.weekday().num_days_from_monday()));
@@ -168,6 +176,22 @@ fn seed(db: &std::path::Path) {
             None,
         )
         .unwrap();
+    if notify {
+        let soon = Utc::now() + TimeDelta::minutes(3);
+        let mut event = timed(
+            "reminder",
+            "Reminder demo",
+            soon.date_naive(),
+            (soon.hour(), soon.minute()),
+            30,
+        );
+        event["location"] = json!("Room 3");
+        event["reminders"] = json!({"useDefault": false, "overrides": [
+            {"method": "popup", "minutes": 2}, {"method": "popup", "minutes": 1}]});
+        store
+            .apply_events_page("home", "personal", &items(vec![event]), None)
+            .unwrap();
+    }
     store
         .apply_events_page(
             "home",
@@ -642,12 +666,17 @@ fn main() {
         .unwrap_or_default();
     let open_editor = std::env::args().any(|arg| arg == "new");
     let open_tasks = std::env::args().any(|arg| arg == "tasks");
+    let notify = std::env::args().any(|arg| arg == "notify");
     let dir = tempfile::tempdir().expect("a temporary directory");
     let db = dir.path().join("takt.sqlite3");
-    seed(&db);
+    seed(&db, notify);
     seed_tasks(&db);
+    let data_dir = dir.path().to_path_buf();
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
+        if notify {
+            takt::shell::init(cx, &data_dir);
+        }
         takt::keys::bind(cx);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
@@ -660,8 +689,9 @@ fn main() {
         let (commands, command_rx) = async_channel::unbounded();
         let (event_tx, events) = async_channel::unbounded();
         let db = db.clone();
+        let db_for_reminders = db.clone();
         answer_commands(db.clone(), command_rx, event_tx);
-        gpui_kit::open_window(options, cx, move |window, cx| {
+        let (handle, _) = gpui_kit::open_window(options, cx, move |window, cx| {
             Theme::sync_system_appearance(Some(window), cx);
             let settings = ViewSettings {
                 default_view: view,
@@ -690,6 +720,20 @@ fn main() {
             cx.new(|_| Demo { main })
         })
         .expect("cannot open the demo window");
+        if notify {
+            takt::shell::install(
+                cx,
+                takt::shell::ShellOptions {
+                    settings: ReminderSettings::default(),
+                    db_file: db_for_reminders.clone(),
+                    ledger_file: data_dir.join("reminders.json"),
+                    window: handle,
+                    tz: chrono_tz::UTC,
+                    show_requests: None,
+                    test_notification: true,
+                },
+            );
+        }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

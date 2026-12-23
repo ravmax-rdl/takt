@@ -14,6 +14,7 @@ mod repeat_fields;
 mod scope_prompt;
 #[cfg(test)]
 mod series_tests;
+mod shell_hooks;
 mod sidebar;
 pub mod status_bar;
 mod task_chips;
@@ -26,3 +27,4 @@ mod toolbar;
 
 pub use app_view::AppView;
 pub use main_view::MainView;
+pub use shell_hooks::{ActiveMainView, active_main_view};

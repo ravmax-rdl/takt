@@ -137,6 +137,72 @@ fn view_settings(section: ViewSection) -> ViewSettings {
     }
 }
 
+/// The optional `[reminders]` section of config.toml.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReminderSettings {
+    /// Show Google's popup reminders as OS notifications.
+    pub enabled: bool,
+    /// A tray icon with Open, New event, Sync now and Quit.
+    pub tray: bool,
+    /// Closing the window keeps takt running in the tray, so reminders still
+    /// arrive. Only applies where the tray is available and `tray` is on.
+    pub close_to_tray: bool,
+    /// How long after its time a reminder may still be shown, in minutes.
+    pub late_minutes: u32,
+}
+
+impl Default for ReminderSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            tray: true,
+            close_to_tray: true,
+            late_minutes: 15,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct ReminderFile {
+    #[serde(default)]
+    reminders: ReminderSection,
+}
+
+#[derive(Deserialize, Default)]
+struct ReminderSection {
+    enabled: Option<bool>,
+    tray: Option<bool>,
+    close_to_tray: Option<bool>,
+    late_minutes: Option<u32>,
+}
+
+/// Reads `[reminders]`. A missing file or section gives the defaults; a value
+/// of the wrong type is logged and the defaults are used.
+pub fn load_reminder_settings(path: &Path) -> ReminderSettings {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return ReminderSettings::default();
+    };
+    match toml::from_str::<ReminderFile>(&text) {
+        Ok(file) => {
+            let (section, default) = (file.reminders, ReminderSettings::default());
+            ReminderSettings {
+                enabled: section.enabled.unwrap_or(default.enabled),
+                tray: section.tray.unwrap_or(default.tray),
+                close_to_tray: section.close_to_tray.unwrap_or(default.close_to_tray),
+                // Over a day makes no sense, and 0 would never show a late one.
+                late_minutes: section
+                    .late_minutes
+                    .unwrap_or(default.late_minutes)
+                    .min(24 * 60),
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "cannot read [reminders] from config.toml");
+            ReminderSettings::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +325,39 @@ week_start = \"monday\"
                 ..ViewSettings::default()
             }
         );
+    }
+
+    #[test]
+    fn reminder_settings_default_to_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let defaults = load_reminder_settings(&dir.path().join("config.toml"));
+        assert_eq!(defaults, ReminderSettings::default());
+        assert!(defaults.enabled && defaults.tray && defaults.close_to_tray);
+        assert_eq!(defaults.late_minutes, 15);
+        let (_dir, path) = write("[google]\nclient_id = \"a\"\nclient_secret = \"b\"\n");
+        assert_eq!(load_reminder_settings(&path), ReminderSettings::default());
+    }
+
+    #[test]
+    fn reminder_settings_are_read() {
+        let (_dir, path) =
+            write("[reminders]\nenabled = false\nclose_to_tray = false\nlate_minutes = 5\n");
+        assert_eq!(
+            load_reminder_settings(&path),
+            ReminderSettings {
+                enabled: false,
+                tray: true,
+                close_to_tray: false,
+                late_minutes: 5,
+            }
+        );
+    }
+
+    #[test]
+    fn unreadable_reminder_settings_give_the_defaults() {
+        let (_dir, path) = write("[reminders]\nenabled = \"yes\"\n");
+        assert_eq!(load_reminder_settings(&path), ReminderSettings::default());
+        let (_dir, path) = write("[reminders]\nlate_minutes = 100000\n");
+        assert_eq!(load_reminder_settings(&path).late_minutes, 24 * 60);
     }
 }
