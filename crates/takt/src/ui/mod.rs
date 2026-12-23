@@ -16,6 +16,11 @@ mod scope_prompt;
 mod series_tests;
 mod sidebar;
 pub mod status_bar;
+mod task_chips;
+pub mod tasks_panel;
+#[cfg(test)]
+mod tasks_tests;
+mod tasks_view;
 mod time_grid;
 mod toolbar;
 

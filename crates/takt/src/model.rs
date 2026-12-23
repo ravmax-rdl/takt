@@ -1,7 +1,7 @@
 //! The UI's view of the cache. Reads run on the background executor; sync
 //! events decide when to read again.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use chrono::{NaiveDate, TimeDelta, Utc, Weekday};
@@ -12,6 +12,7 @@ use takt_sync::{SyncEvent, SyncState, WriteError, WriteOutcome};
 
 use crate::agenda::{AgendaInput, DaySection, Styling, build_agenda};
 use crate::grid::{GridInput, MonthGrid, TimeGrid, build_month_grid, build_time_grid};
+use crate::tasks::{TaskChip, chips_by_day};
 pub use crate::view::PAGE_DAYS;
 use crate::view::{ViewKind, parse_week_start, step, visible_days};
 
@@ -66,6 +67,8 @@ pub struct Snapshot {
     /// Day and week.
     pub grid: TimeGrid,
     pub month: MonthGrid,
+    /// Dated tasks of the days shown, for the day, week and month grids.
+    pub tasks: BTreeMap<NaiveDate, Vec<TaskChip>>,
     /// The first account's "week starts on" setting, when it has one.
     pub week_start: Option<Weekday>,
     /// Times are written as 13:00, not 1:00 PM.
@@ -116,6 +119,7 @@ pub fn load_snapshot(db: &Path, query: &Query) -> Result<Snapshot, StoreError> {
             use_24h,
         });
     } else {
+        snapshot.tasks = chips_by_day(&store.tasks_due(from, to)?, today, from, to);
         let styling = Styling::new(&accounts, &calendars, &palettes);
         let input = GridInput {
             occurrences: &occurrences,
@@ -139,6 +143,9 @@ pub fn load_snapshot(db: &Path, query: &Query) -> Result<Snapshot, StoreError> {
 
 pub enum ModelEvent {
     Reloaded,
+    /// Tasks or task lists changed in the cache (or accounts did): the
+    /// tasks panel reads again.
+    TasksChanged,
     /// Sync answered a write the view sent. On success the change it made
     /// was announced first, so a read for it is already running.
     WriteDone {
@@ -400,6 +407,9 @@ impl CalendarModel {
                 if changes.affects(range.start, range.end) {
                     self.reload(cx);
                 }
+                if changes.everything || !changes.task_lists.is_empty() {
+                    cx.emit(ModelEvent::TasksChanged);
+                }
             }
             SyncEvent::Status { account_id, state } => {
                 self.statuses.insert(account_id, state);
@@ -409,7 +419,10 @@ impl CalendarModel {
                 self.statuses.insert(account_id, SyncState::NeedsReauth);
                 self.reload(cx);
             }
-            SyncEvent::AccountsChanged => self.reload(cx),
+            SyncEvent::AccountsChanged => {
+                self.reload(cx);
+                cx.emit(ModelEvent::TasksChanged);
+            }
             SyncEvent::SignInFailed(message) => {
                 self.last_error = Some(message);
                 self.error_from_load = false;

@@ -47,6 +47,7 @@ pub const EDITOR_CONTEXT: &str = "Editor";
 pub const SCOPE_CONTEXT: &str = "ScopePrompt";
 
 pub fn bind(cx: &mut App) {
+    crate::ui::tasks_panel::bind(cx);
     let grid = Some("Takt > Grid");
     cx.bind_keys([
         // Everywhere in the main view.

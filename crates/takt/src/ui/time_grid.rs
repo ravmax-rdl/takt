@@ -13,6 +13,7 @@ use crate::ui::editing::{Drag, DragMode, EventRef, Preview};
 use crate::ui::grid_common::{
     BAR_HEIGHT, GridState, bar_element, chip_id, date_id, ink_on, record_area, select_on_click,
 };
+use crate::ui::task_chips::{self, TaskDays};
 
 /// Height of the strip at a block's bottom edge that resizes it.
 const RESIZE_HANDLE: f32 = 6.;
@@ -31,6 +32,7 @@ fn y_of(minutes: u32) -> f32 {
 /// `now` is today's column and the minute of the day, when today is shown.
 pub fn render(
     grid: &TimeGrid,
+    tasks: &TaskDays,
     scroll: &ScrollHandle,
     now: Option<(NaiveDate, u32)>,
     state: &GridState,
@@ -61,6 +63,8 @@ pub fn render(
     );
 
     let strip_height = grid.lanes as f32 * BAR_HEIGHT;
+    let dates: Vec<NaiveDate> = grid.days.iter().map(|day| day.date).collect();
+    let task_row = task_chips::strip(&dates, tasks, state, cx);
     let strip = h_flex()
         .w_full()
         .flex_none()
@@ -90,6 +94,16 @@ pub fn render(
                 // Outside the scrolled lanes, so it is the strip as drawn.
                 .child(record_area(state.day_area)),
         );
+    // Tasks sit under the all-day events, in a row of their own.
+    let task_strip = task_row.map(|row| {
+        h_flex()
+            .w_full()
+            .flex_none()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(div().w(gutter_width).flex_none())
+            .child(div().flex_1().min_w_0().child(row))
+    });
 
     let hours = |labels: &[String]| {
         div()
@@ -143,6 +157,7 @@ pub fn render(
         .size_full()
         .child(header)
         .child(strip)
+        .children(task_strip)
         .child(body)
         .into_any_element()
 }
