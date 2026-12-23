@@ -1,7 +1,7 @@
 # takt recurrence editing: design
 
 Date: 2026-11-12
-Status: design approved, revised on 2026-11-13 after the recording, not implemented
+Status: implemented on `feat/recurrence`, revised on 2026-11-13 after the recording; done criteria 3 and 4 (real calendar) not yet checked
 Scope: sub-project 4 of 6. It builds on `2026-10-17-takt-foundation-design.md`, `2026-11-11-takt-views-design.md` and `2026-11-12-takt-editing-design.md`.
 
 ## Purpose

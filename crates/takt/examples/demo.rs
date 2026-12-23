@@ -10,19 +10,21 @@
 //!
 //! Changes are answered by a stand-in for the sync thread that applies them
 //! to the temporary cache, so creating, editing, dragging and deleting can be
-//! tried. It cannot change one occurrence of a repeating event.
+//! tried. Repeating events answer all three scopes of the prompt. It does not
+//! reset occurrences changed on their own when a series changes, as Google does.
 
-use chrono::{Datelike as _, NaiveDate, TimeDelta, Utc};
+use chrono::{Datelike as _, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 use gpui_kit::component::{ActiveTheme as _, Theme, TitleBar, v_flex};
 use gpui_kit::*;
 use serde_json::{Value, json};
 use takt::config::ViewSettings;
-use takt::draft::merge_patch;
+use takt::draft::{merge_patch, occurrence_raw};
+use takt::series::when_of;
 use takt::ui::MainView;
 use takt::view::ViewKind;
 use takt_google::model::{CalendarListEntry, Colors, EventFields, Item, Setting};
-use takt_store::{ChangeSet, Store};
-use takt_sync::{Command, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
+use takt_store::{ChangeSet, Store, When};
+use takt_sync::{Command, Recreate, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
 
 struct Demo {
     main: Entity<MainView>,
@@ -196,6 +198,45 @@ fn seed(db: &std::path::Path) {
 }
 
 /// What Google would do with one write, done to the cache instead.
+/// The series and the original start an instance ID names.
+fn instance_parts(instance_id: &str) -> Option<(&str, When)> {
+    let (series, stamp) = instance_id.rsplit_once('_')?;
+    let start = match NaiveDateTime::parse_from_str(stamp, "%Y%m%dT%H%M%SZ") {
+        Ok(at) => When::At(at.and_utc()),
+        Err(_) => When::Date(NaiveDate::parse_from_str(stamp, "%Y%m%d").ok()?),
+    };
+    Some((series, start))
+}
+
+/// The row Google makes for an occurrence when it is first changed.
+fn new_exception(
+    store: &Store,
+    account: &str,
+    calendar: &str,
+    instance_id: &str,
+) -> Result<Value, String> {
+    const UNKNOWN: &str = "the demo does not know this event";
+    let (series_id, start) = instance_parts(instance_id).ok_or(UNKNOWN)?;
+    let series = store
+        .event_raw(account, calendar, series_id)
+        .map_err(|e| e.to_string())?
+        .ok_or(UNKNOWN)?;
+    let length = match (when_of(&series["start"]), when_of(&series["end"])) {
+        (Some(from), Some(to)) => to.as_utc() - from.as_utc(),
+        _ => TimeDelta::hours(1),
+    };
+    let end = match start {
+        When::At(at) => When::At(at + length),
+        When::Date(day) => When::Date(day + length),
+    };
+    let mut raw = occurrence_raw(&series, instance_id, start, end);
+    raw["recurringEventId"] = series_id.into();
+    if let Some(fields) = raw.as_object_mut() {
+        fields.remove("recurrence");
+    }
+    Ok(raw)
+}
+
 fn apply(
     store: &mut Store,
     request: &WriteRequest,
@@ -229,10 +270,13 @@ fn apply(
             move_to,
             ..
         } => {
-            let mut raw = store
+            let mut raw = match store
                 .event_raw(account, calendar, event_id)
                 .map_err(|e| e.to_string())?
-                .ok_or("the demo cannot change one occurrence of a repeating event")?;
+            {
+                Some(raw) => raw,
+                None => new_exception(store, account, calendar, event_id)?,
+            };
             merge_patch(&mut raw, patch);
             if raw["conferenceData"]["createRequest"].is_object() {
                 raw["hangoutLink"] = "https://meet.google.com/demo-link".into();
@@ -257,7 +301,45 @@ fn apply(
                 .map_err(|e| e.to_string())?;
             Ok((changes, done(calendar, event_id)))
         }
-        WriteOp::Split { .. } => Err("the demo cannot split a series yet".into()),
+        WriteOp::Split {
+            series_id,
+            shorten,
+            body,
+            recreate,
+            ..
+        } => {
+            let mut old = store
+                .event_raw(account, calendar, series_id)
+                .map_err(|e| e.to_string())?
+                .ok_or("the demo does not know this series")?;
+            merge_patch(&mut old, shorten);
+            let new_id = body["id"]
+                .as_str()
+                .ok_or("the new series has no id")?
+                .to_owned();
+            let mut changes = put(store, calendar, body.clone())?;
+            changes.merge(put(store, calendar, old)?);
+            // The occurrences a title-only split keeps, made again on the
+            // new series as Google Calendar's web does.
+            for step in recreate {
+                match step {
+                    Recreate::Patch { id, patch } => {
+                        let mut raw = new_exception(store, account, calendar, id)?;
+                        merge_patch(&mut raw, patch);
+                        changes.merge(put(store, calendar, raw)?);
+                    }
+                    Recreate::Delete { id } => {
+                        let instance = instance_parts(id);
+                        changes.merge(
+                            store
+                                .mark_event_deleted(account, calendar, id, instance)
+                                .map_err(|e| e.to_string())?,
+                        );
+                    }
+                }
+            }
+            Ok((changes, done(calendar, &new_id)))
+        }
     }
 }
 
