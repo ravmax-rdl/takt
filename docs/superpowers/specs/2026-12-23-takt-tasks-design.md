@@ -111,9 +111,9 @@ A completion shows in its checkbox at once and goes back with a message if Googl
 |---|---|
 | `takt-google` (6) | Each endpoint's path, query, body; no query when no place is given; a 204 delete and a 404; a repeat after 503 |
 | `takt-store` (5) | Lists by title; notes, parent, position and hidden tasks; a written task and the checkpoint; delete with subtasks; raw JSON |
-| `takt-sync` (7) | Against a fake Google: create, patch, move, delete (also of a missing task), a task Google no longer has, Google's refusal, offline; one command through the runtime |
+| `takt-sync` (8) | Against a fake Google: create, patch, move, delete (also of a missing task), a task Google no longer has, Google's refusal, offline; one command through the runtime |
 | `takt` model (17) | Ordering, subtask nesting, orphans, the four moves, overdue, labels, bodies and patches, grid chips |
-| `takt` window (26) | `g`; lists across accounts; collapsed completed section; adding by click and by key, in another list, offline, bad date; completing and un-completing; selection keys; editing, clearing a date, a failed edit; delete asking first; subtasks; every move by button and key, and impossible ones; chips in the week, day and month, their checkbox, their details, and a change arriving from sync |
+| `takt` window (25) | `g`; lists across accounts; collapsed completed section; adding by click and by key, in another list, offline, bad date; completing and un-completing; selection keys; editing, clearing a date, a failed edit; delete asking first; subtasks; every move by button and key, and impossible ones; chips in the week, day and month, their checkbox, their details, and a change arriving from sync |
 
 `cargo run -p takt --example demo -- week tasks` opens the panel over made-up tasks: three lists on two accounts, subtasks, dates around today, an overdue task and completed ones. The demo answers task writes from its temporary cache.
 
