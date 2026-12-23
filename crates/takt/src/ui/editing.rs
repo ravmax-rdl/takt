@@ -90,7 +90,6 @@ impl EventRef {
 pub(super) enum Pending {
     Editor {
         account_id: String,
-        calendar_id: String,
         /// `None` for a new event.
         event_id: Option<String>,
     },
@@ -584,6 +583,7 @@ impl MainView {
         let model = self.model.read(cx);
         let (tz, today, anchor, view) = (model.tz, model.today(), model.anchor(), model.view());
         let use_24h = model.snapshot.use_24h;
+        let week_start = model.week_start();
         let calendars = calendar_choices(&model.snapshot, None);
         if calendars.is_empty() {
             return self.notice("There is no calendar you can add events to.", window, cx);
@@ -623,6 +623,7 @@ impl MainView {
                 tz,
                 use_24h,
                 today,
+                week_start,
             };
             view.editing = None;
             view.open_editor(setup, window, cx);
@@ -649,6 +650,7 @@ impl MainView {
             move |view, read, window, cx| {
                 let model = view.model.read(cx);
                 let (tz, today, use_24h) = (model.tz, model.today(), model.snapshot.use_24h);
+                let week_start = model.week_start();
                 let calendars = calendar_choices(&model.snapshot, Some(&event.account_id));
                 let prepared =
                     prepare(read.raw, read.series, read.exceptions, &event).and_then(|existing| {
@@ -673,6 +675,7 @@ impl MainView {
                     tz,
                     use_24h,
                     today,
+                    week_start,
                 };
                 view.editing = Some(event);
                 view.open_editor(setup, window, cx);
@@ -714,6 +717,7 @@ impl MainView {
             EditorEvent::Save(request) => {
                 let event_id = match &request.op {
                     WriteOp::Update { event_id, .. } => Some(event_id.clone()),
+                    WriteOp::Split { series_id, .. } => Some(series_id.clone()),
                     _ => None,
                 };
                 self.send_write(
@@ -723,7 +727,6 @@ impl MainView {
                     request.notify_guests,
                     Pending::Editor {
                         account_id: request.account_id.clone(),
-                        calendar_id: request.calendar_id.clone(),
                         event_id,
                     },
                 );
@@ -777,7 +780,6 @@ impl MainView {
         match pending {
             Pending::Editor {
                 account_id,
-                calendar_id,
                 event_id,
             } => {
                 let Some(editor) = self.editor.clone() else {
@@ -793,8 +795,8 @@ impl MainView {
                         });
                         self.close_editor(window, cx);
                     }
-                    (Err(WriteError::Conflict), Some(event_id)) => {
-                        self.rebase_editor(editor, account_id, calendar_id, event_id, window, cx);
+                    (Err(WriteError::Conflict), Some(_)) => {
+                        self.rebase_editor(editor, window, cx);
                     }
                     (Err(WriteError::Gone), _) => {
                         self.close_editor(window, cx);
@@ -850,24 +852,23 @@ impl MainView {
     fn rebase_editor(
         &mut self,
         editor: Entity<EventEditor>,
-        account_id: String,
-        calendar_id: String,
-        event_id: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let db = self.model.read(cx).db().to_path_buf();
-        let read = cx.background_spawn(async move {
-            Store::open_read_only(&db)?.event_raw(&account_id, &calendar_id, &event_id)
-        });
-        cx.spawn_in(window, async move |_, cx| {
-            let raw = read.await;
-            editor.update(cx, |editor, cx| match raw {
-                Ok(Some(raw)) => editor.rebase(raw, cx),
-                _ => editor.write_failed(WriteError::Conflict.to_string(), cx),
+        let Some(event) = self.editing.clone() else {
+            editor.update(cx, |editor, cx| {
+                editor.write_failed(WriteError::Conflict.to_string(), cx)
             });
-        })
-        .detach();
+            return;
+        };
+        self.read_then(Some(&event.clone()), window, cx, move |_, read, _, cx| {
+            editor.update(cx, |editor, cx| {
+                match prepare(read.raw, read.series, read.exceptions, &event) {
+                    Ok(current) => editor.rebase(current, cx),
+                    Err(_) => editor.write_failed(WriteError::Conflict.to_string(), cx),
+                }
+            });
+        });
     }
 
     /// Asks which events of the series a quick change applies to, then

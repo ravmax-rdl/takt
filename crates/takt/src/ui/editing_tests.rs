@@ -595,6 +595,7 @@ fn an_occurrence_is_edited_and_deleted_on_its_own(cx: &mut TestAppContext) {
     rig.double_click(rig.block(&instance), cx);
     rig.set(cx, |e| e.title.clone(), "Lunch out");
     rig.click("editor-save", cx);
+    rig.press("1", cx);
     let request = rig.write();
     let (event_id, etag, patch) = patch_of(&request);
     assert_eq!(event_id, instance, "the write goes to the occurrence");

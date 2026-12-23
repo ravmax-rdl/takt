@@ -10,6 +10,7 @@ mod grid_common;
 mod main_view;
 mod mini_calendar;
 mod month_grid;
+mod repeat_fields;
 mod scope_prompt;
 #[cfg(test)]
 mod series_tests;

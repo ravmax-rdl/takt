@@ -16,6 +16,9 @@ fn daily(today: NaiveDate) -> Value {
     let mut series = lunch(today - TimeDelta::days(2));
     series["id"] = "daily".into();
     series["recurrence"] = json!(["RRULE:FREQ=DAILY"]);
+    // Google requires a zone on a repeating event.
+    series["start"]["timeZone"] = "UTC".into();
+    series["end"]["timeZone"] = "UTC".into();
     series
 }
 
@@ -228,4 +231,244 @@ fn a_reply_is_for_this_event_or_all_events(cx: &mut TestAppContext) {
         1,
         "only the reply: {patch}"
     );
+}
+
+// ---- The editor ----
+
+use chrono::{DateTime, Datelike as _, Weekday};
+use takt_sync::WriteError;
+
+use crate::rule::{End, Freq, On, Repeat, Rule};
+
+fn rule(freq: Freq, on: On) -> Repeat {
+    Repeat::Simple(Rule {
+        freq,
+        interval: 1,
+        on,
+        end: End::Never,
+        week_start: None,
+    })
+}
+
+fn code(day: Weekday) -> &'static str {
+    ["MO", "TU", "WE", "TH", "FR", "SA", "SU"][day.num_days_from_monday() as usize]
+}
+
+/// Sets the editor's repeat as choosing from the select or filling the
+/// Custom rows would.
+fn set_repeat(rig: &Rig, repeat: Repeat, custom: bool, cx: &mut TestAppContext) {
+    let editor = rig.editor(cx).expect("the editor is open");
+    rig.act(cx, |window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.set_repeat(repeat, custom, window, cx)
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn a_new_event_can_repeat(cx: &mut TestAppContext) {
+    let (rig, _) = open(&[], cx);
+    rig.press("c", cx);
+    rig.input("Standup", cx);
+    set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
+    rig.press("enter", cx);
+    let request = rig.write();
+    let WriteOp::Create { body } = &request.op else {
+        panic!("a new event is created")
+    };
+    let start = DateTime::parse_from_rfc3339(body["start"]["dateTime"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        body["recurrence"],
+        json!([format!("RRULE:FREQ=WEEKLY;BYDAY={}", code(start.weekday()))])
+    );
+}
+
+#[gpui_kit::test]
+fn the_custom_rows_are_read_into_the_rule(cx: &mut TestAppContext) {
+    let (rig, _) = open(&[], cx);
+    rig.press("c", cx);
+    rig.input("Review", cx);
+    let custom = Repeat::Simple(Rule {
+        freq: Freq::Weekly,
+        interval: 2,
+        on: On::Weekdays(vec![Weekday::Mon, Weekday::Wed]),
+        end: End::Count(6),
+        week_start: None,
+    });
+    set_repeat(&rig, custom, true, cx);
+    // The interval and the count are what their inputs hold.
+    rig.set(cx, |e| e.repeat.interval.clone(), "3");
+    rig.set(cx, |e| e.repeat.count.clone(), "4");
+    rig.click("editor-save", cx);
+    let request = rig.write();
+    let WriteOp::Create { body } = &request.op else {
+        panic!("a new event is created")
+    };
+    assert_eq!(
+        body["recurrence"],
+        json!(["RRULE:FREQ=WEEKLY;COUNT=4;INTERVAL=3;BYDAY=MO,WE"])
+    );
+
+    // A count that is not a number is a problem, not a write.
+    rig.answer(request.id, None, Err(WriteError::Offline), cx);
+    rig.set(cx, |e| e.repeat.count.clone(), "many");
+    rig.click("editor-save", cx);
+    rig.no_write();
+    let editor = rig.editor(cx).unwrap();
+    assert!(cx.read(|cx| editor.read(cx).problem.is_some()));
+}
+
+#[gpui_kit::test]
+fn a_preset_follows_the_start_date(cx: &mut TestAppContext) {
+    let (rig, today) = open(&[], cx);
+    rig.press("c", cx);
+    set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
+    let editor = rig.editor(cx).unwrap();
+    let label = |cx: &mut TestAppContext| cx.read(|cx| editor.read(cx).repeat_label(cx));
+    let shown = label(cx);
+    assert!(shown.starts_with("Weekly on "), "{shown}");
+
+    let moved = today + TimeDelta::days(3);
+    rig.set(
+        cx,
+        |e| e.start_date.clone(),
+        &crate::entry::format_date(moved),
+    );
+    rig.press("enter", cx);
+    rig.write();
+    assert_eq!(label(cx), format!("Weekly on {}", moved.weekday()));
+}
+
+#[gpui_kit::test]
+fn saving_an_occurrence_asks_which_events(cx: &mut TestAppContext) {
+    let today = Utc::now().date_naive();
+    let (rig, _) = open(&[daily(today)], cx);
+    rig.double_click(rig.block(&instance(today)), cx);
+    rig.set(cx, |e| e.title.clone(), "Lunch out");
+
+    rig.click("editor-save", cx);
+    rig.no_write();
+    rig.press("3", cx);
+    let request = rig.write();
+    let (event_id, etag, patch) = patch_of(&request);
+    assert_eq!((event_id, etag), ("daily", Some("\"1\"")));
+    assert_eq!(patch, &json!({"summary": "Lunch out"}));
+    rig.answer(request.id, None, Err(WriteError::Offline), cx);
+
+    rig.click("editor-save", cx);
+    rig.press("1", cx);
+    let request = rig.write();
+    let (event_id, etag, patch) = patch_of(&request);
+    assert_eq!(event_id, instance(today));
+    assert_eq!(etag, None);
+    assert_eq!(patch, &json!({"summary": "Lunch out"}));
+    rig.answer(request.id, None, Err(WriteError::Offline), cx);
+
+    rig.click("editor-save", cx);
+    rig.press("2", cx);
+    let request = rig.write();
+    let WriteOp::Split {
+        series_id,
+        etag,
+        shorten,
+        body,
+        recreate,
+    } = &request.op
+    else {
+        panic!("this and following is a split, got {:?}", request.op)
+    };
+    assert_eq!(
+        (series_id.as_str(), etag.as_deref()),
+        ("daily", Some("\"1\""))
+    );
+    assert_eq!(shorten, &ended(today));
+    assert_eq!(body["summary"], "Lunch out");
+    assert_eq!(body["id"].as_str().unwrap().len(), 26);
+    assert_eq!(body["recurrence"], json!(["RRULE:FREQ=DAILY"]));
+    assert!(recreate.is_empty(), "no changed occurrences: {recreate:?}");
+}
+
+#[gpui_kit::test]
+fn a_changed_rule_cannot_be_saved_for_this_event_alone(cx: &mut TestAppContext) {
+    let today = Utc::now().date_naive();
+    let (rig, _) = open(&[daily(today)], cx);
+    rig.double_click(rig.block(&instance(today)), cx);
+    set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
+    rig.click("editor-save", cx);
+    rig.press("1", cx);
+    rig.no_write();
+    rig.press("3", cx);
+    let request = rig.write();
+    let (event_id, _, patch) = patch_of(&request);
+    assert_eq!(event_id, "daily");
+    let first = today - TimeDelta::days(2);
+    assert_eq!(
+        patch,
+        &json!({"recurrence": [format!("RRULE:FREQ=WEEKLY;BYDAY={}", code(first.weekday()))]})
+    );
+}
+
+#[gpui_kit::test]
+fn an_untouched_occurrence_closes_without_asking(cx: &mut TestAppContext) {
+    let today = Utc::now().date_naive();
+    let (rig, _) = open(&[daily(today)], cx);
+    rig.double_click(rig.block(&instance(today)), cx);
+    rig.click("editor-save", cx);
+    rig.no_write();
+    assert!(rig.editor(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn escape_in_the_prompt_keeps_the_editor_and_what_was_typed(cx: &mut TestAppContext) {
+    let today = Utc::now().date_naive();
+    let (rig, _) = open(&[daily(today)], cx);
+    rig.double_click(rig.block(&instance(today)), cx);
+    rig.set(cx, |e| e.title.clone(), "Lunch out");
+    rig.click("editor-save", cx);
+    rig.press("escape", cx);
+    rig.no_write();
+    let editor = rig.editor(cx).expect("the editor stays open");
+    cx.read(|cx| {
+        let editor = editor.read(cx);
+        assert!(!editor.saving);
+        assert_eq!(editor.title.read(cx).value().as_ref(), "Lunch out");
+    });
+}
+
+#[gpui_kit::test]
+fn a_custom_rule_carries_the_weeks_first_day_for_days_and_weeks_only(cx: &mut TestAppContext) {
+    let (rig, _) = open(&[], cx);
+    rig.press("c", cx);
+    rig.input("Review", cx);
+    set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
+    let editor = rig.editor(cx).unwrap();
+    // Choosing Custom from the select, as the web's form is entered (A1).
+    rig.act(cx, |window, cx| {
+        editor.update(cx, |editor, cx| {
+            let date = editor.start_day(cx);
+            editor.repeat.choose("Custom…", date, window, cx);
+        });
+    });
+    rig.click("editor-save", cx);
+    let request = rig.write();
+    let WriteOp::Create { body } = &request.op else {
+        panic!("a new event is created")
+    };
+    let start = DateTime::parse_from_rfc3339(body["start"]["dateTime"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        body["recurrence"],
+        json!([format!(
+            "RRULE:FREQ=WEEKLY;WKST=MO;BYDAY={}",
+            code(start.weekday())
+        )])
+    );
+    rig.answer(request.id, None, Err(WriteError::Offline), cx);
+
+    rig.click("editor-repeat-unit-months", cx);
+    rig.click("editor-save", cx);
+    let request = rig.write();
+    let WriteOp::Create { body } = &request.op else {
+        panic!("a new event is created")
+    };
+    assert_eq!(body["recurrence"], json!(["RRULE:FREQ=MONTHLY"]));
 }
