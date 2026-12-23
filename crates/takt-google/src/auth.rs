@@ -248,12 +248,11 @@ async fn receive_code(listener: &TcpListener, expected_state: &str) -> Result<St
             tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         };
-        let mut buf = vec![0u8; 8192];
-        let n = match tokio::time::timeout(READ_TIMEOUT, stream.read(&mut buf)).await {
-            Ok(Ok(n)) => n,
-            Ok(Err(_)) | Err(_) => continue,
+        let Ok(Ok(head)) = tokio::time::timeout(READ_TIMEOUT, read_request_line(&mut stream)).await
+        else {
+            continue;
         };
-        let request = String::from_utf8_lossy(&buf[..n]);
+        let request = String::from_utf8_lossy(&head);
         let line = request.lines().next().unwrap_or_default();
         match parse_redirect_request_line(line) {
             Redirect::Code { code, state } if state == expected_state => {
@@ -291,6 +290,21 @@ async fn receive_code(listener: &TcpListener, expected_state: &str) -> Result<St
             }
         }
     }
+}
+
+/// Reads until the request line is complete: a browser's first segment can
+/// end inside it. Stops at the end of the line, of the stream, or 8 KiB.
+async fn read_request_line(stream: &mut TcpStream) -> std::io::Result<Vec<u8>> {
+    let mut head = Vec::new();
+    let mut chunk = [0u8; 1024];
+    while head.len() < 8192 && !head.contains(&b'\n') {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        head.extend_from_slice(&chunk[..n]);
+    }
+    Ok(head)
 }
 
 fn request_state(line: &str) -> Option<String> {
@@ -513,6 +527,27 @@ mod tests {
             .unwrap()
             .block_on(auth.access_token(false));
         assert_eq!(token.unwrap(), "token");
+    }
+
+    #[tokio::test]
+    async fn a_request_line_that_arrives_in_pieces_is_still_read() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let browser = tokio::spawn(async move {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            stream.write_all(b"GET /?code=abc&sta").await.unwrap();
+            stream.flush().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stream
+                .write_all(b"te=xyz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .await
+                .unwrap();
+            let mut reply = Vec::new();
+            let _ = stream.read_to_end(&mut reply).await;
+        });
+        let code = receive_code(&listener, "xyz").await;
+        assert_eq!(code.unwrap(), "abc");
+        browser.await.unwrap();
     }
 
     #[test]
