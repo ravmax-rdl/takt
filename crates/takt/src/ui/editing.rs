@@ -824,7 +824,7 @@ impl MainView {
             "Both the old and the new series are in Google Calendar, and the change is not finished ({reason})."
         );
         let from_editor = matches!(pending, Pending::Editor { .. });
-        self.drag = None;
+        self.drop_settled_drag();
         self.unfinished = Some(Unfinished {
             request,
             from_editor,
@@ -992,20 +992,32 @@ impl MainView {
                     }
                     // Keep a dropped event's preview until the read that
                     // shows it in its new place has landed.
-                    if self.model.read(cx).is_loading() {
-                        if let Some(drag) = &mut self.drag {
-                            drag.answered = true;
+                    // Not a drag that began since: it is the pointer's, not
+                    // this write's.
+                    if self.drag.as_ref().is_some_and(|drag| drag.settling) {
+                        if self.model.read(cx).is_loading() {
+                            if let Some(drag) = &mut self.drag {
+                                drag.answered = true;
+                            }
+                        } else {
+                            self.drag = None;
                         }
-                    } else {
-                        self.drag = None;
                     }
                     cx.notify();
                 }
                 Err(error) => {
-                    self.drag = None;
+                    self.drop_settled_drag();
                     self.notice(format!("{failed}: {error}."), window, cx);
                 }
             },
+        }
+    }
+
+    /// Removes the preview of a dropped event, not a drag the pointer is
+    /// making.
+    fn drop_settled_drag(&mut self) {
+        if self.drag.as_ref().is_some_and(|drag| drag.settling) {
+            self.drag = None;
         }
     }
 
