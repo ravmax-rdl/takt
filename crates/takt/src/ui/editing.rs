@@ -34,6 +34,7 @@ use crate::ui::look;
 use crate::ui::main_view::{MainView, find_chip};
 use crate::ui::scope_prompt::{self, Dismissed, Picked, PromptSetup};
 use crate::ui::theme::tokens;
+use crate::undo::Entry;
 use crate::view::ViewKind;
 
 /// Events snap to this many minutes while dragged.
@@ -119,6 +120,8 @@ pub(super) enum Pending {
         failed: &'static str,
         closes_editor: bool,
     },
+    /// A write that takes a change back.
+    Undo(Box<Entry>),
 }
 
 /// Where a dragged event should go.
@@ -800,7 +803,7 @@ impl MainView {
         }
     }
 
-    fn send_write(
+    pub(super) fn send_write(
         &mut self,
         account_id: String,
         calendar_id: String,
@@ -810,6 +813,7 @@ impl MainView {
     ) -> u64 {
         self.next_write += 1;
         let id = self.next_write;
+        self.plan_undo(id, &account_id, &calendar_id, &op, notify_guests, &pending);
         self.pending.insert(id, pending);
         if matches!(op, WriteOp::Split { .. }) {
             self.splits.insert(
@@ -945,6 +949,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.offer_undo(id, result, window, cx);
         let split = self.splits.remove(&id);
         let Some(pending) = self.pending.remove(&id) else {
             return;
@@ -1024,6 +1029,7 @@ impl MainView {
                     self.notice(format!("{failed}: {error}."), window, cx);
                 }
             },
+            Pending::Undo(entry) => self.on_undone(&entry, result, window, cx),
         }
     }
 
@@ -1216,8 +1222,16 @@ impl MainView {
                 let this = cx.entity().downgrade();
                 let (account_id, calendar_id) =
                     (event.account_id.clone(), event.calendar_id.clone());
-                let chosen = Rc::new(move |notify: bool, _: &mut Window, cx: &mut App| {
+                let original = existing.original.clone();
+                let chosen = Rc::new(move |notify: bool, window: &mut Window, cx: &mut App| {
+                    // The dialog does not hand the keyboard back, and Ctrl+Z
+                    // is what comes next.
+                    let again = this.clone();
+                    window.defer(cx, move |window, cx| {
+                        let _ = again.update(cx, |view, cx| view.focus_view(window, cx));
+                    });
                     let _ = this.update(cx, |view, _| {
+                        view.remember_deleted(original.clone());
                         view.send_write(
                             account_id.clone(),
                             calendar_id.clone(),

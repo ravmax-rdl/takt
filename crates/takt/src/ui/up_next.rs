@@ -148,7 +148,12 @@ impl MainView {
         crate::shell::set_next(cx, next);
     }
 
-    fn say(&mut self, message: impl Into<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn say(
+        &mut self,
+        message: impl Into<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let message = message.into();
         window.push_notification(Notification::info(message.clone()), cx);
         self.up_next.said = Some(message);

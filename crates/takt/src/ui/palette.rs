@@ -212,6 +212,15 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
         "I",
         |main, window, cx| main.show_up_next(window, cx),
     ));
+    if let Some(label) = main.undo_label() {
+        entries.push(Entry::new(
+            IconName::Undo2,
+            format!("Undo: {label}"),
+            "take back revert",
+            "Ctrl Z",
+            |main, window, cx| main.undo_last(window, cx),
+        ));
+    }
     if let Some(event) = main.target_event(cx) {
         let (edit, copy, delete) = (event.clone(), event.clone(), event);
         entries.push(Entry::new(

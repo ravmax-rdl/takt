@@ -36,6 +36,7 @@ use crate::ui::panes::{Pane, PaneKind};
 use crate::ui::sidebar::SIDEBAR_WIDTH;
 use crate::ui::tasks_panel::{self, TasksPanel, ToggleTasks};
 use crate::ui::theme::{RADIUS_LG, tokens};
+use crate::ui::undo_ui::UndoState;
 use crate::ui::up_next::UpNext;
 use crate::ui::{glass, month_grid, time_grid};
 use crate::view::ViewKind;
@@ -96,6 +97,8 @@ pub struct MainView {
     pub(super) menu: Option<OpenMenu>,
     /// The pill in the title bar and the card under it.
     pub(super) up_next: UpNext,
+    /// The changes that can be taken back.
+    pub(super) undo: UndoState,
     /// What each part of the window is drawn by; see [`Pane`].
     bar: Entity<Pane>,
     sidebar: Entity<Pane>,
@@ -290,6 +293,7 @@ impl MainView {
             overlay: None,
             menu: None,
             up_next: UpNext::new(cx),
+            undo: UndoState::default(),
             bar,
             sidebar,
             calendar,
@@ -1070,6 +1074,7 @@ impl Render for MainView {
             .on_action(cx.listener(Self::on_delete_event))
             .on_action(cx.listener(Self::on_duplicate_event))
             .on_action(cx.listener(Self::on_join_call))
+            .on_action(cx.listener(Self::on_undo))
             .on_action(cx.listener(Self::toggle_up_next))
             .on_action(cx.listener(Self::on_copy_event))
             .on_action(cx.listener(Self::toggle_shortcuts))

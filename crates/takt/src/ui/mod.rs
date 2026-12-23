@@ -41,6 +41,9 @@ mod tasks_view;
 pub mod theme;
 mod time_grid;
 mod toolbar;
+#[cfg(test)]
+mod undo_tests;
+mod undo_ui;
 mod up_next;
 
 pub use app_view::AppView;

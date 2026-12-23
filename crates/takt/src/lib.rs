@@ -22,6 +22,7 @@ pub mod single_instance;
 pub mod tasks;
 pub mod tray;
 pub mod ui;
+pub mod undo;
 pub mod view;
 
 use gpui_kit::component::TitleBar;
