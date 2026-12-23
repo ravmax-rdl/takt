@@ -100,11 +100,11 @@ fn zooming_keeps_the_time_in_the_middle_where_it_is(cx: &mut TestAppContext) {
     let before = middle(cx);
     rig.press("secondary-=", cx);
     rig.press("secondary-=", cx);
-    assert_eq!(cx.read(|cx| crate::ui::look::hour_height(cx)), 80.);
+    assert_eq!(cx.read(crate::ui::look::hour_height), 80.);
     let after = middle(cx);
     assert!((before - after).abs() < 0.1, "{before} then {after}");
     rig.press("secondary-0", cx);
-    assert_eq!(cx.read(|cx| crate::ui::look::hour_height(cx)), 52.);
+    assert_eq!(cx.read(crate::ui::look::hour_height), 52.);
 }
 
 #[gpui_kit::test]
