@@ -146,6 +146,10 @@ pub struct Occurrence {
     pub location: Option<String>,
     pub color_id: Option<String>,
     pub self_response: Option<String>,
+    /// Attendees besides the signed-in user: more than none makes a meeting.
+    pub guests: u32,
+    /// The event leaves the time free ("show as available").
+    pub free: bool,
     pub recurrence_error: bool,
 }
 

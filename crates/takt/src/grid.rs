@@ -462,6 +462,8 @@ mod tests {
             location: None,
             color_id: None,
             self_response: None,
+            guests: 0,
+            free: false,
             recurrence_error: false,
         }
     }

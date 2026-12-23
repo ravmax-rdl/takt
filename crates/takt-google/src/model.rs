@@ -100,9 +100,21 @@ pub struct EventFields {
     pub updated: Option<DateTime<Utc>>,
     #[serde(default)]
     pub attendees: Vec<Attendee>,
+    /// "transparent" for an event that leaves the time free.
+    pub transparency: Option<String>,
 }
 
 impl EventFields {
+    /// Whether the event leaves the time free ("show as available").
+    pub fn is_free(&self) -> bool {
+        self.transparency.as_deref() == Some("transparent")
+    }
+
+    /// How many attendees there are besides the signed-in user.
+    pub fn guests(&self) -> u32 {
+        self.attendees.iter().filter(|a| !a.is_self).count() as u32
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.status.as_deref() == Some("cancelled")
     }
