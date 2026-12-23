@@ -382,8 +382,8 @@ fn ghost_element(
 
 // ---- The title bar's badge ----
 
-/// What the bar says while a mode is on.
-pub(super) fn mode_badge(main: &MainView, cx: &App) -> Option<AnyElement> {
+/// What the bar says while a mode is on; in a `narrow` window, only an icon.
+pub(super) fn mode_badge(main: &MainView, narrow: bool, cx: &App) -> Option<AnyElement> {
     let (name, image) = match main.planner.mode {
         Mode::Off => return None,
         Mode::Plan(_) => ("Planning", IconName::Sparkles),
@@ -395,8 +395,8 @@ pub(super) fn mode_badge(main: &MainView, cx: &App) -> Option<AnyElement> {
             .id("mode-badge")
             .flex_none()
             .h(px(24.))
-            .pl(px(8.))
-            .pr(px(4.))
+            .pl(px(if narrow { 5. } else { 8. }))
+            .pr(px(if narrow { 5. } else { 4. }))
             .gap(px(6.))
             .items_center()
             .rounded(px(RADIUS_PILL))
@@ -404,8 +404,10 @@ pub(super) fn mode_badge(main: &MainView, cx: &App) -> Option<AnyElement> {
             .text_color(t.accent_text)
             .caption_medium()
             .child(icon(image, t.accent_text).with_size(px(14.)))
-            .child(name)
-            .child(key_hint("Esc", cx))
+            // In a narrow window the dates need the room: the icon says it.
+            .when(!narrow, |badge| {
+                badge.child(name).child(key_hint("Esc", cx))
+            })
             .test_support()
             .into_any_element(),
     )
@@ -678,9 +680,11 @@ impl MainView {
         .on_click(cx.listener(|this, _, _, cx| this.share_cycle_zone(cx)));
         let presets = h_flex()
             .gap(px(4.))
-            .child(ghost_button("share-week", "All this week").on_click(
-                cx.listener(|this, _, window, cx| this.share_preset(Preset::Week, window, cx)),
-            ))
+            .child(
+                ghost_button("share-week", "All free time this week").on_click(
+                    cx.listener(|this, _, window, cx| this.share_preset(Preset::Week, window, cx)),
+                ),
+            )
             .child(ghost_button("share-five", "Next 5 working days").on_click(
                 cx.listener(|this, _, window, cx| this.share_preset(Preset::NextFive, window, cx)),
             ));

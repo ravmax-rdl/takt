@@ -159,7 +159,7 @@ pub fn render(
                             .child(subtitle),
                     )
                 })
-                .children(crate::ui::planner_view::mode_badge(main, cx)),
+                .children(crate::ui::planner_view::mode_badge(main, narrow, cx)),
         )
         .child(
             h_flex()
