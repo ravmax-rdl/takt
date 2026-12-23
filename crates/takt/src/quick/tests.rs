@@ -372,12 +372,39 @@ fn lengths() {
     assert_eq!(event("Gym for 1 hour 30 min").length, Some(90));
     assert_eq!(event("Gym for 1.5h").length, Some(90));
     assert_eq!(event("Gym 30min").length, Some(30));
-    assert_eq!(event("Gym 45 min").length, Some(45));
+    assert_eq!(event("Gym for 45 min").length, Some(45));
+    assert_eq!(event("Gym 45min").length, Some(45));
     assert_eq!(event("Gym 1h").length, Some(60));
     assert_eq!(event("Gym for an hour").length, Some(60));
     assert_eq!(event("Gym for half an hour").length, Some(30));
     assert_eq!(title("Gym for 45m"), "Gym");
     assert_eq!(title("Gym 30min at 7am"), "Gym");
+}
+
+#[test]
+fn a_length_in_two_words_needs_for() {
+    assert_eq!(event("Wait 2 hours").length, None);
+    assert_eq!(title("Wait 2 hours"), "Wait 2 hours");
+    assert_eq!(title("Take 5 min break"), "Take 5 min break");
+}
+
+#[test]
+fn a_time_from_now() {
+    // 19:20 now.
+    assert_eq!(at("Call in 2 hours"), t(21, 20));
+    // Today is the day it is already.
+    assert_eq!(day("Call in 2 hours"), None);
+    assert_eq!(at("Call in 45 minutes"), t(20, 5));
+    assert_eq!(at("Call in half an hour"), t(19, 50));
+    assert_eq!(at("Call in an hour"), t(20, 20));
+    assert_eq!(title("Call in 2 hours"), "Call");
+    // Past midnight it is the next day.
+    assert_eq!(at("Call in 6 hours"), t(1, 20));
+    assert_eq!(on("Call in 6 hours"), d(2026, 12, 24));
+    // Days are days.
+    assert_eq!(on("Call in 2 days"), d(2026, 12, 25));
+    assert_eq!(clock("Call in 2 days"), None);
+    assert_eq!(clock("Pay in 2 installments"), None);
 }
 
 #[test]

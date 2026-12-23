@@ -17,6 +17,8 @@ use crate::quick::{Kind, Mode, Off, Person, Quick};
 #[derive(Debug, Clone, PartialEq)]
 struct Past {
     title: String,
+    /// The title as words in lower case, to match against.
+    key: String,
     calendar: (String, String),
     weekday: Weekday,
     /// `None` for a whole day.
@@ -113,6 +115,7 @@ impl History {
             }
             past.push(Past {
                 title: event.title.trim().to_owned(),
+                key: key(&event.title),
                 calendar: (event.account_id.clone(), event.calendar_id.clone()),
                 weekday: local.weekday(),
                 start: (!all_day).then(|| local.time().with_second(0).unwrap_or(local.time())),
@@ -218,13 +221,12 @@ impl History {
     fn suggest_events(&self, typed: &str, limit: usize) -> Vec<Suggestion> {
         let mut groups: Vec<(String, Vec<&Past>)> = Vec::new();
         for event in &self.events {
-            let k = key(&event.title);
-            if !k.starts_with(typed) {
+            if !event.key.starts_with(typed) {
                 continue;
             }
-            match groups.iter_mut().find(|(other, _)| *other == k) {
+            match groups.iter_mut().find(|(other, _)| *other == event.key) {
                 Some((_, list)) => list.push(event),
-                None => groups.push((k, vec![event])),
+                None => groups.push((event.key.clone(), vec![event])),
             }
         }
         let mut found: Vec<(bool, DateTime<Utc>, Suggestion)> = groups
@@ -295,7 +297,7 @@ fn usual(list: &[&Past]) -> Suggestion {
         }
     }
     guests.retain(|(_, n)| n * 2 > times);
-    guests.sort_by(|a, b| b.1.cmp(&a.1));
+    guests.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     // A day of the week is usual when three or more events agree on it.
     let weekday = modal(&list.iter().map(|e| e.weekday).collect::<Vec<_>>())
         .filter(|(_, n)| *n >= 3 && n * 10 >= times * 6)

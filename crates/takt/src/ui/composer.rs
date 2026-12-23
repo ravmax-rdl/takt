@@ -304,6 +304,18 @@ impl Composer {
         card
     }
 
+    /// Whether the event is on whole days, which the card would hide if it
+    /// were over the strip they are drawn in.
+    pub fn is_all_day(&self) -> bool {
+        matches!(
+            self.last_ghost,
+            Some(Some(Ghost {
+                preview: Preview::Day(_),
+                ..
+            }))
+        )
+    }
+
     /// Says where the event is again, to a main view that has just begun to
     /// listen.
     pub fn announce(&mut self, cx: &mut Context<Self>) {
@@ -416,7 +428,13 @@ impl Composer {
                     })
                     .collect();
                 let choices = self.history.choices(&trigger, &calendars);
-                (!choices.is_empty()).then_some(Completion {
+                // A calendar that was understood needs no finishing.
+                let understood = trigger.want == habits::Want::Calendar
+                    && self
+                        .quick
+                        .part(Kind::Calendar)
+                        .is_some_and(|part| part.range == trigger.range);
+                (!choices.is_empty() && !understood).then_some(Completion {
                     trigger,
                     choices,
                     selected: 0,
@@ -688,13 +706,48 @@ impl Composer {
         if picks.is_empty() {
             return;
         }
+        let draft = quick_plan::plan_event(&self.quick, &self.defaults());
+        let defaults = self.defaults();
+        let reading = quick::Context {
+            week_start: self.setup.week_start,
+            ..quick::Context::new(self.mode, defaults.today, defaults.now)
+        };
         let items: Vec<PickItem> = picks
             .into_iter()
             .enumerate()
-            .map(|(ix, pick)| PickItem {
-                color: colors.get(ix).copied().flatten(),
-                chosen: kind == PickKind::Calendar && target == Some(ix),
-                pick,
+            .map(|(ix, pick)| {
+                let chosen = match (kind, &pick.words) {
+                    (PickKind::Calendar, _) => target == Some(ix),
+                    (PickKind::Time, PickWords::AllDay) => draft.time.is_all_day(),
+                    (_, PickWords::Clear) => !self.quick.has(kind.kind()),
+                    (_, PickWords::Say(words)) => {
+                        let said = quick::read(&format!("x {words}"), &reading);
+                        match (kind, &draft.time) {
+                            (PickKind::Date, time) => {
+                                said.day.map(|d| d.first()) == Some(start_date(time))
+                            }
+                            (PickKind::Time, DraftTime::Timed { start, .. }) => {
+                                matches!(said.clock, Some(Clock::At(t)) if t == start.time())
+                            }
+                            (PickKind::Length, DraftTime::Timed { start, end, .. }) => {
+                                said.length == Some((*end - *start).num_minutes())
+                            }
+                            (PickKind::Repeat, _) => {
+                                said.repeat.is_some() && said.repeat == self.quick.repeat
+                            }
+                            (PickKind::Reminder, _) => {
+                                said.reminder.is_some() && said.reminder == self.quick.reminder
+                            }
+                            _ => false,
+                        }
+                    }
+                    _ => false,
+                };
+                PickItem {
+                    color: colors.get(ix).copied().flatten(),
+                    chosen,
+                    pick,
+                }
             })
             .collect();
         let selected = items.iter().position(|i| i.chosen).unwrap_or(0);
@@ -767,7 +820,7 @@ impl Composer {
     ) {
         let text = self.text(cx);
         match words {
-            PickWords::Clear => return self.clear(kind, window, cx),
+            PickWords::Clear => self.clear(kind, window, cx),
             PickWords::Say(words) => {
                 self.forget(kind);
                 let line = self.replaced(&text, kind, &words);

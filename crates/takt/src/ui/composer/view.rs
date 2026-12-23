@@ -37,9 +37,10 @@ impl Composer {
         } = spec;
         let ink = if set { t.text } else { t.text_tertiary };
         let tip: SharedString = tip.into();
-        let picker = open
-            .filter(|kind| self.picker.as_ref().is_some_and(|p| p.kind == *kind))
-            .and_then(|_| self.picker.as_ref())
+        let picker = self
+            .picker
+            .as_ref()
+            .filter(|picker| open == Some(picker.kind))
             .map(|picker| self.picker_view(picker, cx));
         let has_label = label.is_some();
         let body = h_flex()
@@ -490,6 +491,8 @@ impl Composer {
             },
         )
         .absolute()
+        .top_0()
+        .left_0()
         .size_full()
     }
 

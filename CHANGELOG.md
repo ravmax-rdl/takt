@@ -22,6 +22,7 @@ Everything so far; no version has been released yet.
 - Frosted glass on Windows 11 and macOS: the desktop shows blurred through the title bar and sidebar, and events glow through the command palette, the settings and an event's details. One setting turns it all off.
 - A command palette (`Ctrl+K`) that finds events by title, jumps to a date and runs any command.
 - Continuous integration on Windows and Ubuntu, and release archives built from a tag.
+- Quick add (`c`): one line of plain language becomes an event or a task. takt reads days, times, lengths, repeats, places, guests, calendars, reminders and Meet links as you type, shows them as pills and as a ghost on the calendar, suggests the usual calendar, time, length, place and guests from your past events, and finishes `/calendar`, `with name` and `at place` words. `Shift+C` still opens the full editor.
 - A demo with made-up events that needs no account: `cargo run -p takt --example demo`.
 
 [Unreleased]: https://github.com/ravmax-rdl/takt/commits/main

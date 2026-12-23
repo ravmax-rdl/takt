@@ -90,11 +90,19 @@ impl MainView {
             let hour = look::hour_height(cx);
             let top = (start.time().hour() * 60 + start.time().minute()) as f32 / 60. * hour;
             // What the hours can show of the window: the bar, the days and
-            // the margins take the rest.
+            // the margins take the rest, and the card covers the top.
             let height = f32::from(window.viewport_size().height) - BAR_HEIGHT - 150.;
+            let covered = if self
+                .composer()
+                .is_some_and(|card| card.read(cx).is_all_day())
+            {
+                4.
+            } else {
+                110.
+            };
             let seen = -f32::from(self.grid_scroll.offset().y);
-            if height > 0. && (top < seen + 4. || top + hour > seen + height) {
-                let to = (top - height * 0.35).max(0.);
+            if height > covered + hour && (top < seen + covered || top + hour > seen + height) {
+                let to = (top - covered - (height - covered) * 0.3).max(0.);
                 self.grid_scroll.set_offset(point(px(0.), px(-to)));
             }
         }

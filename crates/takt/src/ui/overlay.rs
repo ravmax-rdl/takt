@@ -211,7 +211,13 @@ impl MainView {
         let overlay = self.overlay.as_ref()?;
         let height = f32::from(window.viewport_size().height);
         let (card, top): (AnyView, f32) = match &overlay.shown {
-            Shown::Composer(card) => (card.clone().into(), BAR_HEIGHT + 20.),
+            Shown::Composer(card) => {
+                // Under the days' names; for a whole-day event, which is
+                // drawn up there, lower down.
+                let low = card.read(cx).is_all_day() || height < 520.;
+                let top = if low { height * 0.4 } else { BAR_HEIGHT + 36. };
+                (card.clone().into(), top.max(BAR_HEIGHT + 8.))
+            }
             Shown::Palette(palette) => (palette.clone().into(), (height * 0.14).max(BAR_HEIGHT)),
             Shown::Settings(panel) => (panel.clone().into(), BAR_HEIGHT + 8.),
             Shown::Shortcuts(sheet) => (sheet.clone().into(), BAR_HEIGHT + 8.),

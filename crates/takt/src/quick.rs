@@ -547,6 +547,8 @@ fn unit_word(word: &str) -> bool {
 #[derive(Debug, Clone)]
 enum Set {
     Day(Day),
+    /// A time that many minutes from now.
+    FromNow(i64),
     Tonight(NaiveDate),
     Clock(RawClock),
     Daypart(bool, NaiveTime),
@@ -1059,10 +1061,12 @@ impl<'a> Reader<'a> {
             .parse::<f64>()
             .ok()
             .filter(|n| *n > 0. && number.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+        // Apart from its number, a length needs its "for": "wait 2 hours"
+        // may be a title.
         if let Some(amount) = amount
+            && said_for
             && unit_word(self.lower(j + 1))
             && let Some(first) = parse_dur(&format!("{number}{}", self.lower(j + 1)))
-            && (said_for || !first.loose)
         {
             let mut minutes = first.minutes;
             let mut used = 2;
@@ -1174,6 +1178,23 @@ impl<'a> Reader<'a> {
             && let Some(tm) = tm_of(rest, false).filter(|tm| tm.explicit)
         {
             return hit(1, Kind::Time, Set::Clock(RawClock::At(tm)));
+        }
+        // "in 2 hours", "in 45 minutes", "in half an hour"
+        if word == "in" {
+            let minutes = match (self.lower(i + 1), self.lower(i + 2), self.lower(i + 3)) {
+                ("an" | "a", "hour" | "hr", _) => Some((60, 3)),
+                ("half", "an", "hour" | "hr") => Some((30, 4)),
+                (n, "minute" | "minutes" | "min" | "mins", _) if all_digits(n) => {
+                    n.parse::<i64>().ok().map(|n| (n, 3))
+                }
+                (n, "hour" | "hours" | "hr" | "hrs", _) if all_digits(n) => {
+                    n.parse::<i64>().ok().map(|n| (n * 60, 3))
+                }
+                _ => None,
+            };
+            return minutes
+                .filter(|(m, _)| (1..=1440).contains(m))
+                .map(|(m, n)| hit(n, Kind::Time, Set::FromNow(m)))?;
         }
         let (j, prefixed) = match word {
             "at" | "from" | "@" => (i + 1, true),
@@ -1609,6 +1630,26 @@ impl<'a> Reader<'a> {
                 }
             }
             Set::Clock(clock) => self.clock = Some(clock),
+            Set::FromNow(minutes) => {
+                // To the nearest five minutes, as a person would say it.
+                let now = self.ctx.today.and_time(self.ctx.now) + TimeDelta::minutes(minutes);
+                let rounded = (now.time().hour() * 60 + now.time().minute() + 2) / 5 * 5;
+                let at =
+                    now.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(i64::from(rounded));
+                self.clock = Some(RawClock::At(Tm {
+                    hour: at.time().hour(),
+                    minute: at.time().minute(),
+                    pm: None,
+                    explicit: true,
+                    exact: true,
+                }));
+                if self.day.is_none()
+                    && !self.ctx.off.has(Kind::Date)
+                    && at.date() != self.ctx.today
+                {
+                    self.day = Some(Day::On(at.date()));
+                }
+            }
             Set::Daypart(pm, time) => self.daypart = Some((pm, time)),
             Set::Length(minutes) => self.length = Some(minutes),
             Set::Repeat(rule) => self.repeat = Some(rule),
