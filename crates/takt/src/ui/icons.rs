@@ -1,0 +1,86 @@
+//! The icons takt draws, as embedded SVGs.
+
+use std::borrow::Cow;
+
+use gpui_kit::assets::{Assets, icon_assets};
+use gpui_kit::{Application, AssetSource, SharedString};
+
+icon_assets!(
+    TaktIcons,
+    [
+        Bell,
+        Calendar,
+        CalendarDays,
+        Check,
+        ChevronDown,
+        ChevronLeft,
+        ChevronRight,
+        Clock,
+        CloudOff,
+        CornerDownRight,
+        Ellipsis,
+        Globe,
+        GripVertical,
+        List,
+        ListTodo,
+        MapPin,
+        Pencil,
+        Plus,
+        RefreshCw,
+        Repeat,
+        TextAlignStart,
+        Trash,
+        TriangleAlert,
+        User,
+        UserPlus,
+        Users,
+        Video,
+        X,
+    ]
+);
+
+/// takt's icons, and the ones gpui-kit's own controls use.
+struct Icons;
+
+impl AssetSource for Icons {
+    fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
+        match TaktIcons.load(path)? {
+            Some(icon) => Ok(Some(icon)),
+            None => Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
+        let mut paths = TaktIcons.list(path)?;
+        paths.extend(Assets.list(path)?);
+        Ok(paths)
+    }
+}
+
+/// The application, able to draw every icon the views use.
+pub fn application() -> Application {
+    gpui_kit::application().with_assets(Icons)
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: that brings in GPUI's `test` macro, which shadows `#[test]`.
+    use gpui_kit::AssetSource as _;
+    use gpui_kit::assets::IconName;
+
+    use super::Icons;
+
+    /// An icon that is not embedded is drawn as nothing, with no error.
+    #[test]
+    fn icons_are_embedded() {
+        for icon in [
+            IconName::ListTodo,
+            IconName::TextAlignStart,
+            // Used by gpui-kit's title bar.
+            IconName::Minus,
+        ] {
+            let path = icon.path();
+            assert!(Icons.load(&path).unwrap().is_some(), "{path}");
+        }
+    }
+}

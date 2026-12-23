@@ -34,6 +34,7 @@ fn main_view_renders_the_seeded_agenda(cx: &mut TestAppContext) {
     seed(&db);
     cx.update(|cx| {
         gpui_kit::init(cx);
+        takt::ui::theme::init(cx);
         takt::keys::bind(cx);
     });
     let (commands, _command_rx) = async_channel::unbounded();

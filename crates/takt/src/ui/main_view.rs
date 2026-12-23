@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use chrono::{Datelike as _, NaiveDate, TimeDelta, Timelike as _, Utc};
 use gpui_kit::component::list::{List, ListEvent, ListState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, TITLE_BAR_HEIGHT, h_flex, v_flex};
+use gpui_kit::component::{IndexPath, TITLE_BAR_HEIGHT, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_sync::{Command, SyncEvent};
@@ -22,20 +22,21 @@ use crate::keys::{
 };
 use crate::model::{CalendarModel, ModelEvent, ModelOptions, Snapshot};
 use crate::ui::agenda_list::AgendaDelegate;
+use crate::ui::controls::SURFACE_MARGIN;
 use crate::ui::detail_panel::{self, DetailActions, DetailContent};
 use crate::ui::editing::{Drag, EventRef, Pending, Unfinished};
-use crate::ui::editor::{EventEditor, SaveRequest};
+use crate::ui::editor::{EDITOR_WIDTH, EventEditor, SaveRequest};
 use crate::ui::grid_common::GridState;
 use crate::ui::mini_calendar::{self, MiniCalendar, shift_month};
-use crate::ui::tasks_panel::{TasksPanel, ToggleTasks};
+use crate::ui::sidebar::{self, SIDEBAR_WIDTH};
+use crate::ui::tasks_panel::{self, TasksPanel, ToggleTasks};
+use crate::ui::theme::{RADIUS_LG, tokens};
 use crate::ui::toolbar::{self, TOOLBAR_HEIGHT};
-use crate::ui::{month_grid, sidebar, status_bar, time_grid};
+use crate::ui::{month_grid, time_grid};
 use crate::view::{self, ViewKind};
 
-/// How often the status bar's "synced 12s ago" texts are redrawn.
+/// How often the sidebar's "synced 12s ago" texts are redrawn.
 const STATUS_TICK: Duration = Duration::from_secs(15);
-/// Roughly what the status bar takes of the window's height.
-const STATUS_BAR_HEIGHT: f32 = 26.;
 
 pub struct MainView {
     pub(super) model: Entity<CalendarModel>,
@@ -390,9 +391,11 @@ impl MainView {
             .snapshot
             .calendars
             .iter()
-            .find(|c| c.account_id == account_id && c.calendar_id == calendar_id)
-            .map(|c| c.summary.clone())
-            .unwrap_or_default();
+            .find(|c| c.account_id == account_id && c.calendar_id == calendar_id);
+        let color = calendar
+            .and_then(|c| c.background_color.as_deref())
+            .and_then(crate::agenda::parse_hex);
+        let calendar = calendar.map(|c| c.summary.clone()).unwrap_or_default();
         let account = model
             .snapshot
             .accounts
@@ -419,6 +422,7 @@ impl MainView {
                         view.detail = Some(DetailContent::Event(Box::new(detail)));
                         view.detail_actions = DetailActions {
                             writable,
+                            color,
                             response: raw["attendees"].as_array().and_then(|guests| {
                                 let me =
                                     guests.iter().find(|g| g["self"].as_bool() == Some(true))?;
@@ -582,6 +586,10 @@ impl MainView {
             // Nothing to close: a second escape drops the grid's selection.
             self.selected = None;
         }
+        self.hide_detail(cx);
+    }
+
+    pub(crate) fn hide_detail(&mut self, cx: &mut Context<Self>) {
         self.detail_load = None;
         self.detail = None;
         self.detail_key = None;
@@ -719,17 +727,29 @@ impl MainView {
         let snapshot = &model.snapshot;
         let now = Utc::now().with_timezone(&model.tz);
         if self.scroll_pending && snapshot.view.has_time_grid() && snapshot.range.is_some() {
-            // An hour of context above the current time.
-            let top = now.hour().saturating_sub(1) as f32 * time_grid::HOUR_HEIGHT;
-            self.grid_scroll.set_offset(point(px(0.), px(-top)));
+            // An hour of context above the current time, and its whole label.
+            let top = now.hour().saturating_sub(1) as f32 * time_grid::HOUR_HEIGHT - 10.;
+            self.grid_scroll.set_offset(point(px(0.), px(-top.max(0.))));
             self.scroll_pending = false;
         }
+        // A side panel open next to the grid takes its room from the days.
+        let panel = if self.editor.is_some() {
+            EDITOR_WIDTH
+        } else if self.detail.is_some() {
+            detail_panel::PANEL_WIDTH
+        } else if self.tasks_open {
+            tasks_panel::PANEL_WIDTH
+        } else {
+            0.
+        };
+        let width = f32::from(window.viewport_size().width) - SIDEBAR_WIDTH - panel;
         let state = GridState {
             this: cx.entity().downgrade(),
             selected: self.selected.as_ref(),
             today: model.today(),
             anchor: model.anchor(),
             use_24h: snapshot.use_24h,
+            narrow_days: width / 7. < 130.,
             drag: self.drag.as_ref(),
             time_area: &self.time_area,
             day_area: &self.day_area,
@@ -738,7 +758,9 @@ impl MainView {
             let height = f32::from(window.viewport_size().height)
                 - f32::from(TITLE_BAR_HEIGHT)
                 - TOOLBAR_HEIGHT
-                - STATUS_BAR_HEIGHT;
+                - SURFACE_MARGIN
+                // The surface's top and bottom edges.
+                - 2.;
             return month_grid::render(&snapshot.month, &snapshot.tasks, height, &state, cx);
         }
         time_grid::render(
@@ -764,6 +786,7 @@ impl Render for MainView {
                 .flex_1()
                 .min_h_0()
                 .w_full()
+                .pt_2()
                 .child(List::new(&self.list))
                 .into_any_element()
         } else {
@@ -812,12 +835,55 @@ impl Render for MainView {
         )
         .absolute()
         .size_0();
+        let t = tokens(cx);
+        let subtitle = view::subtitle(model.view(), model.from);
+        // One panel at a time: the editor, else an event's details, else tasks.
+        let side: Option<AnyView> = match &self.editor {
+            Some(editor) => Some(editor.clone().into()),
+            None => self.tasks_visible().then(|| self.tasks.clone().into()),
+        };
+        let joined = side.is_some();
+        let editing = self.editor.is_some();
+        // The calendar's surface. With the editor or the tasks open its
+        // right edge is the line between the two.
+        let surface = v_flex()
+            .flex_1()
+            .min_w_0()
+            .mb(px(SURFACE_MARGIN))
+            .border_1()
+            .border_color(t.border)
+            .bg(t.bg_surface)
+            .rounded_l(px(RADIUS_LG))
+            .when(!joined, |d| {
+                d.mr(px(SURFACE_MARGIN)).rounded_r(px(RADIUS_LG))
+            })
+            .overflow_hidden()
+            .child(toolbar::render(title, subtitle, model.view(), &this, cx))
+            .children(unfinished_bar)
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .items_stretch()
+                    .child(v_flex().flex_1().min_w_0().child(body))
+                    .when_some(self.detail.as_ref().filter(|_| !editing), |row, detail| {
+                        row.child(detail_panel::render(
+                            detail,
+                            self.show_raw,
+                            &self.detail_actions,
+                            &this,
+                            cx,
+                        ))
+                    }),
+            );
         // The editor sits beside this context, not inside it: its inputs must
         // not trigger the single-letter keys.
         let main = h_flex()
             .flex_1()
             .min_w_0()
             .h_full()
+            .items_stretch()
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::on_new_event))
             .on_action(cx.listener(Self::on_edit_event))
@@ -842,41 +908,30 @@ impl Render for MainView {
             .on_action(
                 cx.listener(|this, _: &ToggleTasks, window, cx| this.toggle_tasks(window, cx)),
             )
-            .child(sidebar::render(model, &self.commands, mini, cx))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .child(toolbar::render(title, model.view(), &this, cx))
-                    .child(body),
-            )
-            .when_some(
-                self.detail.as_ref().filter(|_| self.editor.is_none()),
-                |row, detail| {
-                    row.child(detail_panel::render(
-                        detail,
-                        self.show_raw,
-                        &self.detail_actions,
-                        &this,
-                        cx,
-                    ))
-                },
-            );
-        v_flex()
+            .child(sidebar::render(model, &self.commands, mini, &this, cx))
+            .child(surface);
+        h_flex()
             .size_full()
-            .text_color(cx.theme().foreground)
+            .items_stretch()
+            .text_color(t.text)
             .child(pointer_events)
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(main)
-                    .when(self.tasks_open, |row| row.child(self.tasks.clone()))
-                    .children(self.editor.clone()),
-            )
-            .children(unfinished_bar)
-            .child(status_bar::render(model, cx))
+            .child(main)
+            .when_some(side, |row, panel| {
+                // Joined to the calendar's surface, as its right-hand part.
+                row.child(
+                    div()
+                        .flex_none()
+                        .mb(px(SURFACE_MARGIN))
+                        .mr(px(SURFACE_MARGIN))
+                        .border_1()
+                        .border_l_0()
+                        .border_color(t.border)
+                        .bg(t.bg_surface)
+                        .rounded_r(px(RADIUS_LG))
+                        .overflow_hidden()
+                        .child(panel),
+                )
+            })
     }
 }
 
@@ -932,6 +987,7 @@ mod tests {
     ) {
         cx.update(|cx| {
             gpui_kit::init(cx);
+            crate::ui::theme::init(cx);
             crate::keys::bind(cx);
         });
         let db = db.to_owned();

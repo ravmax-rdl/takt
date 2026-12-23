@@ -1,7 +1,7 @@
+//! How fresh each account is, in words.
+
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::*;
 use takt_sync::SyncState;
 
 use crate::model::CalendarModel;
@@ -27,31 +27,34 @@ pub fn status_text(state: &SyncState, now: DateTime<Utc>, tz: Tz) -> String {
     }
 }
 
-pub fn render(model: &CalendarModel, cx: &App) -> AnyElement {
-    let now = Utc::now();
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .overflow_hidden()
-        .px_3()
-        .py_1()
-        .gap_4()
-        .border_t_1()
-        .border_color(cx.theme().border)
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .children(model.snapshot.accounts.iter().map(|a| {
-            let state = model
-                .statuses
-                .get(&a.account_id)
-                .map(|s| status_text(s, now, model.tz))
-                .unwrap_or_else(|| "waiting".into());
-            div()
-                .min_w_0()
-                .truncate()
-                .child(format!("{} · {state}", a.email))
-        }))
-        .into_any_element()
+/// "Synced 2m ago", for the account that was read longest ago. `None` until
+/// every account has been read once in this session.
+pub fn last_sync(model: &CalendarModel, now: DateTime<Utc>) -> Option<String> {
+    oldest(
+        model
+            .snapshot
+            .accounts
+            .iter()
+            .map(|account| model.statuses.get(&account.account_id)),
+        now,
+        model.tz,
+    )
+}
+
+fn oldest<'a>(
+    states: impl Iterator<Item = Option<&'a SyncState>>,
+    now: DateTime<Utc>,
+    tz: Tz,
+) -> Option<String> {
+    let times: Vec<DateTime<Utc>> = states
+        .map(|state| match state {
+            Some(SyncState::Synced(at)) => Some(*at),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    let at = times.into_iter().min()?;
+    let text = status_text(&SyncState::Synced(at), now, tz);
+    Some(text.replacen('s', "S", 1))
 }
 
 #[cfg(test)]
@@ -60,7 +63,7 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use takt_sync::SyncState;
 
-    use super::status_text;
+    use super::{oldest, status_text};
 
     #[test]
     fn status_texts() {
@@ -99,5 +102,23 @@ mod tests {
             status_text(&SyncState::Error("HTTP 500".into()), now, tz),
             "error: HTTP 500"
         );
+    }
+
+    #[test]
+    fn the_footer_speaks_for_the_stalest_account() {
+        let now = Utc.with_ymd_and_hms(2026, 10, 17, 14, 0, 0).unwrap();
+        let synced =
+            |minute| SyncState::Synced(Utc.with_ymd_and_hms(2026, 10, 17, 13, minute, 0).unwrap());
+        let (old, new) = (synced(50), synced(58));
+        let text =
+            |states: &[Option<&SyncState>]| oldest(states.iter().copied(), now, chrono_tz::UTC);
+        assert_eq!(
+            text(&[Some(&new), Some(&old)]).as_deref(),
+            Some("Synced 10m ago")
+        );
+        // An account that is not up to date has its own line instead.
+        assert_eq!(text(&[Some(&new), Some(&SyncState::Syncing)]), None);
+        assert_eq!(text(&[Some(&new), None]), None);
+        assert_eq!(text(&[]), None);
     }
 }

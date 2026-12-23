@@ -1585,8 +1585,6 @@ impl Render for EventEditor {
             .h_full()
             .flex_none()
             .p_4()
-            .border_l_1()
-            .border_color(theme.border)
             .text_color(theme.foreground)
             .overflow_y_scroll()
             .child(h_flex().w_full().child(body.flex_1().min_w_0()))

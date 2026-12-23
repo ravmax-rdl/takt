@@ -1,5 +1,6 @@
 mod agenda_list;
 mod app_view;
+pub mod controls;
 mod detail_panel;
 pub mod editing;
 #[cfg(test)]
@@ -7,6 +8,7 @@ mod editing_tests;
 pub mod editor;
 mod first_run;
 mod grid_common;
+pub mod icons;
 mod main_view;
 mod mini_calendar;
 mod month_grid;
@@ -16,12 +18,13 @@ mod scope_prompt;
 mod series_tests;
 mod shell_hooks;
 mod sidebar;
-pub mod status_bar;
+pub mod status;
 mod task_chips;
 pub mod tasks_panel;
 #[cfg(test)]
 mod tasks_tests;
 mod tasks_view;
+pub mod theme;
 mod time_grid;
 mod toolbar;
 

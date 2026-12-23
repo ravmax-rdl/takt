@@ -1,16 +1,17 @@
-//! Above the calendar: today, previous and next, the shown dates, and the
+//! Above the calendar: the shown dates, previous and next, today, and the
 //! view switch.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::h_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::ui::controls::{button, icon_button, segment, segmented};
 use crate::ui::main_view::MainView;
+use crate::ui::theme::{TextStyles as _, tokens};
 use crate::view::ViewKind;
 
-pub const TOOLBAR_HEIGHT: f32 = 44.;
+pub const TOOLBAR_HEIGHT: f32 = 48.;
 
 fn view_button_id(view: ViewKind) -> &'static str {
     match view {
@@ -30,25 +31,23 @@ fn view_tooltip(view: ViewKind) -> &'static str {
     }
 }
 
-pub fn render(title: String, view: ViewKind, this: &WeakEntity<MainView>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let step = |id: &'static str, label: &'static str, tooltip: &'static str, count: i64| {
+pub fn render(
+    title: String,
+    subtitle: Option<String>,
+    view: ViewKind,
+    this: &WeakEntity<MainView>,
+    cx: &App,
+) -> AnyElement {
+    let t = tokens(cx);
+    let step = |id: &'static str, name: IconName, tooltip: &'static str, count: i64| {
         let this = this.clone();
-        Button::new(id)
-            .ghost()
-            .small()
-            .label(label)
-            .tooltip(tooltip)
-            .on_click(move |_, window, cx| {
-                let _ = this.update(cx, |view, cx| view.step(count, window, cx));
-            })
+        icon_button(id, name, tooltip).on_click(move |_, window, cx| {
+            let _ = this.update(cx, |view, cx| view.step(count, window, cx));
+        })
     };
     let today = {
         let this = this.clone();
-        Button::new("today")
-            .outline()
-            .small()
-            .label("Today")
+        button("today", "Today")
             .tooltip("Today (T)")
             .on_click(move |_, window, cx| {
                 let _ = this.update(cx, |view, cx| view.go_today(window, cx));
@@ -58,39 +57,45 @@ pub fn render(title: String, view: ViewKind, this: &WeakEntity<MainView>, cx: &A
         .w_full()
         .h(px(TOOLBAR_HEIGHT))
         .flex_none()
-        .px_3()
+        .pl_4()
+        .pr_3()
         .gap_2()
         .items_center()
         .border_b_1()
-        .border_color(theme.border)
-        .child(today)
-        .child(step("prev", "‹", "Previous (K or P)", -1))
-        .child(step("next", "›", "Next (J or N)", 1))
+        .border_color(t.border)
         .child(
-            div()
+            h_flex()
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .text_lg()
-                .font_semibold()
-                .child(title),
+                .gap_2()
+                .items_center()
+                .child(div().min_w_0().truncate().title_medium().child(title))
+                .when_some(subtitle, |row, subtitle| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .body()
+                            .text_color(t.text_tertiary)
+                            .child(subtitle),
+                    )
+                }),
         )
         .child(
             h_flex()
-                .gap_1()
                 .flex_none()
-                .children(ViewKind::ALL.into_iter().map(|kind| {
-                    let this = this.clone();
-                    Button::new(view_button_id(kind))
-                        .ghost()
-                        .small()
-                        .label(kind.label())
-                        .tooltip(view_tooltip(kind))
-                        .selected(kind == view)
-                        .on_click(move |_, window, cx| {
-                            let _ = this.update(cx, |view, cx| view.show_view(kind, window, cx));
-                        })
-                })),
+                .child(step("prev", IconName::ChevronLeft, "Previous (K or P)", -1))
+                .child(step("next", IconName::ChevronRight, "Next (J or N)", 1)),
+        )
+        .child(today)
+        .child(
+            segmented(cx).children(ViewKind::ALL.into_iter().map(|kind| {
+                let this = this.clone();
+                segment(view_button_id(kind), kind.label(), kind == view, cx)
+                    .tooltip(view_tooltip(kind))
+                    .on_click(move |_, window, cx| {
+                        let _ = this.update(cx, |view, cx| view.show_view(kind, window, cx));
+                    })
+            })),
         )
         .into_any_element()
 }
