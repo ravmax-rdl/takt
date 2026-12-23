@@ -5,6 +5,7 @@ use async_channel::Sender;
 use chrono::Utc;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -222,6 +223,8 @@ fn remove_button(account: &AccountRow, commands: &Sender<Command>) -> impl IntoE
                      Nothing changes in Google.",
                 )
                 .confirm()
+                .ok_text("Remove")
+                .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, _, _| {
                     let _ = remove.try_send(Command::RemoveAccount {
                         account_id: account_id.clone(),

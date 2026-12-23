@@ -7,7 +7,7 @@ use gpui_kit::component::{Icon, Selectable as _, Sizable as _, TitleBar, h_flex,
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, tokens};
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, RADIUS_SM, TextStyles as _, tokens};
 
 /// Room between the calendar surface and the window's edges.
 pub const SURFACE_MARGIN: f32 = 8.;
@@ -77,6 +77,25 @@ pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) 
 
 pub fn ghost_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     button(id, label).ghost()
+}
+
+/// The key that does the same as the row or button it is on.
+pub fn key_hint(key: &'static str, cx: &App) -> Div {
+    let t = tokens(cx);
+    div()
+        .flex_none()
+        .min_w(px(20.))
+        .h(px(20.))
+        .px(px(5.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_SM))
+        .border_1()
+        .border_color(t.border)
+        .micro()
+        .text_color(t.text_tertiary)
+        .child(key)
 }
 
 /// The track a row of [`segment`]s sits in.

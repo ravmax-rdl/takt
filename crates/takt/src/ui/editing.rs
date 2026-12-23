@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike as _, Utc};
 use chrono_tz::Tz;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::*;
@@ -407,6 +407,11 @@ fn confirm(
             return dialog
                 .confirm()
                 .ok_text(verb)
+                .ok_variant(if verb == "Delete" {
+                    ButtonVariant::Danger
+                } else {
+                    ButtonVariant::Primary
+                })
                 .on_ok(move |_, window, cx| {
                     answered.set(true);
                     chosen(false, window, cx);

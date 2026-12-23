@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -14,6 +14,8 @@ use crate::keys::{
     SCOPE_CONTEXT, ScopeAll, ScopeConfirm, ScopeFollowing, ScopeNext, ScopePrevious, ScopeThis,
 };
 use crate::series::Scope;
+use crate::ui::controls::key_hint;
+use crate::ui::theme::{RADIUS_MD, TextStyles as _, tokens};
 
 pub struct PromptSetup {
     /// The dialog's title, naming the action: "Delete repeating event".
@@ -79,27 +81,23 @@ impl Render for ScopePrompt {
             self.took_focus = true;
             window.focus(&self.focus, cx);
         }
-        let theme = cx.theme().clone();
+        let t = tokens(cx);
         let mut rows = Vec::with_capacity(self.scopes.len());
         for (index, scope) in self.scopes.clone().into_iter().enumerate() {
             let (id, key, label) = parts(scope);
             rows.push(
                 h_flex()
                     .id(id)
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
+                    .h(px(36.))
+                    .px(px(12.))
+                    .gap(px(8.))
+                    .items_center()
+                    .rounded(px(RADIUS_MD))
                     .cursor_pointer()
-                    .when(index == self.focused, |row| row.bg(theme.accent))
-                    .child(
-                        div()
-                            .w(px(16.))
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(key),
-                    )
-                    .child(div().text_sm().child(label))
+                    .hover(|row| row.bg(t.bg_hover))
+                    .when(index == self.focused, |row| row.bg(t.bg_selected))
+                    .child(div().flex_1().body_medium().child(label))
+                    .child(key_hint(key, cx))
                     .on_click(cx.listener(move |this, _, window, cx| this.pick(scope, window, cx)))
                     .test_support(),
             );
@@ -107,7 +105,10 @@ impl Render for ScopePrompt {
         v_flex()
             .key_context(SCOPE_CONTEXT)
             .track_focus(&self.focus)
-            .gap_1()
+            .gap(px(2.))
+            // The rows' text lines up with the title.
+            .mx(px(-12.))
+            .pt(px(4.))
             .on_action(
                 cx.listener(|this, _: &ScopeThis, window, cx| this.pick(Scope::This, window, cx)),
             )
@@ -127,7 +128,7 @@ impl Render for ScopePrompt {
             .children(rows)
             .when(self.guests, |column| {
                 column.child(
-                    div().pt_2().child(
+                    div().pt(px(12.)).px(px(12.)).child(
                         Checkbox::new("scope-notify")
                             .label("Email guests")
                             .checked(self.notify)
@@ -141,9 +142,10 @@ impl Render for ScopePrompt {
             .when_some(self.note, |column, note| {
                 column.child(
                     div()
-                        .pt_1()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .pt(px(8.))
+                        .px(px(12.))
+                        .caption()
+                        .text_color(t.text_tertiary)
                         .child(note),
                 )
             })
@@ -176,6 +178,7 @@ pub fn ask(
         let (answered, dismissed) = (answered.clone(), dismissed.clone());
         dialog
             .title(title.clone())
+            .w(px(400.))
             .child(prompt.clone())
             .on_close(move |_, window, cx| {
                 if !answered.replace(true) {

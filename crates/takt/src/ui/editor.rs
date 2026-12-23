@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use chrono_tz::Tz;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{
     Enter, Escape, Input, InputEvent, InputState, Textarea, TextareaState,
@@ -946,6 +946,7 @@ impl EventEditor {
                 .title("Discard your changes?")
                 .description("Nothing has been sent to Google.")
                 .ok_text("Discard")
+                .ok_variant(ButtonVariant::Danger)
                 .cancel_text("Keep editing")
                 .confirm()
                 .on_ok(move |_, _, cx| {
