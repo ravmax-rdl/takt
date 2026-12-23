@@ -557,7 +557,7 @@ impl Composer {
         });
         Some(
             deferred(
-                div().absolute().top(px(46.)).left(px(-4.)).child(
+                div().absolute().top(px(46.)).left(px(6.)).child(
                     floating_card(cx)
                         .w(px(300.))
                         .p(px(4.))
@@ -731,7 +731,9 @@ impl Render for Composer {
                     .text_color(t.text_tertiary)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
             );
-        let line = div().px(px(20.)).child(
+        // The input keeps 10 px beside its text, which starts where the line
+        // under it does.
+        let line = div().pl(px(10.)).pr(px(20.)).child(
             div()
                 .relative()
                 .w_full()
