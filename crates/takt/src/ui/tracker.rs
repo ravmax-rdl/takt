@@ -12,6 +12,7 @@ use chrono_tz::Tz;
 use gpui_kit::{Context, EventEmitter, Global};
 use takt_time::{Added, Entry, NewEntry, Recent, TimeError, TimeStore};
 
+use crate::clock;
 use crate::config::TimeSettings;
 
 impl Global for TimeSettings {}
@@ -59,7 +60,7 @@ impl Tracker {
             range: None,
             error,
         };
-        tracker.refresh(Utc::now());
+        tracker.refresh(clock::now());
         tracker
     }
 
@@ -103,7 +104,7 @@ impl Tracker {
         cx: &mut Context<Self>,
     ) -> Result<T, String> {
         if result.is_ok() {
-            self.refresh(Utc::now());
+            self.refresh(clock::now());
             cx.emit(Changed);
             cx.notify();
         }
@@ -115,12 +116,12 @@ impl Tracker {
     pub fn show_range(&mut self, from: DateTime<Utc>, to: DateTime<Utc>) {
         if self.range != Some((from, to)) {
             self.range = Some((from, to));
-            self.refresh(Utc::now());
+            self.refresh(clock::now());
         }
     }
 
     pub fn start(&mut self, new: NewEntry, cx: &mut Context<Self>) -> Result<Entry, String> {
-        let now = Utc::now();
+        let now = clock::now();
         let result = self.with_store(|store| store.start(new, now));
         self.changed(result, cx)
     }
@@ -133,14 +134,14 @@ impl Tracker {
         start: DateTime<Utc>,
         cx: &mut Context<Self>,
     ) -> Result<Entry, String> {
-        let now = Utc::now();
+        let now = clock::now();
         let result = self.with_store(|store| store.start_at(new, start, now));
         self.changed(result, cx)
     }
 
     /// Stops the timer. `None` when none ran, or it had not lasted a second.
     pub fn stop(&mut self, cx: &mut Context<Self>) -> Result<Option<Entry>, String> {
-        let now = Utc::now();
+        let now = clock::now();
         let result = self.with_store(|store| store.stop(now));
         self.changed(result, cx)
     }
@@ -194,7 +195,7 @@ impl Tracker {
         to: DateTime<Utc>,
         cx: &mut Context<Self>,
     ) -> Result<Vec<Entry>, String> {
-        let now = Utc::now();
+        let now = clock::now();
         let result = self.with_store(|store| store.take_out(id, from, to, now));
         self.changed(result, cx)
     }
@@ -207,7 +208,7 @@ impl Tracker {
     pub fn query(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<Entry> {
         self.store
             .as_ref()
-            .and_then(|store| store.between(from, to, Utc::now()).ok())
+            .and_then(|store| store.between(from, to, clock::now()).ok())
             .unwrap_or_default()
     }
 

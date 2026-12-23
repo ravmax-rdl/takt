@@ -5,6 +5,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{SharedString, TestAppContext};
 use takt_sync::WriteOp;
 
+use crate::clock;
 use crate::ui::editing_tests::{Rig, lunch, with_guests};
 use crate::view::ViewKind;
 
@@ -20,7 +21,7 @@ impl Rig {
 }
 
 fn today() -> chrono::NaiveDate {
-    chrono::Utc::now().date_naive()
+    clock::now().date_naive()
 }
 
 #[gpui_kit::test]

@@ -7,7 +7,6 @@
 
 use std::time::Duration;
 
-use chrono::Utc;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::h_flex;
@@ -15,6 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_time::format_clock;
 
+use crate::clock;
 use crate::ui::controls::small_icon_button;
 use crate::ui::main_view::MainView;
 use crate::ui::theme::{TextStyles as _, tokens};
@@ -103,7 +103,7 @@ impl Render for TimerPill {
             .map_or(crate::agenda::DEFAULT_COLOR, |main| {
                 main.read(cx).entry_color(&entry, cx)
             });
-        let clock = format_clock((Utc::now() - entry.start).num_seconds());
+        let clock = format_clock((clock::now() - entry.start).num_seconds());
         let narrow = window.viewport_size().width < px(NARROW);
         let compact = window.viewport_size().width < px(COMPACT);
         let title = if entry.title.is_empty() {

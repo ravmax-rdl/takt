@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_time::{Entry, columns, day_start, pieces_on};
 
+use crate::clock;
 use crate::entry::{format_minutes, format_time};
 use crate::ui::color::contrast;
 use crate::ui::grid_common::GridState;
@@ -100,7 +101,7 @@ impl MainView {
             .tracker
             .update(cx, |tracker, _| tracker.show_range(from, to));
 
-        let now = Utc::now();
+        let now = clock::now();
         let mut entries: Vec<Entry> = self.time.tracker.read(cx).entries.clone();
         if let Some(drag) = &self.time.drag {
             match drag.id {

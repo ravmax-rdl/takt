@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use takt_sync::{WriteError, WriteOp};
 use takt_time::{Entry, NewEntry, Origin, TimeStore};
 
+use crate::clock;
 use crate::ui::editing_tests::{Rig, lunch};
 use crate::ui::timing::TIME_WRITE_BASE;
 use crate::ui::tracker::Tracker;
@@ -78,8 +79,8 @@ fn seconds_apart(a: DateTime<Utc>, b: DateTime<Utc>) -> i64 {
 fn entries(rig: &Rig, cx: &mut TestAppContext) -> Vec<Entry> {
     let tracker = tracker(rig, cx);
     let (from, to) = (
-        Utc::now() - TimeDelta::days(30),
-        Utc::now() + TimeDelta::days(30),
+        clock::now() - TimeDelta::days(30),
+        clock::now() + TimeDelta::days(30),
     );
     cx.read(|cx| tracker.read(cx).query(from, to))
 }
@@ -97,7 +98,7 @@ fn start_earlier(rig: &Rig, title: &str, minutes: i64, cx: &mut TestAppContext) 
         calendar_id: Some("cal".into()),
         ..NewEntry::titled(title)
     };
-    let started = Utc::now() - TimeDelta::minutes(minutes);
+    let started = clock::now() - TimeDelta::minutes(minutes);
     let entry = tracker.update(cx, |tracker, cx| {
         tracker.start_at(new, started, cx).unwrap()
     });
@@ -156,7 +157,7 @@ fn s_stops_the_timer_that_runs(cx: &mut TestAppContext) {
     let stopped = get(&rig, entry.id, cx).expect("kept");
     assert!(stopped.end.is_some());
     assert!(
-        (stopped.length(Utc::now()) - TimeDelta::minutes(30))
+        (stopped.length(clock::now()) - TimeDelta::minutes(30))
             .num_seconds()
             .abs()
             < 5
@@ -184,7 +185,7 @@ fn the_pill_ticks_only_while_a_timer_runs(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn s_tracks_the_event_selected(cx: &mut TestAppContext) {
-    let rig = Rig::open(ViewKind::Week, &[lunch(Utc::now().date_naive())], cx);
+    let rig = Rig::open(ViewKind::Week, &[lunch(clock::now().date_naive())], cx);
     rig.click(rig.block("lunch"), cx);
     rig.press("s", cx);
     let entry = running(&rig, cx).expect("it runs");
@@ -195,7 +196,7 @@ fn s_tracks_the_event_selected(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_details_have_a_button_that_tracks_the_event(cx: &mut TestAppContext) {
-    let rig = Rig::open(ViewKind::Week, &[lunch(Utc::now().date_naive())], cx);
+    let rig = Rig::open(ViewKind::Week, &[lunch(clock::now().date_naive())], cx);
     rig.click(rig.block("lunch"), cx);
     rig.click("detail-timer", cx);
     assert_eq!(running(&rig, cx).map(|e| e.title).as_deref(), Some("Lunch"));
@@ -233,7 +234,7 @@ fn escape_closes_the_start_box_and_gives_the_keyboard_back(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn the_event_on_now_is_offered_first(cx: &mut TestAppContext) {
-    let start = Utc::now() - TimeDelta::minutes(10);
+    let start = clock::now() - TimeDelta::minutes(10);
     let event = json!({
         "id": "crit", "etag": "\"1\"", "summary": "Design crit",
         "start": {"dateTime": start.to_rfc3339()},
@@ -250,8 +251,8 @@ fn the_event_on_now_is_offered_first(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_recent_title_is_picked_by_its_number(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
-    finished(&rig, "Alpha", Utc::now() - TimeDelta::hours(5), 30, cx);
-    finished(&rig, "Beta", Utc::now() - TimeDelta::hours(3), 30, cx);
+    finished(&rig, "Alpha", clock::now() - TimeDelta::hours(5), 30, cx);
+    finished(&rig, "Beta", clock::now() - TimeDelta::hours(3), 30, cx);
     rig.press("s", cx);
     // The latest is first; nothing is typed, so a digit is a pick.
     rig.press("2", cx);
@@ -411,7 +412,7 @@ fn the_pill_opens_a_card_that_discards_the_timer_on_a_second_click(cx: &mut Test
 
 #[gpui_kit::test]
 fn y_puts_the_plan_beside_the_tracked_time(cx: &mut TestAppContext) {
-    let rig = Rig::open(ViewKind::Week, &[lunch(Utc::now().date_naive())], cx);
+    let rig = Rig::open(ViewKind::Week, &[lunch(clock::now().date_naive())], cx);
     let entry = finished(&rig, "Write", at(rig.today, 12, 0), 60, cx);
     rig.press("y", cx);
     assert!(cx.read(|cx| rig.view.read(cx).compare_shown()));
@@ -499,7 +500,7 @@ fn delete_asks_twice_before_a_block_goes(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn delete_still_deletes_an_event_when_no_block_is_selected(cx: &mut TestAppContext) {
-    let rig = Rig::open(ViewKind::Week, &[lunch(Utc::now().date_naive())], cx);
+    let rig = Rig::open(ViewKind::Week, &[lunch(clock::now().date_naive())], cx);
     finished(&rig, "Write", at(rig.today, 9, 0), 60, cx);
     rig.press("y", cx);
     rig.click(rig.block("lunch"), cx);
@@ -616,7 +617,7 @@ fn a_timer_that_runs_is_not_added(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn an_entry_from_an_event_can_set_the_events_end(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     let new = NewEntry {
         account_id: Some("acc".into()),
@@ -765,7 +766,7 @@ fn typing_in_a_row_of_the_timesheet_is_only_typing(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn events_without_tracked_time_are_offered_and_tracked_with_one_click(cx: &mut TestAppContext) {
-    let yesterday = Utc::now().date_naive() - TimeDelta::days(1);
+    let yesterday = clock::now().date_naive() - TimeDelta::days(1);
     let rig = Rig::open(ViewKind::Week, &[lunch(yesterday)], cx);
     rig.press("shift-t", cx);
     rig.click("timesheet-previous", cx);
@@ -797,7 +798,7 @@ fn coming_back_after_a_gap_asks_and_take_it_off_splits_the_entry(cx: &mut TestAp
     let entry = start_earlier(&rig, "Draft", 90, cx);
     // The last input was 20 minutes ago, and is now: it was seen 12 minutes
     // after it, and again when the hand came back.
-    let now = Utc::now();
+    let now = clock::now();
     let left = now - TimeDelta::minutes(20);
     with_view(&rig, cx, |view, _, cx| {
         view.idle_sample(left + TimeDelta::minutes(12), TimeDelta::minutes(12), cx)
@@ -823,7 +824,7 @@ fn coming_back_after_a_gap_asks_and_take_it_off_splits_the_entry(cx: &mut TestAp
 fn stopping_at_the_time_someone_left_and_keeping_the_time(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     let entry = start_earlier(&rig, "Draft", 90, cx);
-    let now = Utc::now();
+    let now = clock::now();
     let left = now - TimeDelta::minutes(20);
     let ask = |rig: &Rig, cx: &mut TestAppContext| {
         with_view(rig, cx, |view, _, cx| {
@@ -851,7 +852,7 @@ fn stopping_at_the_time_someone_left_and_keeping_the_time(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn a_timer_left_behind_by_a_shutdown_asks_what_to_do_on_the_next_start(cx: &mut TestAppContext) {
-    let seen = Utc::now() - TimeDelta::hours(2);
+    let seen = clock::now() - TimeDelta::hours(2);
     let rig = Rig::open_with(
         ViewKind::Week,
         &[],
@@ -860,11 +861,13 @@ fn a_timer_left_behind_by_a_shutdown_asks_what_to_do_on_the_next_start(cx: &mut 
             store
                 .start_at(
                     NewEntry::titled("Left on"),
-                    Utc::now() - TimeDelta::hours(5),
-                    Utc::now(),
+                    clock::now() - TimeDelta::hours(5),
+                    clock::now(),
                 )
                 .unwrap();
-            store.touch_seen(Utc::now() - TimeDelta::hours(2)).unwrap();
+            store
+                .touch_seen(clock::now() - TimeDelta::hours(2))
+                .unwrap();
         },
         cx,
     );
@@ -889,12 +892,12 @@ fn a_timer_seen_a_moment_ago_is_not_asked_about(cx: &mut TestAppContext) {
             store
                 .start_at(
                     NewEntry::titled("Fine"),
-                    Utc::now() - TimeDelta::hours(1),
-                    Utc::now(),
+                    clock::now() - TimeDelta::hours(1),
+                    clock::now(),
                 )
                 .unwrap();
             store
-                .touch_seen(Utc::now() - TimeDelta::seconds(40))
+                .touch_seen(clock::now() - TimeDelta::seconds(40))
                 .unwrap();
         },
         cx,

@@ -18,6 +18,7 @@ use takt_time::{
 };
 
 use crate::agenda::{DEFAULT_COLOR, title_of};
+use crate::clock;
 use crate::entry::{format_minutes, format_time};
 use crate::keys::{TIMESHEET_CONTEXT, TIMESHEET_EDIT_CONTEXT};
 use crate::tracked::{entry_for_event, without_tracking};
@@ -141,7 +142,7 @@ impl Timesheet {
             main,
             tz,
             scope: Scope::Day,
-            anchor: Utc::now().with_timezone(&tz).date_naive(),
+            anchor: clock::now().with_timezone(&tz).date_naive(),
             edit: None,
             confirm_all: false,
             fill: None,
@@ -155,7 +156,7 @@ impl Timesheet {
     pub fn total_seconds(&self, cx: &App) -> i64 {
         let (from, to) = self.instants_for_tests(cx);
         let entries = self.tracker.read(cx).query(from, to);
-        total(&entries, from, to, Utc::now())
+        total(&entries, from, to, clock::now())
     }
 
     #[cfg(test)]
@@ -187,7 +188,7 @@ impl Timesheet {
 
     /// The panel was opened: today, and nothing half done.
     pub fn opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.anchor = Utc::now().with_timezone(&self.tz).date_naive();
+        self.anchor = clock::now().with_timezone(&self.tz).date_naive();
         self.edit = None;
         self.confirm_all = false;
         self.fill = None;
@@ -221,7 +222,7 @@ impl Timesheet {
     }
 
     fn go_today(&mut self, cx: &mut Context<Self>) {
-        self.anchor = Utc::now().with_timezone(&self.tz).date_naive();
+        self.anchor = clock::now().with_timezone(&self.tz).date_naive();
         self.reset_period(cx);
     }
 
@@ -250,7 +251,7 @@ impl Timesheet {
             .unwrap_or_default();
         let entries = self.tracker.read(cx).query(range.start, range.end);
         let calendars = main.time_calendars(cx);
-        let now = Utc::now();
+        let now = clock::now();
         let mut rows: Vec<FillRow> = without_tracking(&occurrences, &entries, now)
             .into_iter()
             .map(|(o, span)| {
@@ -366,7 +367,7 @@ impl Timesheet {
         let Some(edit) = &mut self.edit else {
             return;
         };
-        let entry = match edit.form.parse(Utc::now(), cx) {
+        let entry = match edit.form.parse(clock::now(), cx) {
             Ok(entry) => entry,
             Err(message) => {
                 edit.error = Some(message);
@@ -531,7 +532,7 @@ impl Timesheet {
         cx: &App,
     ) -> Div {
         let t = tokens(cx);
-        let now = Utc::now();
+        let now = clock::now();
         let seconds = total(entries, bounds.0, bounds.1, now);
         let parts = totals_by_calendar(entries, bounds.0, bounds.1, now);
         let name_color = |key: &takt_time::CalendarKey| -> (String, Hsla) {
@@ -656,7 +657,7 @@ impl Timesheet {
             return self.edit_form(edit, window, cx);
         }
         let t = tokens(cx);
-        let now = Utc::now();
+        let now = clock::now();
         let id = entry.id;
         let color = self
             .main
@@ -1066,7 +1067,7 @@ impl Render for Timesheet {
         let (from, to) = self.range(cx);
         let bounds = (day_start(from, self.tz), day_start(to, self.tz));
         let entries = self.tracker.read(cx).query(bounds.0, bounds.1);
-        let now = Utc::now();
+        let now = clock::now();
 
         // Newest first, by the day each began on.
         let mut by_day: BTreeMap<NaiveDate, Vec<&Entry>> = BTreeMap::new();

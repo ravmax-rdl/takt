@@ -2,7 +2,6 @@
 //! calendar, or throws it away. It opens from the timer's pill and from a
 //! tracked block of the calendar.
 
-use chrono::Utc;
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
@@ -12,6 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_time::Entry;
 
+use crate::clock;
 use crate::keys::{CloseSettings, SETTINGS_CONTEXT};
 use crate::ui::controls::{floating_card, ghost_button, icon, primary_button, small_icon_button};
 use crate::ui::entry_form::EntryForm;
@@ -83,7 +83,7 @@ impl EntryCard {
     }
 
     fn save(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        let entry = match self.form.parse(Utc::now(), cx) {
+        let entry = match self.form.parse(clock::now(), cx) {
             Ok(entry) => entry,
             Err(message) => {
                 self.error = Some(message);

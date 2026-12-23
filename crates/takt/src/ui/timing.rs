@@ -14,6 +14,7 @@ use gpui_kit::*;
 use takt_time::{Away, Entry, IdleWatch, NewEntry, Origin, format_clock, stale_since};
 
 use crate::agenda::{DEFAULT_COLOR, RowKey, parse_hex};
+use crate::clock;
 use crate::entry::format_minutes;
 use crate::keys::{ToggleCompare, ToggleTimer, ToggleTimesheet};
 use crate::tasks::TaskRef;
@@ -115,7 +116,12 @@ impl TimeUi {
         // since: ask what to do with the time in between.
         let tracker_state = tracker.read(cx);
         let away = tracker_state.running.as_ref().and_then(|running| {
-            stale_since(running, tracker_state.last_seen(), Utc::now(), LEFT_BEHIND)
+            stale_since(
+                running,
+                tracker_state.last_seen(),
+                clock::now(),
+                LEFT_BEHIND,
+            )
         });
         Self {
             tracker,
@@ -252,7 +258,7 @@ impl MainView {
         let entry = Entry {
             id: 0,
             title: blank.title,
-            start: Utc::now(),
+            start: clock::now(),
             end: None,
             account_id: None,
             calendar_id: None,
@@ -347,7 +353,7 @@ impl MainView {
         };
         match self.time.tracker.update(cx, |tracker, cx| tracker.stop(cx)) {
             Ok(Some(entry)) => {
-                let minutes = entry.length(Utc::now()).num_minutes();
+                let minutes = entry.length(clock::now()).num_minutes();
                 let title = if running.title.is_empty() {
                     "(No title)".to_owned()
                 } else {
@@ -570,7 +576,7 @@ impl MainView {
             self.time.watch = None;
             return false;
         }
-        let now = Utc::now();
+        let now = clock::now();
         if let Some(idle) = crate::idle::since_last_input()
             && let Ok(idle) = TimeDelta::from_std(idle)
         {
@@ -613,7 +619,7 @@ impl MainView {
                 };
                 format!(
                     "takt: {title}, {}",
-                    format_clock((Utc::now() - entry.start).num_seconds())
+                    format_clock((clock::now() - entry.start).num_seconds())
                 )
             }
             None => "takt".to_owned(),
@@ -631,7 +637,7 @@ impl MainView {
         let use_24h = self.model.read(cx).snapshot.use_24h;
         let clock =
             |t: DateTime<Utc>| crate::entry::format_time(t.with_timezone(&tz).time(), use_24h);
-        let now = Utc::now();
+        let now = clock::now();
         let (from, to) = match away {
             AwayPrompt::Idle(a) => (a.from, a.to),
             AwayPrompt::Closed { since } => (since, now),
@@ -725,7 +731,7 @@ impl MainView {
         };
         let (from, to) = match away {
             AwayPrompt::Idle(a) => (a.from, a.to),
-            AwayPrompt::Closed { since } => (since, Utc::now()),
+            AwayPrompt::Closed { since } => (since, clock::now()),
         };
         if let Some(running) = self.running_entry(cx) {
             let done = match answer {

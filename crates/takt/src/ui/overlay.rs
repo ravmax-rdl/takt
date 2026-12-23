@@ -1,11 +1,11 @@
 //! What covers the window for a moment: the palette (Ctrl+K), the settings
 //! (Ctrl+,) and the shortcuts (?). One at a time, over everything but the window's own buttons.
 
-use chrono::Utc;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::clock;
 use crate::keys::{OpenPalette, OpenSettings, OpenShortcuts, ToggleSidebar};
 use crate::ui::controls::BAR_HEIGHT;
 use crate::ui::entry_card::EntryCard;
@@ -89,7 +89,7 @@ impl MainView {
         let model = self.model.read(cx);
         let (tz, use_24h) = (model.tz, model.snapshot.use_24h);
         let db = model.db().to_path_buf();
-        let now = Utc::now();
+        let now = clock::now();
         let today = now.with_timezone(&tz).date_naive();
         // The event on now: a small read of today's events.
         let current = takt_store::Store::open_read_only(&db)

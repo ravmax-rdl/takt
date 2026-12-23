@@ -3,13 +3,13 @@
 //! sync sends to Google; the entry is marked once it has been answered, and
 //! stays as it was when it fails.
 
-use chrono::Utc;
 use chrono_tz::Tz;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use takt_sync::{Command, WriteError, WriteOp, WriteOutcome, WriteRequest};
 use takt_time::{Added, Entry, Origin, round_span};
 
+use crate::clock;
 use crate::tracked::{create_body, target_for};
 use crate::ui::main_view::MainView;
 use crate::ui::timing::TimeWrite;
@@ -76,7 +76,7 @@ impl MainView {
         };
         let tz = self.model.read(cx).tz;
         let round = self.time.tracker.read(cx).settings.round_minutes;
-        let (body, _, _) = create_body(&entry, Utc::now(), round, tz);
+        let (body, _, _) = create_body(&entry, clock::now(), round, tz);
         let account = target.account_id.clone();
         self.send_time_write(
             target.account_id,

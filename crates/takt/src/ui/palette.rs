@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
@@ -13,6 +13,7 @@ use gpui_kit::component::{IndexPath, h_flex};
 use gpui_kit::*;
 
 use crate::appearance::Mode;
+use crate::clock;
 use crate::entry::parse_date;
 use crate::model::CalendarModel;
 use crate::search::{FoundEvent, find_events, matches_words};
@@ -109,7 +110,7 @@ impl Palette {
         }
         let (db, text, tz, use_24h) = (self.db.clone(), self.query.clone(), self.tz, self.use_24h);
         let found = cx.background_spawn(async move {
-            find_events(&db, &text, Utc::now(), tz, use_24h, MAX_EVENTS)
+            find_events(&db, &text, clock::now(), tz, use_24h, MAX_EVENTS)
         });
         self.state
             .update(cx, |state, cx| state.set_loading(true, window, cx));
