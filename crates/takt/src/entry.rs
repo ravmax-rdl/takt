@@ -131,13 +131,20 @@ pub fn parse_time(text: &str) -> Option<NaiveTime> {
         } else {
             (text.as_str(), None)
         };
+    // Only ASCII digits: anything else would also break the split below.
+    let number = |text: &str| {
+        text.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| text.parse::<u32>().ok())
+            .flatten()
+    };
     let (hour, minute) = match digits.split_once([':', '.']) {
-        Some((h, m)) => (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?),
-        None if digits.len() >= 3 && digits.len() <= 4 => {
+        Some((h, m)) => (number(h)?, number(m)?),
+        None if digits.is_ascii() && (3..=4).contains(&digits.len()) => {
             let (h, m) = digits.split_at(digits.len() - 2);
-            (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?)
+            (number(h)?, number(m)?)
         }
-        None => (digits.parse::<u32>().ok()?, 0),
+        None => (number(digits)?, 0),
     };
     let hour = match half {
         Some(_) if hour == 0 || hour > 12 => return None,
@@ -342,5 +349,18 @@ mod tests {
         assert_eq!(join_minutes("5", Unit::Weeks), None);
         assert_eq!(join_minutes("x", Unit::Minutes), None);
         assert_eq!(Unit::Weeks.next(), Unit::Minutes);
+    }
+
+    #[test]
+    fn non_ascii_times_are_refused_not_a_crash() {
+        for text in [
+            "\u{e9}9",
+            "\u{e9}\u{e9}",
+            "9\u{e9}",
+            "\u{ff11}\u{ff12}",
+            "\u{663}\u{660}",
+        ] {
+            assert_eq!(parse_time(text), None, "{text}");
+        }
     }
 }
