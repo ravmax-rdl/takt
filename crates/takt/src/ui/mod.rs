@@ -6,7 +6,8 @@ pub mod editing;
 #[cfg(test)]
 mod editing_tests;
 pub mod editor;
-mod first_run;
+/// Public for the demo example.
+pub mod first_run;
 mod grid_common;
 pub mod icons;
 mod main_view;

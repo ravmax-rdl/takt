@@ -17,6 +17,8 @@
 //! registers takt's notification identity under
 //! `HKCU\Software\Classes\AppUserModelId\dev.takt.takt`.
 //!
+//! Add `first-run` to see the setup screen shown before Google access is set up.
+//!
 //! Add `light` or `dark` to override the system's appearance.
 //!
 //! Changes are answered by a stand-in for the sync thread that applies them
@@ -34,6 +36,7 @@ use takt::draft::{merge_patch, occurrence_raw};
 use takt::series::when_of;
 use takt::ui::MainView;
 use takt::ui::controls::window_frame;
+use takt::ui::first_run::FirstRun;
 use takt::view::ViewKind;
 use takt_google::model::{
     CalendarListEntry, Colors, EventFields, Item, Setting, TaskFields, TaskListFields,
@@ -46,11 +49,23 @@ use takt_sync::{
 
 struct Demo {
     main: Entity<MainView>,
+    /// Show the setup screen instead.
+    first_run: bool,
 }
 
 impl Render for Demo {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window_frame("takt", self.main.clone(), cx)
+        let screen = if self.first_run {
+            FirstRun {
+                path: "config.toml".into(),
+                problem: None,
+                on_retry: std::rc::Rc::new(|_, _| {}),
+            }
+            .into_any_element()
+        } else {
+            self.main.clone().into_any_element()
+        };
+        window_frame("takt", screen, cx)
     }
 }
 
@@ -673,6 +688,7 @@ fn main() {
     let open_editor = has("new");
     let open_tasks = has("tasks");
     let notify = has("notify");
+    let first_run = has("first-run");
     let mode = match (has("light"), has("dark")) {
         (true, _) => Some(ThemeMode::Light),
         (_, true) => Some(ThemeMode::Dark),
@@ -732,7 +748,7 @@ fn main() {
                     })
                     .detach();
             }
-            cx.new(|_| Demo { main })
+            cx.new(|_| Demo { main, first_run })
         })
         .expect("cannot open the demo window");
         if notify {
