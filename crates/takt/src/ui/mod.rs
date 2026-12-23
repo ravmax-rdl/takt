@@ -3,6 +3,7 @@ mod app_view;
 pub mod color;
 pub mod controls;
 mod detail_panel;
+mod detail_place;
 pub mod editing;
 #[cfg(test)]
 mod editing_tests;

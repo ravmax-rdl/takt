@@ -32,6 +32,8 @@ pub struct GridState<'a> {
     pub hour: f32,
     /// The day columns are too narrow for an event's title and its time.
     pub narrow_days: bool,
+    /// They are too narrow for a weekday's name beside its number.
+    pub tight_days: bool,
     /// The drag in progress or being saved, if any.
     pub drag: Option<&'a Drag>,
     /// Where the grids record the area a drag is measured against.

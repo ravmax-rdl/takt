@@ -464,7 +464,7 @@ fn day_header(date: NaiveDate, week: bool, state: &GridState, t: &Tokens) -> Any
         .flex_1()
         .min_w_0()
         .h(px(HEADER_HEIGHT))
-        .gap(px(6.))
+        .gap(px(if week && state.tight_days { 2. } else { 6. }))
         .items_center()
         .justify_center()
         .when(week, |d| d.cursor_pointer())
@@ -483,7 +483,11 @@ fn day_header(date: NaiveDate, week: bool, state: &GridState, t: &Tokens) -> Any
                 } else {
                     t.text_tertiary
                 })
-                .child(date.format("%a").to_string()),
+                .child(if week && state.tight_days {
+                    date.format("%a").to_string()[..1].to_owned()
+                } else {
+                    date.format("%a").to_string()
+                }),
         )
         .child(number)
         .test_support()

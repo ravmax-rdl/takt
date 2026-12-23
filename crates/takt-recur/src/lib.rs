@@ -5,6 +5,7 @@
 //! and filter the result.
 
 mod normalize;
+mod skip;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, Utc};
 use chrono_tz::Tz;
@@ -100,6 +101,24 @@ pub fn instance_id(master_id: &str, original_start: &When) -> String {
 }
 
 pub fn expand(
+    master: &Master,
+    exceptions: &[Exception],
+    range: &Range,
+) -> Result<Vec<Occurrence>, RecurError> {
+    series_kind(master)?;
+    let duration = master.end.as_utc() - master.start.as_utc();
+    // An occurrence that began before the range can reach into it.
+    if let Some(later) = skip::begin_near(master, range.start - duration)
+        // Fails when the rule ends before that; its own start still works.
+        && let Ok(occurrences) = expand_from_start(&later, exceptions, range)
+    {
+        return Ok(occurrences);
+    }
+    expand_from_start(master, exceptions, range)
+}
+
+/// [`expand`], stepping through the rule from the series' first occurrence.
+fn expand_from_start(
     master: &Master,
     exceptions: &[Exception],
     range: &Range,
@@ -220,6 +239,11 @@ impl Start {
 }
 
 fn parse_set(master: &Master, all_day: bool) -> Result<(rrule::RRuleSet, Start), RecurError> {
+    if has_sub_hourly_rule(master) {
+        return Err(RecurError::Parse(
+            "MINUTELY and SECONDLY rules are not supported".into(),
+        ));
+    }
     let rule_start = normalize::rule_start(master)?;
     let set = rrule::RRuleSet::new(rule_start)
         .set_from_string(&normalize::recurrence_text(master, all_day))
@@ -235,6 +259,19 @@ fn parse_set(master: &Master, all_day: bool) -> Result<(rrule::RRuleSet, Start),
             real_excluded,
         },
     ))
+}
+
+/// `rrule` steps from the series start one interval at a time, so a minutely or
+/// secondly rule that began years before the range takes minutes to expand.
+/// Google Calendar does not offer these frequencies.
+fn has_sub_hourly_rule(master: &Master) -> bool {
+    master.recurrence.iter().any(|line| {
+        let line = line.trim().to_ascii_uppercase();
+        line.starts_with("RRULE")
+            && line
+                .split([':', ';'])
+                .any(|part| part == "FREQ=MINUTELY" || part == "FREQ=SECONDLY")
+    })
 }
 
 fn to_rrule_tz(t: DateTime<Utc>) -> DateTime<rrule::Tz> {
