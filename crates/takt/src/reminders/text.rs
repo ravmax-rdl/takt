@@ -3,6 +3,8 @@
 use chrono::{DateTime, Datelike as _, TimeDelta, Utc};
 use chrono_tz::Tz;
 
+use crate::calls::Service;
+
 use super::scheduler::Reminder;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +56,13 @@ pub fn toast_text(reminder: &Reminder, now: DateTime<Utc>, tz: Tz, use_24h: bool
     {
         body.push('\n');
         body.push_str(location);
+    }
+    if let Some(call) = &reminder.call {
+        body.push('\n');
+        body.push_str(&match call.service {
+            Service::Other => "Video call".to_owned(),
+            service => format!("Call on {}", service.name()),
+        });
     }
     ToastText { title, body }
 }
@@ -129,6 +138,7 @@ mod tests {
                 event_id: "e".into(),
                 instance_id: "e".into(),
             },
+            call: None,
         }
     }
 
@@ -194,6 +204,28 @@ mod tests {
         let text = toast_text(&r, utc(23, 13, 50), Tz::UTC, true);
         assert_eq!(text.title, "(No title)");
         assert_eq!(text.body, "Starts in 10 min · 14:00–14:30");
+    }
+
+    #[test]
+    fn an_event_with_a_call_says_where() {
+        use crate::calls::{Call, Service};
+        let mut r = reminder(utc(23, 14, 0), 10);
+        r.call = Some(Call {
+            service: Service::Zoom,
+            url: "https://zoom.us/j/123456789".into(),
+        });
+        let text = toast_text(&r, utc(23, 13, 50), Tz::UTC, true);
+        assert_eq!(
+            text.body,
+            "Starts in 10 min · 14:00–14:30\nRoom 3\nCall on Zoom"
+        );
+        r.location = None;
+        r.call = Some(Call {
+            service: Service::Other,
+            url: "https://calls.example.org/room".into(),
+        });
+        let text = toast_text(&r, utc(23, 13, 50), Tz::UTC, true);
+        assert_eq!(text.body, "Starts in 10 min · 14:00–14:30\nVideo call");
     }
 
     #[test]

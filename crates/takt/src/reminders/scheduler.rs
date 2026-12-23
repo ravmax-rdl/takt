@@ -6,6 +6,8 @@ use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use takt_store::{ReminderSource, When, display_instant};
 
+use crate::calls::Call;
+
 use super::ledger::Ledger;
 use super::popups::popup_minutes;
 
@@ -43,6 +45,8 @@ pub struct Reminder {
     pub title: Option<String>,
     pub location: Option<String>,
     pub event: EventRef,
+    /// The event's video call, found by the service from the event's JSON.
+    pub call: Option<Call>,
 }
 
 /// Every reminder the sources give rise to, soonest first.
@@ -83,6 +87,7 @@ pub fn plan(sources: &[ReminderSource], tz: Tz) -> Vec<Reminder> {
                 start_date: start.with_timezone(&tz).date_naive(),
                 title: occurrence.summary.clone(),
                 location: occurrence.location.clone(),
+                call: None,
                 event: EventRef {
                     account_id: occurrence.account_id.clone(),
                     calendar_id: occurrence.calendar_id.clone(),
