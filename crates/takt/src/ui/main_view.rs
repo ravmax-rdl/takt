@@ -39,6 +39,10 @@ use crate::ui::theme::{RADIUS_LG, tokens};
 use crate::ui::{glass, month_grid, time_grid};
 use crate::view::ViewKind;
 
+/// With less room than this the calendar gets the sidebar's while something is
+/// open beside it.
+const CALENDAR_MIN: f32 = 600.;
+
 /// How often the sidebar's "synced 12s ago" texts are redrawn.
 const STATUS_TICK: Duration = Duration::from_secs(15);
 
@@ -892,6 +896,26 @@ impl MainView {
         time_grid::day_heads(&snapshot.grid, &snapshot.tasks, &state, cx)
     }
 
+    /// Width of what is beside the calendar at its right: the editor or the
+    /// tasks.
+    fn side_width(&self) -> f32 {
+        if self.editor.is_some() {
+            EDITOR_WIDTH
+        } else if self.tasks_open {
+            tasks_panel::PANEL_WIDTH
+        } else {
+            0.
+        }
+    }
+
+    /// Whether the sidebar is on screen. In a small window it makes room for
+    /// what is open at the right, and comes back afterwards.
+    pub(super) fn sidebar_visible(&self, window: &Window, cx: &App) -> bool {
+        let side = self.side_width();
+        let left = f32::from(window.viewport_size().width) - SIDEBAR_WIDTH - side;
+        look::sidebar_shown(cx) && (side == 0. || left >= CALENDAR_MIN)
+    }
+
     /// What the grids need to know besides the events.
     fn grid_state<'a>(
         &'a self,
@@ -901,19 +925,13 @@ impl MainView {
     ) -> GridState<'a> {
         let model = self.model.read(cx);
         // What is beside the grid takes its room from the days.
-        let side = if self.editor.is_some() {
-            EDITOR_WIDTH
-        } else if self.tasks_open {
-            tasks_panel::PANEL_WIDTH
-        } else {
-            0.
-        };
-        let sidebar = if look::sidebar_shown(cx) {
+        let sidebar = if self.sidebar_visible(window, cx) {
             SIDEBAR_WIDTH
         } else {
             0.
         };
-        let width = f32::from(window.viewport_size().width) - sidebar - side;
+        let width = f32::from(window.viewport_size().width) - sidebar - self.side_width();
+        let gutter = time_grid::gutter_width(&model.snapshot.grid);
         GridState {
             this: this.clone(),
             selected: self.selected.as_ref(),
@@ -923,6 +941,7 @@ impl MainView {
             now: Utc::now(),
             hour: look::hour_height(cx),
             narrow_days: width / 7. < 130.,
+            tight_days: (width - gutter) / 7. < 72.,
             drag: self.drag.as_ref(),
             time_area: &self.time_area,
             day_area: &self.day_area,
@@ -997,7 +1016,7 @@ impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Runs on every frame, whichever pane changed: keep it small.
         let unfinished_bar = self.unfinished_bar(cx);
-        let sidebar = look::sidebar_shown(cx);
+        let sidebar = self.sidebar_visible(window, cx);
         let t = tokens(cx);
         // Window-wide, so a drag keeps following the pointer over anything.
         let pointer = cx.entity().downgrade();
@@ -1282,6 +1301,29 @@ mod tests {
 
         press(window, "escape", cx);
         assert_eq!(detail_title(&view, cx), None);
+    }
+
+    /// The window is 800 px wide: no room for the sidebar, a week and the
+    /// tasks together.
+    #[gpui_kit::test]
+    fn in_a_small_window_the_sidebar_makes_room_for_a_panel(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("takt.sqlite3");
+        seed_one_event(&db);
+        let (window, view, _commands) = open_in(&db, ViewKind::Week, cx);
+        let shown = |cx: &mut TestAppContext| {
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                view.read(cx).sidebar_visible(window, cx)
+            })
+            .unwrap()
+        };
+        cx.run_until_parked();
+        assert!(shown(cx));
+        press(window, "g", cx);
+        assert!(!shown(cx));
+        press(window, "g", cx);
+        assert!(shown(cx), "it comes back once the tasks are closed");
     }
 
     #[gpui_kit::test]
