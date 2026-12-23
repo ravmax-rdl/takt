@@ -12,6 +12,8 @@ use chrono_tz::Tz;
 use serde_json::{Map, Value, json};
 use takt_store::When;
 
+use crate::rule::{Repeat, start_date};
+
 /// When the event is. Timed events are kept as wall-clock times in `zone`,
 /// the zone the event is in (not necessarily the one takt displays).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -264,6 +266,8 @@ pub struct EventDraft {
     pub reminders: Reminders,
     pub meet: Meet,
     pub kind: Kind,
+    /// Whether and how the event repeats.
+    pub repeat: Repeat,
 }
 
 fn text(value: &Value) -> String {
@@ -288,6 +292,19 @@ fn rfc3339(local: NaiveDateTime, zone: Tz) -> String {
     local_instant(local, zone).to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
+/// The day the rule placed an event on: an occurrence's original start in
+/// the event's zone, else its own start.
+fn anchor_of(raw: &Value, time: &DraftTime) -> chrono::NaiveDate {
+    let original = &raw["originalStartTime"];
+    if let Some(day) = parse_day(&original["date"]) {
+        return day;
+    }
+    match (parse_instant(&original["dateTime"]), time) {
+        (Some(at), DraftTime::Timed { zone, .. }) => at.with_timezone(zone).date_naive(),
+        _ => start_date(time),
+    }
+}
+
 impl EventDraft {
     /// A new, empty event at `time`.
     pub fn new(time: DraftTime) -> EventDraft {
@@ -301,6 +318,7 @@ impl EventDraft {
             reminders: Reminders::Default,
             meet: Meet::None,
             kind: Kind::Event,
+            repeat: Repeat::None,
         }
     }
 
@@ -404,6 +422,11 @@ impl EventDraft {
             }
             Some(other) => Kind::Other(other.to_owned()),
         };
+        let rule_zone = match time {
+            DraftTime::Timed { zone, .. } => Some(zone),
+            DraftTime::AllDay { .. } => None,
+        };
+        let repeat = Repeat::read(&raw["recurrence"], anchor_of(raw, &time), rule_zone);
         Some(EventDraft {
             summary: text(&raw["summary"]),
             location: text(&raw["location"]),
@@ -414,6 +437,7 @@ impl EventDraft {
             reminders,
             meet,
             kind,
+            repeat,
         })
     }
 
@@ -551,6 +575,26 @@ impl EventDraft {
                 patch.insert("end".into(), self.end_json(end_zone));
             }
         }
+        // An occurrence takes no rule of its own; its series does.
+        let occurrence = original["originalStartTime"].is_object();
+        let rule_text = |draft: &EventDraft| match &draft.repeat {
+            Repeat::Simple(rule) => Some(rule.to_rrule(&draft.time)),
+            _ => None,
+        };
+        if !occurrence && (self.repeat != before.repeat || rule_text(self) != rule_text(&before)) {
+            patch.insert(
+                "recurrence".into(),
+                self.repeat.lines(&self.time, &original["recurrence"]),
+            );
+            // Google requires a zone on a repeating event.
+            if self.repeat != Repeat::None
+                && !self.time.is_all_day()
+                && !original["start"]["timeZone"].is_string()
+            {
+                patch.insert("start".into(), self.start_json());
+                patch.insert("end".into(), self.end_json(None));
+            }
+        }
         if self.color_id != before.color_id {
             patch.insert(
                 "colorId".into(),
@@ -607,6 +651,9 @@ impl EventDraft {
         if self.meet == Meet::Add {
             body.insert("conferenceData".into(), meet_request(request_id));
         }
+        if let Repeat::Simple(rule) = &self.repeat {
+            body.insert("recurrence".into(), json!([rule.to_rrule(&self.time)]));
+        }
         if let Some(event_type) = self.kind.event_type() {
             body.insert("eventType".into(), event_type.into());
         }
@@ -625,6 +672,14 @@ impl EventDraft {
             Kind::Event | Kind::Other(_) => {}
         }
         Value::Object(body)
+    }
+
+    /// The start and end as an insert body takes them.
+    pub fn sides(&self) -> (Value, Value) {
+        (
+            without_nulls(self.start_json()),
+            without_nulls(self.end_json(None)),
+        )
     }
 }
 
@@ -645,6 +700,23 @@ fn without_nulls(value: Value) -> Value {
                 .collect(),
         ),
         other => other,
+    }
+}
+
+/// JSON merge patch: `null` removes a member, objects merge, the rest replace.
+pub fn merge_patch(target: &mut Value, patch: &Value) {
+    let (Some(target_map), Some(patch_map)) = (target.as_object_mut(), patch.as_object()) else {
+        *target = patch.clone();
+        return;
+    };
+    for (key, value) in patch_map {
+        if value.is_null() {
+            target_map.remove(key);
+        } else if value.is_object() && target_map.get(key).is_some_and(Value::is_object) {
+            merge_patch(&mut target_map[key], value);
+        } else {
+            target_map.insert(key.clone(), value.clone());
+        }
     }
 }
 
@@ -680,8 +752,9 @@ pub fn base_of(original: &Value, patch: &Value) -> Value {
 }
 
 /// One occurrence of a series as if it were an event of its own: the series'
-/// JSON with this occurrence's times and no rule. Edits are compared with it,
-/// and the patch goes to the occurrence's instance ID.
+/// JSON with this occurrence's times and `originalStartTime`. The rule stays,
+/// so the editor can show it; a patch against this JSON never carries one.
+/// Edits are compared with it, and the patch goes to the instance ID.
 pub fn occurrence_raw(series: &Value, instance_id: &str, start: When, end: When) -> Value {
     let mut raw = series.clone();
     let zone = parse_zone(&series["start"]["timeZone"]);
@@ -702,10 +775,20 @@ pub fn occurrence_raw(series: &Value, instance_id: &str, start: When, end: When)
     };
     raw["start"] = side(start, &series["start"]["timeZone"]);
     raw["end"] = side(end, &series["end"]["timeZone"]);
+    raw["originalStartTime"] = raw["start"].clone();
     raw["id"] = instance_id.into();
     if let Some(fields) = raw.as_object_mut() {
-        fields.remove("recurrence");
         fields.remove("etag");
+    }
+    raw
+}
+
+/// A changed occurrence's own row with its series' rule, so that an edit of
+/// it can show the rule and be applied to the series.
+pub fn exception_raw(row: &Value, series: &Value) -> Value {
+    let mut raw = row.clone();
+    if series["recurrence"].is_array() {
+        raw["recurrence"] = series["recurrence"].clone();
     }
     raw
 }
@@ -1195,7 +1278,7 @@ mod tests {
             When::At(start + TimeDelta::hours(1)),
         );
         assert_eq!(raw["id"], "e1_20261027T120000Z");
-        assert!(raw.get("recurrence").is_none() && raw.get("etag").is_none());
+        assert!(raw.get("recurrence").is_some() && raw.get("etag").is_none());
         // 27 October is after the clocks go back: GMT, not BST.
         assert_eq!(
             raw["start"],
@@ -1268,5 +1351,185 @@ mod tests {
         ] {
             assert!(!looks_like_email(bad), "{bad}");
         }
+    }
+
+    use crate::rule::{End, Freq, On, Repeat, Rule};
+
+    fn weekly() -> Repeat {
+        Repeat::Simple(Rule {
+            freq: Freq::Weekly,
+            interval: 1,
+            on: On::Start,
+            end: End::Never,
+            week_start: None,
+        })
+    }
+
+    /// Lunch on Tue 20 Oct 2026, 12:00 to 13:00 UTC, weekly.
+    fn weekly_lunch() -> Value {
+        json!({
+            "id": "s", "etag": "\"1\"", "summary": "Lunch",
+            "start": {"dateTime": "2026-10-20T12:00:00Z", "timeZone": "UTC"},
+            "end": {"dateTime": "2026-10-20T13:00:00Z", "timeZone": "UTC"},
+            "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=TU"]
+        })
+    }
+
+    #[test]
+    fn the_rule_is_read_and_an_untouched_series_gives_no_patch() {
+        let raw = weekly_lunch();
+        let draft = EventDraft::from_raw(&raw, chrono_tz::UTC).unwrap();
+        assert_eq!(draft.repeat, weekly());
+        assert_eq!(draft.patch(&raw, chrono_tz::UTC, "r"), json!({}));
+        assert_eq!(EventDraft::new(draft.time).repeat, Repeat::None);
+    }
+
+    #[test]
+    fn a_rule_the_web_wrote_is_left_alone_when_untouched() {
+        // A1, recorded: `S12 custom until`.
+        let raw = json!({
+            "id": "c", "etag": "\"1\"", "summary": "Review",
+            "start": {"dateTime": "2027-02-02T09:00:00Z", "timeZone": "UTC"},
+            "end": {"dateTime": "2027-02-02T10:00:00Z", "timeZone": "UTC"},
+            "recurrence": ["RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270130T235959Z;INTERVAL=2;BYDAY=MO,WE"]
+        });
+        let mut draft = EventDraft::from_raw(&raw, chrono_tz::UTC).unwrap();
+        assert_eq!(draft.patch(&raw, chrono_tz::UTC, "r"), json!({}));
+        // A title change does not rewrite the rule either.
+        draft.summary = "Design review".into();
+        assert_eq!(
+            draft.patch(&raw, chrono_tz::UTC, "r"),
+            json!({"summary": "Design review"})
+        );
+    }
+
+    #[test]
+    fn a_rule_added_to_a_single_event_is_sent_with_a_zone() {
+        let raw = json!({
+            "id": "e", "summary": "Lunch",
+            "start": {"dateTime": "2026-10-20T12:00:00Z"},
+            "end": {"dateTime": "2026-10-20T13:00:00Z"}
+        });
+        let mut draft = EventDraft::from_raw(&raw, LONDON).unwrap();
+        draft.repeat = weekly();
+        let patch = draft.patch(&raw, LONDON, "r");
+        assert_eq!(patch["recurrence"], json!(["RRULE:FREQ=WEEKLY;BYDAY=TU"]));
+        // Google requires a zone on a repeating event.
+        assert_eq!(patch["start"]["timeZone"], "Europe/London");
+        assert_eq!(patch["end"]["timeZone"], "Europe/London");
+    }
+
+    #[test]
+    fn a_rule_removed_is_sent_as_null() {
+        let raw = weekly_lunch();
+        let mut draft = EventDraft::from_raw(&raw, chrono_tz::UTC).unwrap();
+        draft.repeat = Repeat::None;
+        assert_eq!(
+            draft.patch(&raw, chrono_tz::UTC, "r"),
+            json!({"recurrence": null})
+        );
+    }
+
+    #[test]
+    fn the_rule_follows_a_series_moved_to_another_weekday() {
+        let raw = weekly_lunch();
+        let mut draft = EventDraft::from_raw(&raw, chrono_tz::UTC).unwrap();
+        let DraftTime::Timed { start, end, zone } = draft.time else {
+            panic!()
+        };
+        draft.time = DraftTime::Timed {
+            start: start + TimeDelta::days(1),
+            end: end + TimeDelta::days(1),
+            zone,
+        };
+        let patch = draft.patch(&raw, chrono_tz::UTC, "r");
+        // A9: moved from its own first day, the series takes the new weekday.
+        assert_eq!(patch["recurrence"], json!(["RRULE:FREQ=WEEKLY;BYDAY=WE"]));
+        assert_eq!(patch["start"]["dateTime"], "2026-10-21T12:00:00Z");
+    }
+
+    #[test]
+    fn a_new_repeating_event_carries_its_rule() {
+        let series = EventDraft::from_raw(&weekly_lunch(), chrono_tz::UTC).unwrap();
+        let mut draft = EventDraft::new(series.time);
+        draft.repeat = weekly();
+        let body = draft.insert_body("r");
+        assert_eq!(body["recurrence"], json!(["RRULE:FREQ=WEEKLY;BYDAY=TU"]));
+        assert!(
+            EventDraft::new(series.time)
+                .insert_body("r")
+                .get("recurrence")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn an_occurrence_shows_the_rule_but_never_sends_one() {
+        let series = weekly_lunch();
+        let start = When::At(Utc.with_ymd_and_hms(2026, 10, 27, 12, 0, 0).unwrap());
+        let end = When::At(Utc.with_ymd_and_hms(2026, 10, 27, 13, 0, 0).unwrap());
+        let raw = occurrence_raw(&series, "s_20261027T120000Z", start, end);
+        assert_eq!(raw["recurrence"], series["recurrence"]);
+        assert_eq!(raw["originalStartTime"], raw["start"]);
+        assert!(raw.get("etag").is_none());
+
+        let mut draft = EventDraft::from_raw(&raw, chrono_tz::UTC).unwrap();
+        assert_eq!(draft.repeat, weekly());
+        // Moved to Wednesday: the rule's text would differ, but an
+        // occurrence takes no rule.
+        let DraftTime::Timed { start, end, zone } = draft.time else {
+            panic!()
+        };
+        draft.time = DraftTime::Timed {
+            start: start + TimeDelta::days(1),
+            end: end + TimeDelta::days(1),
+            zone,
+        };
+        draft.repeat = Repeat::None;
+        let patch = draft.patch(&raw, chrono_tz::UTC, "r");
+        assert!(patch.get("recurrence").is_none(), "{patch}");
+        assert!(patch.get("start").is_some());
+    }
+
+    #[test]
+    fn a_changed_occurrence_reads_the_series_rule_from_its_original_day() {
+        // The 27 Oct occurrence, moved to Wednesday the 28th.
+        let row = json!({
+            "id": "s_20261027T120000Z", "etag": "\"5\"", "recurringEventId": "s",
+            "summary": "Lunch out",
+            "originalStartTime": {"dateTime": "2026-10-27T12:00:00Z", "timeZone": "UTC"},
+            "start": {"dateTime": "2026-10-28T12:00:00Z", "timeZone": "UTC"},
+            "end": {"dateTime": "2026-10-28T13:00:00Z", "timeZone": "UTC"}
+        });
+        let raw = exception_raw(&row, &weekly_lunch());
+        assert_eq!(raw["etag"], "\"5\"");
+        let draft = EventDraft::from_raw(&raw, chrono_tz::UTC).unwrap();
+        // BYDAY=TU is the original day's weekday, so the rule follows the start.
+        assert_eq!(draft.repeat, weekly());
+        assert_eq!(draft.patch(&raw, chrono_tz::UTC, "r"), json!({}));
+    }
+
+    #[test]
+    fn merge_patch_removes_nulls_and_merges_objects() {
+        let mut target = json!({"a": 1, "b": {"x": 1, "y": 2}, "c": [1]});
+        merge_patch(
+            &mut target,
+            &json!({"a": null, "b": {"y": null, "z": 3}, "c": [2]}),
+        );
+        assert_eq!(target, json!({"b": {"x": 1, "z": 3}, "c": [2]}));
+    }
+
+    #[test]
+    fn sides_are_what_an_insert_takes() {
+        let draft = EventDraft::from_raw(&weekly_lunch(), chrono_tz::UTC).unwrap();
+        let (start, end) = draft.sides();
+        assert_eq!(
+            start,
+            json!({"dateTime": "2026-10-20T12:00:00Z", "timeZone": "UTC"})
+        );
+        assert_eq!(
+            end,
+            json!({"dateTime": "2026-10-20T13:00:00Z", "timeZone": "UTC"})
+        );
     }
 }

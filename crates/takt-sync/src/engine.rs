@@ -11,7 +11,7 @@ use takt_google::model::{EventFields, Item};
 use takt_google::{GoogleClient, GoogleError, SendUpdates, new_event_id};
 use takt_store::{ChangeSet, Store, StoreError};
 
-use crate::{SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
+use crate::{Recreate, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
 
 pub const PARALLEL_CALENDARS: usize = 4;
 
@@ -254,13 +254,27 @@ impl AccountEngine {
     }
 
     async fn sync_calendar(&self, calendar_id: &str) -> Result<(), SyncError> {
+        self.sync_calendar_with(calendar_id, true).await
+    }
+
+    /// `take_lock` is false when the caller already holds the calendar's
+    /// lock, as a write does.
+    async fn sync_calendar_with(
+        &self,
+        calendar_id: &str,
+        take_lock: bool,
+    ) -> Result<(), SyncError> {
         let mut reset = false;
         'restart: loop {
             let token = self.with_store(|s| s.events_sync_token(&self.account_id, calendar_id))?;
             let mut page_token: Option<String> = None;
             loop {
                 let lock = self.calendar_lock(calendar_id);
-                let _held = lock.lock().await;
+                let _held = if take_lock {
+                    Some(lock.lock().await)
+                } else {
+                    None
+                };
                 match self
                     .client
                     .events_page(calendar_id, token.as_deref(), page_token.as_deref())
@@ -403,6 +417,31 @@ impl AccountEngine {
             held.push(lock.lock().await);
         }
 
+        let series_write = match &request.op {
+            WriteOp::Update { event_id, .. } | WriteOp::Delete { event_id, .. } => {
+                self.is_series(calendar_id, event_id)
+            }
+            WriteOp::Split { .. } => true,
+            WriteOp::Create { .. } => false,
+        };
+        let outcome = self.apply(request, send).await?;
+        if series_write {
+            // Google may have reset occurrences changed on their own; the
+            // locks are still held.
+            for calendar in &calendars {
+                self.catch_up(calendar).await;
+            }
+        }
+        drop(held);
+        Ok(outcome)
+    }
+
+    async fn apply(
+        &self,
+        request: &WriteRequest,
+        send: SendUpdates,
+    ) -> Result<WriteOutcome, WriteError> {
+        let calendar_id = request.calendar_id.as_str();
         match &request.op {
             WriteOp::Create { body } => {
                 let mut body = body.clone();
@@ -480,6 +519,147 @@ impl AccountEngine {
                     event_id: event_id.clone(),
                 })
             }
+            WriteOp::Split {
+                series_id,
+                etag,
+                shorten,
+                body,
+                recreate,
+            } => {
+                let Some(new_id) = body.get("id").and_then(Value::as_str) else {
+                    return Err(WriteError::Rejected("the new series has no id".into()));
+                };
+                let created = match self.client.insert_event(calendar_id, body, send).await {
+                    Ok(created) => created,
+                    // The ID is ours, so an earlier attempt of this request
+                    // made it: go on from there.
+                    Err(GoogleError::Conflict) => self
+                        .client
+                        .get_event(calendar_id, new_id)
+                        .await
+                        .map_err(write_error)?,
+                    Err(error) => return Err(write_error(error)),
+                };
+                if let Err(error) = self
+                    .shorten(calendar_id, series_id, shorten, etag.as_deref(), send)
+                    .await
+                {
+                    // Take the new series back, so the calendar is as it was.
+                    let undone = self
+                        .client
+                        .delete_event(calendar_id, new_id, None, SendUpdates::None)
+                        .await;
+                    return Err(match undone {
+                        Ok(()) | Err(GoogleError::Gone | GoogleError::NotFound) => error,
+                        Err(_) => WriteError::Unfinished(format!(
+                            "the old series was not shortened: {error}"
+                        )),
+                    });
+                }
+                self.store_written(calendar_id, &created)?;
+                self.recreate(calendar_id, recreate).await?;
+                Ok(WriteOutcome {
+                    calendar_id: calendar_id.to_owned(),
+                    event_id: new_id.to_owned(),
+                })
+            }
+        }
+    }
+
+    /// Makes the changed occurrences of a split again on the new series, in
+    /// order. Each call gives the same result when repeated, so a request
+    /// sent again after a failure just goes through them once more. Guests
+    /// are not emailed for these: the split itself told them.
+    async fn recreate(&self, calendar_id: &str, steps: &[Recreate]) -> Result<(), WriteError> {
+        let unfinished = |error: GoogleError| {
+            WriteError::Unfinished(format!("an occurrence was not made again: {error}"))
+        };
+        for step in steps {
+            match step {
+                Recreate::Patch { id, patch } => {
+                    let patched = self
+                        .client
+                        .patch_event(calendar_id, id, patch, None, SendUpdates::None)
+                        .await
+                        .map_err(unfinished)?;
+                    // The sync that follows repairs a cache that cannot take it.
+                    if let Err(error) = self.store_written(calendar_id, &patched) {
+                        tracing::warn!(account = %self.account_id, %error, "cannot store a made-again occurrence");
+                    }
+                }
+                Recreate::Delete { id } => {
+                    match self
+                        .client
+                        .delete_event(calendar_id, id, None, SendUpdates::None)
+                        .await
+                    {
+                        Ok(()) | Err(GoogleError::Gone | GoogleError::NotFound) => {}
+                        Err(error) => return Err(unfinished(error)),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Ends the old series of a split. A series that changed since the edit
+    /// started is a conflict, unless it already ends where this would end it.
+    async fn shorten(
+        &self,
+        calendar_id: &str,
+        series_id: &str,
+        patch: &Value,
+        etag: Option<&str>,
+        send: SendUpdates,
+    ) -> Result<(), WriteError> {
+        let stored = |event: &Item<EventFields>| {
+            // Google has the change; a cache that could not take it is
+            // repaired by the sync that follows.
+            if let Err(error) = self.store_written(calendar_id, event) {
+                tracing::warn!(account = %self.account_id, %error, "cannot store a shortened series");
+            }
+        };
+        match self
+            .client
+            .patch_event(calendar_id, series_id, patch, etag, send)
+            .await
+        {
+            Ok(updated) => {
+                stored(&updated);
+                Ok(())
+            }
+            Err(GoogleError::PreconditionFailed) => {
+                let remote = self
+                    .client
+                    .get_event(calendar_id, series_id)
+                    .await
+                    .map_err(|error| self.failed(error, calendar_id, series_id))?;
+                stored(&remote);
+                if remote.fields.is_cancelled() {
+                    Err(WriteError::Gone)
+                } else if includes(&remote.raw, patch) {
+                    Ok(())
+                } else {
+                    Err(WriteError::Conflict)
+                }
+            }
+            Err(error) => Err(self.failed(error, calendar_id, series_id)),
+        }
+    }
+
+    /// Whether the cache holds this event as a series.
+    fn is_series(&self, calendar_id: &str, event_id: &str) -> bool {
+        self.with_store(|s| s.event_raw(&self.account_id, calendar_id, event_id))
+            .ok()
+            .flatten()
+            .is_some_and(|raw| raw["recurrence"].as_array().is_some_and(|l| !l.is_empty()))
+    }
+
+    /// Brings the calendar up to date after a write to a series. The caller
+    /// holds the lock. A failure is left to the next round.
+    async fn catch_up(&self, calendar_id: &str) {
+        if let Err(error) = self.sync_calendar_with(calendar_id, false).await {
+            tracing::warn!(account = %self.account_id, calendar = %calendar_id, %error, "sync after a series write failed");
         }
     }
 

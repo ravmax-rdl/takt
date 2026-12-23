@@ -19,21 +19,21 @@ use crate::ui::editor::EventEditor;
 use crate::ui::main_view::MainView;
 use crate::view::ViewKind;
 
-struct Rig {
+pub(super) struct Rig {
     _dir: tempfile::TempDir,
-    db: std::path::PathBuf,
+    pub(super) db: std::path::PathBuf,
     window: AnyWindowHandle,
-    view: Entity<MainView>,
+    pub(super) view: Entity<MainView>,
     commands: async_channel::Receiver<Command>,
-    today: NaiveDate,
+    pub(super) today: NaiveDate,
 }
 
-fn item(value: Value) -> Item<EventFields> {
+pub(super) fn item(value: Value) -> Item<EventFields> {
     Item::from_value(value).unwrap()
 }
 
 /// "Lunch" at 12:00 UTC today, an hour long.
-fn lunch(today: NaiveDate) -> Value {
+pub(super) fn lunch(today: NaiveDate) -> Value {
     json!({
         "id": "lunch", "etag": "\"1\"", "summary": "Lunch",
         "start": {"dateTime": format!("{today}T12:00:00Z")},
@@ -41,7 +41,7 @@ fn lunch(today: NaiveDate) -> Value {
     })
 }
 
-fn with_guests(mut event: Value, organizer: bool) -> Value {
+pub(super) fn with_guests(mut event: Value, organizer: bool) -> Value {
     event["organizer"] = json!({"email": "me@example.com", "self": organizer});
     event["attendees"] = json!([
         {"email": "me@example.com", "self": true, "responseStatus": "needsAction"},
@@ -53,7 +53,7 @@ fn with_guests(mut event: Value, organizer: bool) -> Value {
 impl Rig {
     /// Opens `view` in UTC over a writable calendar "cal", a read-only
     /// "feed", and `events` in "cal". The time grid is scrolled to 11:00.
-    fn open(view: ViewKind, events: &[Value], cx: &mut TestAppContext) -> Rig {
+    pub(super) fn open(view: ViewKind, events: &[Value], cx: &mut TestAppContext) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("takt.sqlite3");
         let today = Utc::now().date_naive();
@@ -126,7 +126,7 @@ impl Rig {
         rig
     }
 
-    fn frame(&self, cx: &mut TestAppContext) {
+    pub(super) fn frame(&self, cx: &mut TestAppContext) {
         cx.update_window(self.window, |_, window, cx| window.render_frame(cx))
             .unwrap();
         cx.run_until_parked();
@@ -134,7 +134,7 @@ impl Rig {
             .unwrap();
     }
 
-    fn act(
+    pub(super) fn act(
         &self,
         cx: &mut TestAppContext,
         f: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App),
@@ -145,17 +145,22 @@ impl Rig {
         self.frame(cx);
     }
 
-    fn click(&self, id: impl Into<String>, cx: &mut TestAppContext) {
+    pub(super) fn click(&self, id: impl Into<String>, cx: &mut TestAppContext) {
         let id = SharedString::from(id.into());
         self.act(cx, |window, cx| window.click(id, cx));
     }
 
-    fn double_click(&self, id: impl Into<String>, cx: &mut TestAppContext) {
+    pub(super) fn double_click(&self, id: impl Into<String>, cx: &mut TestAppContext) {
         let id = SharedString::from(id.into());
         self.act(cx, |window, cx| window.double_click(id, cx));
     }
 
-    fn drag(&self, from: impl Into<String>, to: impl Into<String>, cx: &mut TestAppContext) {
+    pub(super) fn drag(
+        &self,
+        from: impl Into<String>,
+        to: impl Into<String>,
+        cx: &mut TestAppContext,
+    ) {
         let (from, to) = (
             SharedString::from(from.into()),
             SharedString::from(to.into()),
@@ -163,28 +168,28 @@ impl Rig {
         self.act(cx, |window, cx| window.drag_to(from, to, cx));
     }
 
-    fn press(&self, key: &str, cx: &mut TestAppContext) {
+    pub(super) fn press(&self, key: &str, cx: &mut TestAppContext) {
         self.act(cx, |window, cx| window.press(key, cx));
     }
 
-    fn input(&self, text: &str, cx: &mut TestAppContext) {
+    pub(super) fn input(&self, text: &str, cx: &mut TestAppContext) {
         self.act(cx, |window, cx| window.input(text, cx));
     }
 
-    fn block(&self, id: &str) -> String {
+    pub(super) fn block(&self, id: &str) -> String {
         format!("block-acc-cal-{id}-{}", self.today)
     }
 
-    fn slot(&self, hour: u32) -> String {
+    pub(super) fn slot(&self, hour: u32) -> String {
         format!("slot-{}-{hour:02}", self.today)
     }
 
-    fn editor(&self, cx: &mut TestAppContext) -> Option<Entity<EventEditor>> {
+    pub(super) fn editor(&self, cx: &mut TestAppContext) -> Option<Entity<EventEditor>> {
         cx.read(|cx| self.view.read(cx).editor.clone())
     }
 
     /// Replaces an editor input's text, as selecting all and typing would.
-    fn set(
+    pub(super) fn set(
         &self,
         cx: &mut TestAppContext,
         field: impl FnOnce(&EventEditor) -> Entity<gpui_kit::component::input::InputState>,
@@ -197,36 +202,36 @@ impl Rig {
         });
     }
 
-    fn shown_view(&self, cx: &mut TestAppContext) -> ViewKind {
+    pub(super) fn shown_view(&self, cx: &mut TestAppContext) -> ViewKind {
         cx.read(|cx| self.view.read(cx).model().read(cx).view())
     }
 
-    fn selected(&self, cx: &mut TestAppContext) -> Option<String> {
+    pub(super) fn selected(&self, cx: &mut TestAppContext) -> Option<String> {
         cx.read(|cx| match self.view.read(cx).selected_event() {
             Some(RowKey::Event { event_id, .. }) => Some(event_id.clone()),
             _ => None,
         })
     }
 
-    fn notice(&self, cx: &mut TestAppContext) -> Option<String> {
+    pub(super) fn notice(&self, cx: &mut TestAppContext) -> Option<String> {
         cx.read(|cx| self.view.read(cx).last_notice.clone())
     }
 
     /// The one write sent since the last call.
-    fn write(&self) -> WriteRequest {
+    pub(super) fn write(&self) -> WriteRequest {
         match self.commands.try_recv() {
             Ok(Command::Write(request)) => *request,
             other => panic!("expected a write, got {other:?}"),
         }
     }
 
-    fn no_write(&self) {
+    pub(super) fn no_write(&self) {
         assert!(self.commands.try_recv().is_err(), "nothing is sent");
     }
 
     /// What sync does after Google accepts a write: store the event, say
     /// what changed, then answer.
-    fn accept(&self, id: u64, event: Value, cx: &mut TestAppContext) {
+    pub(super) fn accept(&self, id: u64, event: Value, cx: &mut TestAppContext) {
         let event_id = event["id"].as_str().unwrap().to_owned();
         let changes = takt_store::Store::open(&self.db)
             .unwrap()
@@ -243,7 +248,7 @@ impl Rig {
         );
     }
 
-    fn answer(
+    pub(super) fn answer(
         &self,
         id: u64,
         changes: Option<takt_store::ChangeSet>,
@@ -268,7 +273,7 @@ impl Rig {
     }
 }
 
-fn patch_of(request: &WriteRequest) -> (&str, Option<&str>, &Value) {
+pub(super) fn patch_of(request: &WriteRequest) -> (&str, Option<&str>, &Value) {
     match &request.op {
         WriteOp::Update {
             event_id,
@@ -590,6 +595,7 @@ fn an_occurrence_is_edited_and_deleted_on_its_own(cx: &mut TestAppContext) {
     rig.double_click(rig.block(&instance), cx);
     rig.set(cx, |e| e.title.clone(), "Lunch out");
     rig.click("editor-save", cx);
+    rig.press("1", cx);
     let request = rig.write();
     let (event_id, etag, patch) = patch_of(&request);
     assert_eq!(event_id, instance, "the write goes to the occurrence");
@@ -598,7 +604,7 @@ fn an_occurrence_is_edited_and_deleted_on_its_own(cx: &mut TestAppContext) {
     rig.answer(request.id, None, Err(WriteError::Offline), cx);
 
     rig.click("editor-delete", cx);
-    rig.click("ok", cx);
+    rig.press("1", cx);
     let request = rig.write();
     let start = today.and_hms_opt(12, 0, 0).unwrap().and_utc();
     assert_eq!(

@@ -2,7 +2,7 @@
 
 A desktop client for Google Calendar and Google Tasks, written in Rust with [gpui-kit](https://github.com/longbridge/gpui-kit).
 
-Sub-projects 1 to 3 of 6 are done: day, week, month and agenda views that merge several Google accounts and read from a local cache, and creating, editing, deleting and dragging single events. Designs, under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views) and `2026-11-12-takt-editing-design.md` (editing).
+Sub-projects 1 to 4 of 6 are done: day, week, month and agenda views that merge several Google accounts and read from a local cache, creating, editing, deleting and dragging events, and editing repeating events. Designs, under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views), `2026-11-12-takt-editing-design.md` (editing) and `2026-11-12-takt-recurrence-design.md` (repeating events).
 
 ## Building
 
@@ -82,8 +82,28 @@ What to know:
 
 - Changes go straight to Google and need a connection. Offline, a save fails with a message and the editor keeps what you typed.
 - takt sends only the fields you changed. If the event changed in Google in those same fields while you were editing, the save is refused, the editor says what changed, and saving again puts your version over it.
-- For a repeating event, a change applies to the one occurrence you picked. Changing the whole series or its rule comes with sub-project 4.
 - Google emails an event's guests only when asked. The editor has a tick box for it; deleting or dragging an event you organize that has guests asks first.
+
+### Repeating events
+
+The editor has a **Repeats** field with the choices Google Calendar offers for the start date (daily, weekly on that weekday, monthly on that day or on that weekday of the month, annually, every weekday) and **Custom…** for an interval, chosen weekdays and an end (never, on a date, after a number of times). A rule of another shape, such as one imported from another calendar, is shown in words and can only be changed in Google Calendar.
+
+Saving, deleting, dragging or answering an occurrence of a repeating event asks which events to change:
+
+| Key | Scope |
+|---|---|
+| `1` | This event |
+| `2` | This and following events |
+| `3` | All events |
+
+`Enter` takes the highlighted choice, the arrow keys move it, `Esc` cancels. Only the choices that fit are listed: a changed rule cannot be saved for one event, a reply is for one event or for all, and the first occurrence has no "following".
+
+Limits:
+
+- "This and following" is two steps for Google: a new series is created, then the old one is ended. If the second step fails and the first cannot be taken back, takt says so and offers **Retry**.
+- Occurrences changed on their own are made again on the new series when a split changes only the title, as the web does; for a change of time or rule, Google resets them.
+- A series whose rule takt cannot read cannot be changed in takt.
+- Not yet checked against a real Google account; see Known limits.
 
 ### View settings
 
@@ -103,7 +123,7 @@ week_start = "monday"                     # default: your Google Calendar settin
 cargo run -p takt --example demo -- month
 ```
 
-This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. The demo cannot change one occurrence of a repeating event.
+This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
 
 ## Tests
 
@@ -126,7 +146,7 @@ The capture keeps only an allowlist of event fields (`id`, `status`, `summary`, 
 - The Tasks API stores only the date of a task's due time, and does not expose recurring tasks.
 - Writes have been tested against a fake Google server only, not yet against the real API.
 - Hiding a calendar is a local choice and does not change the calendar's setting in Google.
-- Whole repeating series and their rules cannot be changed yet, only single occurrences. Tasks cannot be changed.
+- Repeating-event edits (this, following, all) are checked against recorded web and API behaviour and a fake server, not yet against a real calendar. Tasks cannot be changed.
 - Focus time, out of office and working location events need a Google Workspace account and its primary calendar; elsewhere Google refuses them.
 - A description that contains HTML is edited as HTML.
 - Tasks with a due date appear in the agenda only, not yet on the day, week and month grids.

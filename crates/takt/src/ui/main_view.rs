@@ -23,8 +23,8 @@ use crate::keys::{
 use crate::model::{CalendarModel, ModelEvent, ModelOptions, Snapshot};
 use crate::ui::agenda_list::AgendaDelegate;
 use crate::ui::detail_panel::{self, DetailActions, DetailContent};
-use crate::ui::editing::{Drag, EventRef, Pending};
-use crate::ui::editor::EventEditor;
+use crate::ui::editing::{Drag, EventRef, Pending, Unfinished};
+use crate::ui::editor::{EventEditor, SaveRequest};
 use crate::ui::grid_common::GridState;
 use crate::ui::mini_calendar::{self, MiniCalendar, shift_month};
 use crate::ui::toolbar::{self, TOOLBAR_HEIGHT};
@@ -65,6 +65,10 @@ pub struct MainView {
     /// Writes sent to sync and not yet answered.
     pub(super) pending: HashMap<u64, Pending>,
     pub(super) next_write: u64,
+    /// Splits on their way to sync, by write ID.
+    pub(super) splits: HashMap<u64, SaveRequest>,
+    /// A split that stopped half way; see [`Unfinished`].
+    pub(super) unfinished: Option<Unfinished>,
     /// The last problem shown as a notification.
     pub(super) last_notice: Option<String>,
     pub(super) drag: Option<Drag>,
@@ -232,6 +236,8 @@ impl MainView {
             editing: None,
             pending: HashMap::new(),
             next_write: 0,
+            splits: HashMap::new(),
+            unfinished: None,
             last_notice: None,
             drag: None,
             suppress_click: false,
@@ -732,6 +738,7 @@ impl MainView {
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
+        let unfinished_bar = self.unfinished_bar(cx);
         // The snapshot decides what is drawn, so a view switch never shows an
         // empty frame while its read runs.
         let shown = self.model.read(cx).snapshot.view;
@@ -847,6 +854,7 @@ impl Render for MainView {
                     .child(main)
                     .children(self.editor.clone()),
             )
+            .children(unfinished_bar)
             .child(status_bar::render(model, cx))
     }
 }

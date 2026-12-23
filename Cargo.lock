@@ -7166,6 +7166,7 @@ dependencies = [
  "serde",
  "serde_json",
  "takt-google",
+ "takt-recur",
  "takt-store",
  "takt-sync",
  "tempfile",

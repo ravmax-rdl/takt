@@ -3,6 +3,7 @@
 //! saving, and emits the write for the main view to send.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use chrono_tz::Tz;
@@ -21,6 +22,7 @@ use gpui_kit::*;
 use serde_json::Value;
 use takt_sync::{InstanceOf, WriteOp};
 
+use crate::detail::describe_recurrence_line;
 use crate::draft::{
     AutoDecline, DraftTime, EventDraft, Guest, Kind, Meet, Place, Reminder, ReminderMethod,
     Reminders, base_of, changed_parts, looks_like_email,
@@ -29,6 +31,10 @@ use crate::entry::{
     Unit, format_date, format_time, join_minutes, parse_date, parse_time, split_minutes,
 };
 use crate::keys::{CancelEdit, EDITOR_CONTEXT, SaveEdit};
+use crate::rule::start_date;
+use crate::series::{self, Edit, Facts, Occurrence, Scope, SeriesOf};
+use crate::ui::repeat_fields::{self, RepeatFields};
+use crate::ui::scope_prompt::{self, Picked, PromptSetup};
 
 pub const EDITOR_WIDTH: f32 = 420.;
 
@@ -54,6 +60,9 @@ pub struct Existing {
     pub original: Value,
     /// Set for an occurrence of a series.
     pub instance: Option<InstanceOf>,
+    /// Set for an occurrence whose series is in the cache: the change can
+    /// then also be made to the following or to all events.
+    pub series: Option<SeriesOf>,
 }
 
 pub struct EditorSetup {
@@ -69,6 +78,8 @@ pub struct EditorSetup {
     pub tz: Tz,
     pub use_24h: bool,
     pub today: NaiveDate,
+    /// The day the week starts on, for the weekday row of a custom rule.
+    pub week_start: chrono::Weekday,
 }
 
 /// What a save asks sync to do.
@@ -86,6 +97,8 @@ pub enum EditorEvent {
     Close,
     /// The Delete button, for the event being edited.
     Delete,
+    /// Send the split that stopped half way again.
+    Retry,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,7 +159,10 @@ pub struct EventEditor {
     do_not_disturb: bool,
     place: PlaceTag,
     pub(crate) notify: bool,
-
+    pub(crate) repeat: RepeatFields,
+    /// The ID a split's new series gets. One per editor, so that a save
+    /// sent again finds what the first attempt made.
+    split_id: String,
     /// The start the end was last lined up with: moving the start moves the
     /// end along, keeping the length.
     last_start: Option<NaiveDateTime>,
@@ -155,6 +171,8 @@ pub struct EventEditor {
     pub(crate) problem: Option<String>,
     pub(crate) notice: Option<String>,
     pub(crate) saving: bool,
+    /// A split from this editor stopped half way; Save sends it again.
+    finish: bool,
     requests: u32,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -221,6 +239,7 @@ impl EventEditor {
             tz,
             use_24h,
             today,
+            week_start,
         } = setup;
         let input = |value: String,
                      placeholder: &'static str,
@@ -282,6 +301,28 @@ impl EventEditor {
         let calendar_select =
             cx.new(|cx| SelectState::new(labels, Some(IndexPath::new(calendar)), window, cx));
 
+        let words = existing
+            .as_ref()
+            .and_then(|e| e.series.as_ref().map(|s| &s.raw).or(Some(&e.original)))
+            .and_then(|raw| raw["recurrence"].as_array())
+            .map(|lines| {
+                lines
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(describe_recurrence_line)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+            .unwrap_or_default();
+        let repeat = RepeatFields::new(
+            draft.repeat.clone(),
+            words,
+            crate::rule::start_date(&draft.time),
+            week_start,
+            window,
+            cx,
+        );
+
         let subscriptions = vec![
             cx.subscribe_in(&title, window, |this, _, event: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = event {
@@ -309,6 +350,18 @@ impl EventEditor {
                     if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                         this.align_end(window, cx);
                     }
+                },
+            ),
+            cx.subscribe_in(
+                &repeat.select,
+                window,
+                |this, _, event: &SelectEvent<Vec<SharedString>>, window, cx| {
+                    let SelectEvent::Confirm(Some(label)) = event else {
+                        return;
+                    };
+                    let date = this.start_day(cx);
+                    this.repeat.choose(label.as_ref(), date, window, cx);
+                    cx.notify();
                 },
             ),
             cx.subscribe_in(
@@ -370,15 +423,45 @@ impl EventEditor {
             do_not_disturb,
             place,
             notify: true,
+            repeat,
+            split_id: takt_google::new_event_id(),
             last_start: (!draft.time.is_all_day()).then_some(start),
             initial: draft,
             problem: None,
             notice: None,
             saving: false,
+            finish: false,
             requests: 0,
             focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The day the event starts on as typed, else as the editor opened.
+    pub(crate) fn start_day(&self, cx: &App) -> NaiveDate {
+        self.date(&self.start_date, "start", cx)
+            .unwrap_or_else(|_| start_date(&self.initial.time))
+    }
+
+    /// Sets the repeat, as choosing from the select or filling the Custom
+    /// rows does.
+    #[cfg(test)]
+    pub(crate) fn set_repeat(
+        &mut self,
+        repeat: crate::rule::Repeat,
+        custom: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let date = self.start_day(cx);
+        self.repeat.set(repeat, custom, date, window, cx);
+        cx.notify();
+    }
+
+    /// What the Repeats select shows.
+    #[cfg(test)]
+    pub(crate) fn repeat_label(&self, cx: &App) -> String {
+        self.repeat.label(self.start_day(cx))
     }
 
     pub fn is_new(&self) -> bool {
@@ -425,8 +508,15 @@ impl EventEditor {
         Some(date.and_time(time))
     }
 
-    /// Moves the end by as much as the start moved since the last call.
+    /// Moves the end by as much as the start moved since the last call, and
+    /// names the repeat presets after the start date.
     fn align_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.align_end_time(window, cx);
+        let date = self.start_day(cx);
+        self.repeat.refresh(date, window, cx);
+    }
+
+    fn align_end_time(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.all_day {
             return;
         }
@@ -615,6 +705,7 @@ impl EventEditor {
             reminders,
             meet: self.meet.clone(),
             kind: self.kind(cx),
+            repeat: self.repeat.current(self.today, cx)?,
         };
         match draft.problem() {
             Some(problem) => Err(problem),
@@ -632,6 +723,12 @@ impl EventEditor {
     /// existing event, just closes.
     pub(crate) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving {
+            return;
+        }
+        if self.finish {
+            self.saving = true;
+            cx.emit(EditorEvent::Retry);
+            cx.notify();
             return;
         }
         self.align_end(window, cx);
@@ -666,6 +763,9 @@ impl EventEditor {
                 },
                 notify_guests,
             },
+            Some(existing) if existing.series.is_some() => {
+                return self.ask_scope(draft, request_id, window, cx);
+            }
             Some(existing) => {
                 let home = &self.calendars[self.home];
                 let patch = draft.patch(&existing.original, self.tz, &request_id);
@@ -694,6 +794,116 @@ impl EventEditor {
         cx.notify();
     }
 
+    /// Asks which events of the series the edit applies to. With nothing
+    /// changed, just closes.
+    fn ask_scope(
+        &mut self,
+        draft: EventDraft,
+        request_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(existing) = &self.existing else {
+            return;
+        };
+        let Some(of) = &existing.series else {
+            return;
+        };
+        let calendar_changed = self.calendar != self.home;
+        let facts = Facts {
+            calendar_changed,
+            ..series::facts(&existing.original, &draft, self.tz)
+        };
+        let own = draft.patch(&existing.original, self.tz, &request_id);
+        let untouched = own.as_object().is_none_or(|fields| fields.is_empty());
+        if untouched && !facts.rule_changed && !calendar_changed {
+            cx.emit(EditorEvent::Close);
+            return;
+        }
+        let offered = series::scopes(of, facts);
+        let setup = PromptSetup {
+            title: "Save repeating event".into(),
+            note: series::note(facts, &offered),
+            scopes: offered,
+            guests: draft.guests.iter().any(|g| !g.is_self),
+            notify: self.notify,
+        };
+        self.problem = None;
+        let this = cx.entity().downgrade();
+        let picked: Picked = Rc::new(move |scope, notify, _, cx| {
+            let _ = this.update(cx, |editor, cx| {
+                editor.save_scoped(scope, notify, &draft, &request_id, cx)
+            });
+        });
+        scope_prompt::ask(setup, picked, Rc::new(|_, _| {}), window, cx);
+        cx.notify();
+    }
+
+    fn save_scoped(
+        &mut self,
+        scope: Scope,
+        notify_guests: bool,
+        draft: &EventDraft,
+        request_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(existing) = &self.existing else {
+            return;
+        };
+        let Some(of) = &existing.series else {
+            return;
+        };
+        let home = &self.calendars[self.home];
+        let move_to =
+            (self.calendar != self.home).then(|| self.calendars[self.calendar].calendar_id.clone());
+        let edit = Edit {
+            series: of,
+            occurrence: Occurrence {
+                id: &existing.event_id,
+                etag: existing.etag.as_deref(),
+                raw: &existing.original,
+            },
+            draft,
+            display: self.tz,
+            request_id,
+            new_id: &self.split_id,
+            move_to,
+        };
+        match series::write(scope, &edit) {
+            Ok(Some(op)) => {
+                let request = SaveRequest {
+                    account_id: home.account_id.clone(),
+                    calendar_id: home.calendar_id.clone(),
+                    op,
+                    notify_guests,
+                };
+                self.saving = true;
+                cx.emit(EditorEvent::Save(Box::new(request)));
+            }
+            Ok(None) => cx.emit(EditorEvent::Close),
+            Err(problem) => self.problem = Some(problem),
+        }
+        cx.notify();
+    }
+
+    /// A split from this editor stopped half way. Save now sends the same
+    /// request again; what is typed after this is not part of it.
+    pub fn unfinished(&mut self, message: String, cx: &mut Context<Self>) {
+        self.saving = false;
+        self.finish = true;
+        self.problem = Some(format!(
+            "{message} \"Finish saving\" sends the same change again; anything typed since is not part of it."
+        ));
+        cx.notify();
+    }
+
+    /// The unfinished split was dropped: Save builds a new request again.
+    pub fn keep_editing(&mut self, cx: &mut Context<Self>) {
+        self.finish = false;
+        self.problem = None;
+        cx.notify();
+    }
+
     /// The write was refused; the inputs stay as they are.
     pub fn write_failed(&mut self, message: String, cx: &mut Context<Self>) {
         self.saving = false;
@@ -704,12 +914,12 @@ impl EventEditor {
     /// The event changed in Google in a field this edit also changes. The
     /// inputs stay; the next save is compared with `current`, Google's
     /// version, and so puts the typed values over it.
-    pub fn rebase(&mut self, current: Value, cx: &mut Context<Self>) {
+    pub fn rebase(&mut self, current: Existing, cx: &mut Context<Self>) {
         self.saving = false;
-        let Some(existing) = &mut self.existing else {
+        let Some(existing) = &self.existing else {
             return;
         };
-        let parts = changed_parts(&existing.original, &current, self.tz);
+        let parts = changed_parts(&existing.original, &current.original, self.tz);
         self.notice = Some(if parts.is_empty() {
             "This event changed in Google while you were editing. Save again to keep your version."
                 .into()
@@ -719,8 +929,7 @@ impl EventEditor {
                 parts.join(", ")
             )
         });
-        existing.etag = current["etag"].as_str().map(str::to_owned);
-        existing.original = current;
+        self.existing = Some(current);
         cx.notify();
     }
 
@@ -757,7 +966,9 @@ impl EventEditor {
     fn header(&self) -> &'static str {
         match &self.existing {
             None => "New event",
-            Some(existing) if existing.instance.is_some() => "Edit this occurrence",
+            Some(existing) if existing.series.is_none() && existing.instance.is_some() => {
+                "Edit this occurrence"
+            }
             Some(_) => "Edit event",
         }
     }
@@ -769,7 +980,9 @@ impl EventEditor {
             return remarks;
         };
         let raw = &existing.original;
-        if existing.instance.is_some() || raw["recurringEventId"].is_string() {
+        if existing.series.is_some() {
+            remarks.push("Part of a repeating event. Saving asks which events to change.".into());
+        } else if existing.instance.is_some() || raw["recurringEventId"].is_string() {
             remarks
                 .push("Part of a repeating event. Changes apply to this occurrence only.".into());
         }
@@ -794,12 +1007,16 @@ fn label(text: &'static str, cx: &App) -> Div {
         .child(text)
 }
 
-fn section(text: &'static str, cx: &App) -> Div {
+pub(crate) fn section(text: &'static str, cx: &App) -> Div {
     v_flex().gap_1().child(label(text, cx))
 }
 
 /// A small button that is one of several choices.
-fn choice(id: impl Into<ElementId>, text: impl Into<SharedString>, chosen: bool) -> Button {
+pub(crate) fn choice(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    chosen: bool,
+) -> Button {
     Button::new(id)
         .ghost()
         .xsmall()
@@ -832,7 +1049,13 @@ impl Render for EventEditor {
                 Button::new("editor-save")
                     .primary()
                     .small()
-                    .label(if self.saving { "Saving…" } else { "Save" })
+                    .label(if self.saving {
+                        "Saving…"
+                    } else if self.finish {
+                        "Finish saving"
+                    } else {
+                        "Save"
+                    })
                     .tooltip("Save (Ctrl+Enter)")
                     .disabled(self.saving)
                     .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
@@ -1291,13 +1514,14 @@ impl Render for EventEditor {
                 }))
                 .child(Input::new(&self.title))
                 .child(when)
-                .child(
-                    section("Calendar", cx).child(
-                        Select::new(&self.calendar_select)
-                            .small()
-                            .disabled(occurrence || self.calendars.len() < 2),
+                .child(repeat_fields::render(self, self.start_day(cx), cx))
+                .child(section("Calendar", cx).child(
+                    Select::new(&self.calendar_select).small().disabled(
+                        self.calendars.len() < 2
+                            || (occurrence
+                                && self.existing.as_ref().is_some_and(|e| e.series.is_none())),
                     ),
-                )
+                ))
                 .child(section("Colour", cx).child(h_flex().gap_1().flex_wrap().children(swatches)))
                 .child(section("Location", cx).child(Input::new(&self.location).small()))
                 .child(section("Video call", cx).child(meet))

@@ -198,6 +198,29 @@ impl Store {
         Ok(raw.map(|text| serde_json::from_str(&text)).transpose()?)
     }
 
+    /// The rows of a series' occurrences that were changed or deleted on
+    /// their own, as Google sent them, in the order of their original starts.
+    pub fn exception_raws(
+        &self,
+        account_id: &str,
+        calendar_id: &str,
+        series_id: &str,
+    ) -> Result<Vec<serde_json::Value>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT raw_json FROM events
+             WHERE account_id = ?1 AND calendar_id = ?2 AND recurring_event_id = ?3
+             ORDER BY original_start, event_id",
+        )?;
+        let rows = stmt.query_map(params![account_id, calendar_id, series_id], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let mut out = Vec::new();
+        for text in rows {
+            out.push(serde_json::from_str(&text?)?);
+        }
+        Ok(out)
+    }
+
     pub fn event_ids(
         &self,
         account_id: &str,

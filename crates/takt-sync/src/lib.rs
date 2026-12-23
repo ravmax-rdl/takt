@@ -6,6 +6,7 @@ mod runtime;
 
 pub use engine::{AccountEngine, PARALLEL_CALENDARS, SyncError};
 pub use messages::{
-    Command, InstanceOf, SyncEvent, SyncState, WriteError, WriteOp, WriteOutcome, WriteRequest,
+    Command, InstanceOf, Recreate, SyncEvent, SyncState, WriteError, WriteOp, WriteOutcome,
+    WriteRequest,
 };
 pub use runtime::{Intervals, SyncConfig, SyncHandle, start};

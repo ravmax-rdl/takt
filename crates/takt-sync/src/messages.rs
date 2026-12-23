@@ -60,6 +60,34 @@ pub enum WriteOp {
         /// For an occurrence of a series: which series, and its original start.
         instance: Option<InstanceOf>,
     },
+    /// "This and following", and "all events" from a later occurrence moved
+    /// to another day: a new series from one occurrence on, and the old
+    /// series ended before it. Several calls to Google; see the engine.
+    Split {
+        series_id: String,
+        /// The old series' etag when the edit started.
+        etag: Option<String>,
+        /// The old series' new `recurrence`, as `events.patch` takes it.
+        shorten: Value,
+        /// The new series for `events.insert`, with an `id` the sender chose,
+        /// so that sending the same request again finds what the first
+        /// attempt made.
+        body: Value,
+        /// Occurrences changed on their own to make again on the new series,
+        /// in order. Empty unless the split changes neither time, day nor
+        /// rule.
+        recreate: Vec<Recreate>,
+    },
+}
+
+/// One occurrence a split makes again on its new series. Sending it twice
+/// leaves the same result.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Recreate {
+    /// Patch the new series' instance `id` with `patch`.
+    Patch { id: String, patch: Value },
+    /// Delete the new series' instance `id`.
+    Delete { id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +117,12 @@ pub enum WriteError {
     /// The account is signed out, or its sync has not started.
     #[error("this account is not signed in")]
     NotSignedIn,
+    /// A split created the new series but did not finish: the old series was
+    /// not shortened and the new one could not be taken back, or a changed
+    /// occurrence was not made again. Both series exist in Google. Sending
+    /// the same request again finishes it. The text says what is left.
+    #[error("the series was split, but not finished ({0})")]
+    Unfinished(String),
     /// Google refused the write; its own message.
     #[error("{0}")]
     Rejected(String),

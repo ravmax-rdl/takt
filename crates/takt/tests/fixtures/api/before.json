@@ -1,0 +1,1555 @@
+{
+  "events": [
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108956975518\"",
+      "id": "7cgd6dsfks2tid9oduv6248us5",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:15.000Z",
+      "updated": "2026-11-13T07:21:18.487Z",
+      "summary": "S04 rename 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "7cgd6dsfks2tid9oduv6248us5@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108956975518\"",
+      "id": "7cgd6dsfks2tid9oduv6248us5_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:15.000Z",
+      "updated": "2026-11-13T07:21:18.487Z",
+      "summary": "S04 rename 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "7cgd6dsfks2tid9oduv6248us5",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "7cgd6dsfks2tid9oduv6248us5@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108956975518\"",
+      "id": "7cgd6dsfks2tid9oduv6248us5_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:15.000Z",
+      "updated": "2026-11-13T07:21:18.487Z",
+      "summary": "S04 rename 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "7cgd6dsfks2tid9oduv6248us5",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "7cgd6dsfks2tid9oduv6248us5@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108956975518\"",
+      "id": "7cgd6dsfks2tid9oduv6248us5_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:15.000Z",
+      "updated": "2026-11-13T07:21:18.487Z",
+      "summary": "S04 rename 4th, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "7cgd6dsfks2tid9oduv6248us5",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "7cgd6dsfks2tid9oduv6248us5@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108981526526\"",
+      "id": "a6pku7tbboulhmb91hlad4kh4u",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:27.000Z",
+      "updated": "2026-11-13T07:21:30.763Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "a6pku7tbboulhmb91hlad4kh4u@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108981526526\"",
+      "id": "a6pku7tbboulhmb91hlad4kh4u_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:27.000Z",
+      "updated": "2026-11-13T07:21:30.763Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "a6pku7tbboulhmb91hlad4kh4u",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "a6pku7tbboulhmb91hlad4kh4u@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108981526526\"",
+      "id": "a6pku7tbboulhmb91hlad4kh4u_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:27.000Z",
+      "updated": "2026-11-13T07:21:30.763Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "a6pku7tbboulhmb91hlad4kh4u",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "a6pku7tbboulhmb91hlad4kh4u@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108981526526\"",
+      "id": "a6pku7tbboulhmb91hlad4kh4u_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:27.000Z",
+      "updated": "2026-11-13T07:21:30.763Z",
+      "summary": "S07 rule to Tue and Thu from 4th, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "a6pku7tbboulhmb91hlad4kh4u",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "a6pku7tbboulhmb91hlad4kh4u@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108949051038\"",
+      "id": "adham2phokp3dals2urhbmn88u",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:11.000Z",
+      "updated": "2026-11-13T07:21:14.525Z",
+      "summary": "S03 move 3rd to Wednesday, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "adham2phokp3dals2urhbmn88u@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108949051038\"",
+      "id": "adham2phokp3dals2urhbmn88u_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:11.000Z",
+      "updated": "2026-11-13T07:21:14.525Z",
+      "summary": "S03 move 3rd to Wednesday, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "adham2phokp3dals2urhbmn88u",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "adham2phokp3dals2urhbmn88u@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108949051038\"",
+      "id": "adham2phokp3dals2urhbmn88u_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:11.000Z",
+      "updated": "2026-11-13T07:21:14.525Z",
+      "summary": "S03 move 3rd to Wednesday, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "adham2phokp3dals2urhbmn88u",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "adham2phokp3dals2urhbmn88u@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108949051038\"",
+      "id": "adham2phokp3dals2urhbmn88u_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:11.000Z",
+      "updated": "2026-11-13T07:21:14.525Z",
+      "summary": "S03 move 3rd to Wednesday, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "adham2phokp3dals2urhbmn88u",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "adham2phokp3dals2urhbmn88u@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109006031582\"",
+      "id": "c3a3dk5hjhfp6bse5cpcfp3vll",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:35.000Z",
+      "updated": "2026-11-13T07:21:43.015Z",
+      "summary": "S09 rename 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;BYDAY=TU"
+      ],
+      "iCalUID": "c3a3dk5hjhfp6bse5cpcfp3vll@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109006031582\"",
+      "id": "c3a3dk5hjhfp6bse5cpcfp3vll_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:35.000Z",
+      "updated": "2026-11-13T07:21:43.015Z",
+      "summary": "S09 rename 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "c3a3dk5hjhfp6bse5cpcfp3vll",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "c3a3dk5hjhfp6bse5cpcfp3vll@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109006031582\"",
+      "id": "c3a3dk5hjhfp6bse5cpcfp3vll_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:35.000Z",
+      "updated": "2026-11-13T07:21:43.015Z",
+      "summary": "S09 rename 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "c3a3dk5hjhfp6bse5cpcfp3vll",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "c3a3dk5hjhfp6bse5cpcfp3vll@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109006031582\"",
+      "id": "c3a3dk5hjhfp6bse5cpcfp3vll_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:35.000Z",
+      "updated": "2026-11-13T07:21:43.015Z",
+      "summary": "S09 rename 4th, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "c3a3dk5hjhfp6bse5cpcfp3vll",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "c3a3dk5hjhfp6bse5cpcfp3vll@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108973001598\"",
+      "id": "d131hfsomuipa7dqou43rvhnml",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:23.000Z",
+      "updated": "2026-11-13T07:21:26.500Z",
+      "summary": "S06 rule to Tue and Thu, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "d131hfsomuipa7dqou43rvhnml@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108973001598\"",
+      "id": "d131hfsomuipa7dqou43rvhnml_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:23.000Z",
+      "updated": "2026-11-13T07:21:26.500Z",
+      "summary": "S06 rule to Tue and Thu, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "d131hfsomuipa7dqou43rvhnml",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "d131hfsomuipa7dqou43rvhnml@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108973001598\"",
+      "id": "d131hfsomuipa7dqou43rvhnml_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:23.000Z",
+      "updated": "2026-11-13T07:21:26.500Z",
+      "summary": "S06 rule to Tue and Thu, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "d131hfsomuipa7dqou43rvhnml",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "d131hfsomuipa7dqou43rvhnml@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108973001598\"",
+      "id": "d131hfsomuipa7dqou43rvhnml_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:23.000Z",
+      "updated": "2026-11-13T07:21:26.500Z",
+      "summary": "S06 rule to Tue and Thu, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "d131hfsomuipa7dqou43rvhnml",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "d131hfsomuipa7dqou43rvhnml@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109021398526\"",
+      "id": "fre9mq663r7af6hsj1pjge7n7r",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:47.000Z",
+      "updated": "2026-11-13T07:21:50.699Z",
+      "summary": "S11 4th does not repeat, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "fre9mq663r7af6hsj1pjge7n7r@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109021398526\"",
+      "id": "fre9mq663r7af6hsj1pjge7n7r_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:47.000Z",
+      "updated": "2026-11-13T07:21:50.699Z",
+      "summary": "S11 4th does not repeat, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "fre9mq663r7af6hsj1pjge7n7r",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "fre9mq663r7af6hsj1pjge7n7r@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109021398526\"",
+      "id": "fre9mq663r7af6hsj1pjge7n7r_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:47.000Z",
+      "updated": "2026-11-13T07:21:50.699Z",
+      "summary": "S11 4th does not repeat, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "fre9mq663r7af6hsj1pjge7n7r",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "fre9mq663r7af6hsj1pjge7n7r@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109021398526\"",
+      "id": "fre9mq663r7af6hsj1pjge7n7r_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:47.000Z",
+      "updated": "2026-11-13T07:21:50.699Z",
+      "summary": "S11 4th does not repeat, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "fre9mq663r7af6hsj1pjge7n7r",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "fre9mq663r7af6hsj1pjge7n7r@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108988880446\"",
+      "id": "gg8pvv6sjeu2vtrte7hhktnmme",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:31.000Z",
+      "updated": "2026-11-13T07:21:34.440Z",
+      "summary": "S08 delete 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "gg8pvv6sjeu2vtrte7hhktnmme@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108988880446\"",
+      "id": "gg8pvv6sjeu2vtrte7hhktnmme_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:31.000Z",
+      "updated": "2026-11-13T07:21:34.440Z",
+      "summary": "S08 delete 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "gg8pvv6sjeu2vtrte7hhktnmme",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "gg8pvv6sjeu2vtrte7hhktnmme@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108988880446\"",
+      "id": "gg8pvv6sjeu2vtrte7hhktnmme_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:31.000Z",
+      "updated": "2026-11-13T07:21:34.440Z",
+      "summary": "S08 delete 4th, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "gg8pvv6sjeu2vtrte7hhktnmme",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "gg8pvv6sjeu2vtrte7hhktnmme@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108988880446\"",
+      "id": "gg8pvv6sjeu2vtrte7hhktnmme_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:31.000Z",
+      "updated": "2026-11-13T07:21:34.440Z",
+      "summary": "S08 delete 4th, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "gg8pvv6sjeu2vtrte7hhktnmme",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "gg8pvv6sjeu2vtrte7hhktnmme@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108964467774\"",
+      "id": "i2g44bd11vesoq3frlj8hvv1mj",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:19.000Z",
+      "updated": "2026-11-13T07:21:22.233Z",
+      "summary": "S05 move 4th an hour later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "i2g44bd11vesoq3frlj8hvv1mj@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108964467774\"",
+      "id": "i2g44bd11vesoq3frlj8hvv1mj_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:19.000Z",
+      "updated": "2026-11-13T07:21:22.233Z",
+      "summary": "S05 move 4th an hour later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "i2g44bd11vesoq3frlj8hvv1mj",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "i2g44bd11vesoq3frlj8hvv1mj@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108964467774\"",
+      "id": "i2g44bd11vesoq3frlj8hvv1mj_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:19.000Z",
+      "updated": "2026-11-13T07:21:22.233Z",
+      "summary": "S05 move 4th an hour later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "i2g44bd11vesoq3frlj8hvv1mj",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "i2g44bd11vesoq3frlj8hvv1mj@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108964467774\"",
+      "id": "i2g44bd11vesoq3frlj8hvv1mj_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:19.000Z",
+      "updated": "2026-11-13T07:21:22.233Z",
+      "summary": "S05 move 4th an hour later, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "i2g44bd11vesoq3frlj8hvv1mj",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "i2g44bd11vesoq3frlj8hvv1mj@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108933687614\"",
+      "id": "m76p4ajr87rntk9jgjn7c1h3ad",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:03.000Z",
+      "updated": "2026-11-13T07:21:06.843Z",
+      "summary": "S01 rename, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "m76p4ajr87rntk9jgjn7c1h3ad@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108933687614\"",
+      "id": "m76p4ajr87rntk9jgjn7c1h3ad_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:03.000Z",
+      "updated": "2026-11-13T07:21:06.843Z",
+      "summary": "S01 rename, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "m76p4ajr87rntk9jgjn7c1h3ad",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "m76p4ajr87rntk9jgjn7c1h3ad@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108933687614\"",
+      "id": "m76p4ajr87rntk9jgjn7c1h3ad_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:03.000Z",
+      "updated": "2026-11-13T07:21:06.843Z",
+      "summary": "S01 rename, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "m76p4ajr87rntk9jgjn7c1h3ad",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "m76p4ajr87rntk9jgjn7c1h3ad@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108933687614\"",
+      "id": "m76p4ajr87rntk9jgjn7c1h3ad_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:03.000Z",
+      "updated": "2026-11-13T07:21:06.843Z",
+      "summary": "S01 rename, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "m76p4ajr87rntk9jgjn7c1h3ad",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "m76p4ajr87rntk9jgjn7c1h3ad@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109013812062\"",
+      "id": "n6dupi9ga9730as3gcr1qtgevb",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:43.000Z",
+      "updated": "2026-11-13T07:21:46.906Z",
+      "summary": "S10 move 4th a day later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "date": "2027-01-05"
+      },
+      "end": {
+        "date": "2027-01-06"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "n6dupi9ga9730as3gcr1qtgevb@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109012313790\"",
+      "id": "n6dupi9ga9730as3gcr1qtgevb_20270209",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:43.000Z",
+      "updated": "2026-11-13T07:21:46.906Z",
+      "summary": "S10 move 4th a day later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "date": "2027-02-10"
+      },
+      "end": {
+        "date": "2027-02-11"
+      },
+      "recurringEventId": "n6dupi9ga9730as3gcr1qtgevb",
+      "originalStartTime": {
+        "date": "2027-02-09"
+      },
+      "iCalUID": "n6dupi9ga9730as3gcr1qtgevb@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109013812062\"",
+      "id": "n6dupi9ga9730as3gcr1qtgevb_20270216",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:43.000Z",
+      "updated": "2026-11-13T07:21:46.906Z",
+      "summary": "S10 move 4th a day later, this and following",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "date": "2027-02-16"
+      },
+      "end": {
+        "date": "2027-02-17"
+      },
+      "recurringEventId": "n6dupi9ga9730as3gcr1qtgevb",
+      "originalStartTime": {
+        "date": "2027-02-16"
+      },
+      "iCalUID": "n6dupi9ga9730as3gcr1qtgevb@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589109013812062\"",
+      "id": "n6dupi9ga9730as3gcr1qtgevb_20270223",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:43.000Z",
+      "updated": "2026-11-13T07:21:46.906Z",
+      "summary": "S10 move 4th a day later, this and following (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "date": "2027-02-23"
+      },
+      "end": {
+        "date": "2027-02-24"
+      },
+      "recurringEventId": "n6dupi9ga9730as3gcr1qtgevb",
+      "originalStartTime": {
+        "date": "2027-02-23"
+      },
+      "iCalUID": "n6dupi9ga9730as3gcr1qtgevb@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": false
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108941124638\"",
+      "id": "t242m96tgjnu6s3cavoo56msl8",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:07.000Z",
+      "updated": "2026-11-13T07:21:10.562Z",
+      "summary": "S02 move 3rd an hour later, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-01-05T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-01-05T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurrence": [
+        "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"
+      ],
+      "iCalUID": "t242m96tgjnu6s3cavoo56msl8@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108941124638\"",
+      "id": "t242m96tgjnu6s3cavoo56msl8_20270209T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:07.000Z",
+      "updated": "2026-11-13T07:21:10.562Z",
+      "summary": "S02 move 3rd an hour later, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-09T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-09T14:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "t242m96tgjnu6s3cavoo56msl8",
+      "originalStartTime": {
+        "dateTime": "2027-02-09T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "t242m96tgjnu6s3cavoo56msl8@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108941124638\"",
+      "id": "t242m96tgjnu6s3cavoo56msl8_20270216T063000Z",
+      "status": "cancelled",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:07.000Z",
+      "updated": "2026-11-13T07:21:10.562Z",
+      "summary": "S02 move 3rd an hour later, all events",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-16T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "t242m96tgjnu6s3cavoo56msl8",
+      "originalStartTime": {
+        "dateTime": "2027-02-16T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "t242m96tgjnu6s3cavoo56msl8@google.com",
+      "sequence": 1,
+      "reminders": {
+        "useDefault": true
+      }
+    },
+    {
+      "kind": "calendar#event",
+      "etag": "\"3589108941124638\"",
+      "id": "t242m96tgjnu6s3cavoo56msl8_20270223T063000Z",
+      "status": "confirmed",
+      "eventType": "default",
+      "created": "2026-11-13T07:21:07.000Z",
+      "updated": "2026-11-13T07:21:10.562Z",
+      "summary": "S02 move 3rd an hour later, all events (8th, retitled)",
+      "creator": {
+        "email": "person1@example.com"
+      },
+      "organizer": {
+        "email": "person2@example.com",
+        "displayName": "takt-api",
+        "self": true
+      },
+      "start": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "end": {
+        "dateTime": "2027-02-23T13:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "recurringEventId": "t242m96tgjnu6s3cavoo56msl8",
+      "originalStartTime": {
+        "dateTime": "2027-02-23T12:00:00+05:30",
+        "timeZone": "Asia/Colombo"
+      },
+      "iCalUID": "t242m96tgjnu6s3cavoo56msl8@google.com",
+      "sequence": 0,
+      "reminders": {
+        "useDefault": true
+      }
+    }
+  ]
+}
