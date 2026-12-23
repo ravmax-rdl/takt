@@ -9,6 +9,7 @@ mod error;
 mod events;
 mod query;
 mod task_panel;
+mod reminders;
 mod tasks;
 mod types;
 
@@ -19,6 +20,7 @@ use rusqlite::{Connection, OpenFlags};
 use rusqlite_migration::{M, Migrations};
 
 pub use error::StoreError;
+pub use reminders::ReminderSource;
 pub use takt_recur::{Range, When};
 pub use task_panel::{TaskListRow, TaskRow};
 pub use types::*;
