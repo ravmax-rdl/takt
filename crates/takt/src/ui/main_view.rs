@@ -1342,11 +1342,11 @@ mod tests {
     fn k_below_the_first_row_moves_up(cx: &mut TestAppContext) {
         let (_dir, window, view, _commands) = open_with_selected_event(cx);
         let model = cx.read(|cx| view.read(cx).model().clone());
-        // A second event two hours after the first.
+        // A second event after the first.
         {
             let db = cx.read(|cx| model.read(cx).db().to_owned());
             let mut store = takt_store::Store::open(&db).unwrap();
-            let start = Utc::now() + TimeDelta::hours(3);
+            let start = today_at(12);
             let event: Item<EventFields> = Item::from_value(json!({
                 "id": "e2", "summary": "Later",
                 "start": {"dateTime": start.to_rfc3339()},
@@ -1402,7 +1402,7 @@ mod tests {
         {
             let db = cx.read(|cx| model.read(cx).db().to_owned());
             let mut store = takt_store::Store::open(&db).unwrap();
-            let start = Utc::now() + TimeDelta::hours(3);
+            let start = today_at(12);
             let event: Item<EventFields> = Item::from_value(json!({
                 "id": "e2", "summary": "Later",
                 "start": {"dateTime": start.to_rfc3339()},
@@ -1479,14 +1479,21 @@ mod tests {
         assert_eq!(commands.try_recv(), Ok(Command::AddAccount));
     }
 
-    /// Seeds one event an hour from now.
+    /// An hour of today in UTC, the zone the tests show: counting from now
+    /// would put an event on the next day late in the evening.
+    fn today_at(hour: u32) -> chrono::DateTime<Utc> {
+        let today = Utc::now().date_naive();
+        today.and_hms_opt(hour, 0, 0).unwrap().and_utc()
+    }
+
+    /// Seeds one event today at 10:00.
     fn seed_one_event(db: &std::path::Path) {
         let mut store = takt_store::Store::open(db).unwrap();
         store.upsert_account("acc", "me@example.com").unwrap();
         let cal: Item<CalendarListEntry> =
             Item::from_value(json!({"id": "cal", "selected": true})).unwrap();
         store.apply_calendar_list_page("acc", &[cal], None).unwrap();
-        let start = Utc::now() + TimeDelta::hours(1);
+        let start = today_at(10);
         let event: Item<EventFields> = Item::from_value(json!({
             "id": "e", "summary": "Soon",
             "start": {"dateTime": start.to_rfc3339()},
