@@ -117,6 +117,12 @@ pub enum WriteError {
     /// The account is signed out, or its sync has not started.
     #[error("this account is not signed in")]
     NotSignedIn,
+    /// A split created the new series but did not finish: the old series was
+    /// not shortened and the new one could not be taken back, or a changed
+    /// occurrence was not made again. Both series exist in Google. Sending
+    /// the same request again finishes it. The text says what is left.
+    #[error("the series was split, but not finished ({0})")]
+    Unfinished(String),
     /// Google refused the write; its own message.
     #[error("{0}")]
     Rejected(String),

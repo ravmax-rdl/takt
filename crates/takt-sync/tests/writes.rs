@@ -7,7 +7,7 @@ use common::*;
 use serde_json::{Value, json};
 use takt_google::model::{CalendarListEntry, Item};
 use takt_store::When;
-use takt_sync::{InstanceOf, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
+use takt_sync::{InstanceOf, Recreate, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
 use wiremock::matchers::{body_json, body_partial_json, header, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
@@ -464,4 +464,439 @@ async fn a_write_without_a_connection_is_offline() {
         .await;
     assert_eq!(result, Err(WriteError::Offline));
     assert!(ids(&store).is_empty());
+}
+
+// ---- Series ----
+
+const SHORT: &str = "RRULE:FREQ=WEEKLY;UNTIL=20261026T235959Z;BYDAY=TU";
+
+/// A weekly series "s1" at this etag, with this rule.
+fn series(etag: &str, rule: &str) -> Value {
+    let mut value = versioned("s1", etag, "Lunch");
+    value["recurrence"] = json!([rule]);
+    value
+}
+
+fn split_request() -> WriteRequest {
+    let mut body = versioned("new1", "", "Brunch");
+    body.as_object_mut().unwrap().remove("etag");
+    body["recurrence"] = json!(["RRULE:FREQ=WEEKLY;BYDAY=TU"]);
+    request(WriteOp::Split {
+        series_id: "s1".into(),
+        etag: Some("\"1\"".into()),
+        shorten: json!({"recurrence": [SHORT]}),
+        body,
+        recreate: vec![],
+    })
+}
+
+async fn mount_insert(f: &Fake) {
+    Mock::given(method("POST"))
+        .and(path(EVENTS))
+        .and(body_partial_json(
+            json!({"id": "new1", "summary": "Brunch"}),
+        ))
+        .respond_with(ok(series_named("new1", "\"1\"", "Brunch")))
+        .mount(&f.server)
+        .await;
+}
+
+fn series_named(id: &str, etag: &str, summary: &str) -> Value {
+    let mut value = versioned(id, etag, summary);
+    value["recurrence"] = json!(["RRULE:FREQ=WEEKLY;BYDAY=TU"]);
+    value
+}
+
+/// The calendar's event list, as the sync after a series write asks for it.
+async fn mount_list(f: &Fake, items: Value, times: u64) {
+    Mock::given(method("GET"))
+        .and(path(EVENTS))
+        .respond_with(ok(json!({"items": items, "nextSyncToken": "t2"})))
+        .expect(times)
+        .mount(&f.server)
+        .await;
+}
+
+async fn methods(f: &Fake) -> Vec<String> {
+    f.server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.method.to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_split_inserts_then_shortens_then_syncs() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    mount_insert(&f).await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{EVENTS}/s1")))
+        .and(header("if-match", "\"1\""))
+        .and(body_json(json!({"recurrence": [SHORT]})))
+        .respond_with(ok(series("\"2\"", SHORT)))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    mount_list(&f, json!([]), 1).await;
+
+    let outcome = f.engine.write(&split_request()).await.unwrap();
+    assert_eq!(
+        outcome,
+        WriteOutcome {
+            calendar_id: "cal".into(),
+            event_id: "new1".into()
+        }
+    );
+    assert_eq!(methods(&f).await, ["POST", "PATCH", "GET"]);
+    assert_eq!(raw(&f, "cal", "s1").unwrap()["recurrence"], json!([SHORT]));
+    assert_eq!(raw(&f, "cal", "new1").unwrap()["summary"], "Brunch");
+}
+
+/// The first attempt inserted the series and then lost the connection.
+#[tokio::test]
+async fn a_repeated_split_goes_on_from_the_series_it_already_made() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    Mock::given(method("POST"))
+        .and(path(EVENTS))
+        .respond_with(ResponseTemplate::new(409))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{EVENTS}/new1")))
+        .respond_with(ok(series_named("new1", "\"1\"", "Brunch")))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ok(series("\"2\"", SHORT)))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    mount_list(&f, json!([]), 1).await;
+
+    let outcome = f.engine.write(&split_request()).await.unwrap();
+    assert_eq!(outcome.event_id, "new1");
+    assert!(raw(&f, "cal", "new1").is_some());
+}
+
+/// The series changed in Google after the edit started: the new series was
+/// built from an old version, so it is taken back.
+#[tokio::test]
+async fn a_split_of_a_series_changed_elsewhere_is_undone() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    mount_insert(&f).await;
+    Mock::given(method("PATCH"))
+        .respond_with(ResponseTemplate::new(412))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ok(series("\"2\"", "RRULE:FREQ=WEEKLY;BYDAY=WE")))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{EVENTS}/new1")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+
+    let result = f.engine.write(&split_request()).await;
+    assert_eq!(result, Err(WriteError::Conflict));
+    assert!(
+        raw(&f, "cal", "new1").is_none(),
+        "the new series is not kept"
+    );
+    assert_eq!(
+        raw(&f, "cal", "s1").unwrap()["etag"],
+        "\"2\"",
+        "the cache holds Google's version"
+    );
+}
+
+/// The shortening landed on an earlier attempt whose answer was lost.
+#[tokio::test]
+async fn a_split_whose_shortening_already_landed_is_done() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    mount_insert(&f).await;
+    Mock::given(method("PATCH"))
+        .respond_with(ResponseTemplate::new(412))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ok(series("\"2\"", SHORT)))
+        .mount(&f.server)
+        .await;
+    mount_list(&f, json!([]), 1).await;
+
+    f.engine.write(&split_request()).await.unwrap();
+    assert!(!methods(&f).await.contains(&"DELETE".to_owned()));
+    assert!(raw(&f, "cal", "new1").is_some());
+}
+
+#[tokio::test]
+async fn a_split_that_cannot_be_undone_is_unfinished() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    mount_insert(&f).await;
+    Mock::given(method("PATCH"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&f.server)
+        .await;
+
+    let result = f.engine.write(&split_request()).await;
+    assert!(
+        matches!(result, Err(WriteError::Unfinished(_))),
+        "{result:?}"
+    );
+}
+
+/// A failed shortening whose undo works reports the failure itself.
+#[tokio::test]
+async fn a_split_that_fails_and_is_undone_reports_why() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    mount_insert(&f).await;
+    Mock::given(method("PATCH"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+
+    let result = f.engine.write(&split_request()).await;
+    assert!(matches!(result, Err(WriteError::Rejected(_))), "{result:?}");
+    assert!(raw(&f, "cal", "new1").is_none());
+}
+
+/// Google resets occurrences changed on their own when a series changes;
+/// the sync that follows the write brings that into the cache.
+#[tokio::test]
+async fn a_series_update_is_followed_by_a_sync_of_the_calendar() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    Mock::given(method("PATCH"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ok(series("\"2\"", "RRULE:FREQ=WEEKLY;BYDAY=WE")))
+        .mount(&f.server)
+        .await;
+    mount_list(&f, json!([versioned("other", "\"1\"", "From the sync")]), 1).await;
+
+    let op = WriteOp::Update {
+        event_id: "s1".into(),
+        etag: Some("\"1\"".into()),
+        patch: json!({"recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=WE"]}),
+        base: json!({"recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=TU"]}),
+        move_to: None,
+    };
+    f.engine.write(&request(op)).await.unwrap();
+    assert_eq!(methods(&f).await, ["PATCH", "GET"]);
+    assert!(
+        raw(&f, "cal", "other").is_some(),
+        "the sync's page is stored"
+    );
+}
+
+#[tokio::test]
+async fn a_single_event_update_is_not_followed_by_a_sync() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", versioned("e1", "\"1\"", "Lunch"));
+    Mock::given(method("PATCH"))
+        .respond_with(ok(versioned("e1", "\"2\"", "Late lunch")))
+        .mount(&f.server)
+        .await;
+    f.engine
+        .write(&request(update(
+            json!({"summary": "Late lunch"}),
+            json!({"summary": "Lunch"}),
+            "\"1\"",
+        )))
+        .await
+        .unwrap();
+    assert_eq!(methods(&f).await, ["PATCH"]);
+}
+
+#[tokio::test]
+async fn a_failed_sync_after_a_series_write_does_not_fail_the_write() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    Mock::given(method("DELETE"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(EVENTS))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&f.server)
+        .await;
+    let op = WriteOp::Delete {
+        event_id: "s1".into(),
+        instance: None,
+    };
+    f.engine.write(&request(op)).await.unwrap();
+    assert!(raw(&f, "cal", "s1").is_none());
+}
+
+// ---- A split that makes changed occurrences again (A8) ----
+
+const MOVED: &str = "new1_20261109T120000Z";
+const DELETED: &str = "new1_20261116T120000Z";
+
+fn split_with_recreations() -> WriteRequest {
+    let mut request = split_request();
+    if let WriteOp::Split { recreate, .. } = &mut request.op {
+        *recreate = vec![
+            Recreate::Patch {
+                id: MOVED.into(),
+                patch: json!({"summary": "Brunch", "start": {"dateTime": "2026-11-09T13:00:00Z"}}),
+            },
+            Recreate::Delete { id: DELETED.into() },
+        ];
+    }
+    request
+}
+
+async fn mount_shortening(f: &Fake) {
+    Mock::given(method("PATCH"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ok(series("\"2\"", SHORT)))
+        .mount(&f.server)
+        .await;
+}
+
+async fn mount_moved(f: &Fake) {
+    Mock::given(method("PATCH"))
+        .and(path(format!("{EVENTS}/{MOVED}")))
+        .and(body_partial_json(json!({"summary": "Brunch"})))
+        .respond_with(ok(versioned(MOVED, "\"1\"", "Brunch")))
+        .mount(&f.server)
+        .await;
+}
+
+#[tokio::test]
+async fn a_split_makes_the_changed_occurrences_again_in_order() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    mount_insert(&f).await;
+    mount_shortening(&f).await;
+    mount_moved(&f).await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{EVENTS}/{DELETED}")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&f.server)
+        .await;
+    mount_list(&f, json!([]), 1).await;
+
+    f.engine.write(&split_with_recreations()).await.unwrap();
+    assert_eq!(
+        methods(&f).await,
+        ["POST", "PATCH", "PATCH", "DELETE", "GET"],
+        "insert, shorten, then each occurrence, then the sync"
+    );
+    let requests = f.server.received_requests().await.unwrap();
+    let patch = &requests[2];
+    assert!(
+        patch.headers.get("if-match").is_none(),
+        "a re-created occurrence is not guarded by an etag"
+    );
+}
+
+#[tokio::test]
+async fn an_occurrence_already_deleted_counts_as_made_again() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    mount_insert(&f).await;
+    mount_shortening(&f).await;
+    mount_moved(&f).await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(410))
+        .mount(&f.server)
+        .await;
+    mount_list(&f, json!([]), 1).await;
+    f.engine.write(&split_with_recreations()).await.unwrap();
+}
+
+/// Both series are right, and one occurrence is not made again yet. Sending
+/// the request again finds the new series (409), finds the old one already
+/// shortened (412) and makes the occurrences again.
+#[tokio::test]
+async fn a_re_creation_that_fails_is_unfinished_and_sending_again_finishes_it() {
+    let f = fake_with_calendars().await;
+    seed(&f, "cal", series("\"1\"", "RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    // The first attempt inserts; the second finds it.
+    Mock::given(method("POST"))
+        .and(path(EVENTS))
+        .respond_with(ok(series_named("new1", "\"1\"", "Brunch")))
+        .up_to_n_times(1)
+        .mount(&f.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(EVENTS))
+        .respond_with(ResponseTemplate::new(409))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{EVENTS}/new1")))
+        .respond_with(ok(series_named("new1", "\"1\"", "Brunch")))
+        .mount(&f.server)
+        .await;
+    // The shortening lands once; after that Google's etag no longer matches.
+    Mock::given(method("PATCH"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ok(series("\"2\"", SHORT)))
+        .up_to_n_times(1)
+        .mount(&f.server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ResponseTemplate::new(412))
+        .mount(&f.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{EVENTS}/s1")))
+        .respond_with(ok(series("\"2\"", SHORT)))
+        .mount(&f.server)
+        .await;
+    // The first re-creation fails, then works.
+    Mock::given(method("PATCH"))
+        .and(path(format!("{EVENTS}/{MOVED}")))
+        .respond_with(ResponseTemplate::new(500))
+        .up_to_n_times(1)
+        .mount(&f.server)
+        .await;
+    mount_moved(&f).await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{EVENTS}/{DELETED}")))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&f.server)
+        .await;
+    mount_list(&f, json!([]), 1).await;
+
+    let first = f.engine.write(&split_with_recreations()).await;
+    assert!(matches!(first, Err(WriteError::Unfinished(_))), "{first:?}");
+    assert!(
+        !methods(&f).await.contains(&"DELETE".to_owned()),
+        "the failure stops the rest"
+    );
+
+    let again = f.engine.write(&split_with_recreations()).await.unwrap();
+    assert_eq!(again.event_id, "new1");
+    assert!(methods(&f).await.contains(&"DELETE".to_owned()));
 }
