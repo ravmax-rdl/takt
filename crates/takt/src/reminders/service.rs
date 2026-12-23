@@ -18,6 +18,7 @@ use crate::clock;
 use super::Ledger;
 use super::scheduler::{EventRef, Reminder, Scheduler, plan};
 use super::text::toast_text;
+use crate::clock;
 
 /// How often the scheduler looks at the clock. A reminder is at most this late.
 const TICK: Duration = Duration::from_secs(15);
