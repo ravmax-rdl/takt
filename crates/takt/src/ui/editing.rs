@@ -18,6 +18,7 @@ use takt_store::{CalendarRow, ColorPalette, Store, StoreError, When};
 use takt_sync::{Command, InstanceOf, WriteError, WriteOp, WriteOutcome, WriteRequest};
 
 use crate::agenda::{AgendaRow, DEFAULT_COLOR, RowKey, parse_hex};
+use crate::clock;
 use crate::draft::{
     DraftTime, EventDraft, base_of, exception_raw, has_guests_to_notify, local_instant,
     occurrence_raw,
@@ -637,7 +638,7 @@ impl MainView {
                 };
             }
             let start = if day == today {
-                next_half_hour(Utc::now().with_timezone(&tz).naive_local())
+                next_half_hour(clock::now().with_timezone(&tz).naive_local())
             } else {
                 day.and_time(NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default())
             };

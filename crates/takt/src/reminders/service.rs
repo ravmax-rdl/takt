@@ -13,6 +13,7 @@ use gpui_kit::{App, SystemNotification, SystemNotificationAction, Task};
 use takt_store::{Range, Store};
 
 use crate::calls::{Call, find_call};
+use crate::clock;
 
 use super::Ledger;
 use super::scheduler::{EventRef, Reminder, Scheduler, plan};
@@ -149,7 +150,7 @@ pub fn start(cx: &mut App, options: ServiceOptions) -> Task<()> {
         let mut last_version: Option<i64> = None;
         let mut last_plan: Option<DateTime<Utc>> = None;
         loop {
-            let now = Utc::now();
+            let now = clock::now();
             if watcher.is_none() {
                 watcher = Store::open_read_only(&db_file).ok();
             }
@@ -172,7 +173,7 @@ pub fn start(cx: &mut App, options: ServiceOptions) -> Task<()> {
                 }
             }
 
-            let due = scheduler.take_due(Utc::now());
+            let due = scheduler.take_due(clock::now());
             if !due.is_empty() {
                 // Remember before showing: a crash in between loses a
                 // notification rather than repeating it forever.
@@ -205,7 +206,7 @@ fn show(
     shown: &RefCell<HashMap<String, Reveal>>,
     cx: &mut App,
 ) {
-    let text = toast_text(reminder, Utc::now(), tz, use_24h);
+    let text = toast_text(reminder, clock::now(), tz, use_24h);
     let tag = reminder.key.clone();
     shown.borrow_mut().insert(
         tag.clone(),

@@ -4,17 +4,17 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use chrono::Utc;
 use gpui_kit::TestAppContext;
 use gpui_kit::component::WindowExt as _;
 use serde_json::json;
 use takt_sync::{WriteError, WriteOp, WriteOutcome};
 
+use crate::clock;
 use crate::ui::editing_tests::{Rig, lunch, patch_of};
 use crate::view::ViewKind;
 
 fn today() -> chrono::NaiveDate {
-    Utc::now().date_naive()
+    clock::now().date_naive()
 }
 
 /// How many notifications are on screen.

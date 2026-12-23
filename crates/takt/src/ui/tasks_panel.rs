@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use async_channel::Sender;
-use chrono::Utc;
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
@@ -18,6 +17,7 @@ use gpui_kit::*;
 use takt_store::Store;
 use takt_sync::{Command, TaskOp, TaskWriteRequest, WriteError, WriteOutcome};
 
+use crate::clock;
 use crate::tasks::{
     PanelList, PanelTask, Place, Shift, TaskRef, build_panel, completion_patch, create_body,
     edit_patch, read_due,
@@ -215,7 +215,7 @@ impl TasksPanel {
         let (db, tz) = (self.db.clone(), self.tz);
         let job = cx.background_spawn(async move {
             let store = Store::open_read_only(&db)?;
-            let today = Utc::now().with_timezone(&tz).date_naive();
+            let today = clock::now().with_timezone(&tz).date_naive();
             Ok::<_, takt_store::StoreError>(build_panel(
                 &store.task_lists()?,
                 &store.tasks_all()?,
@@ -379,7 +379,7 @@ impl TasksPanel {
         if title.is_empty() {
             return;
         }
-        let today = Utc::now().with_timezone(&self.tz).date_naive();
+        let today = clock::now().with_timezone(&self.tz).date_naive();
         let due_text = self.add_due.read(cx).value().to_string();
         let due = match read_due(&due_text, today) {
             Ok(due) => due,
@@ -591,7 +591,7 @@ impl TasksPanel {
             return;
         }
         let notes = form.notes.read(cx).value().trim_end().to_owned();
-        let today = Utc::now().with_timezone(&self.tz).date_naive();
+        let today = clock::now().with_timezone(&self.tz).date_naive();
         let due = match read_due(&form.due.read(cx).value(), today) {
             Ok(due) => due,
             Err(message) => {

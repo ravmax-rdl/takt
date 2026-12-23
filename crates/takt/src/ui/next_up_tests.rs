@@ -3,11 +3,12 @@
 
 use std::time::Duration;
 
-use chrono::{TimeDelta, Utc};
+use chrono::TimeDelta;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{SharedString, TestAppContext};
 use serde_json::{Value, json};
 
+use crate::clock;
 use crate::ui::detail_panel::DetailContent;
 use crate::ui::editing_tests::{Rig, lunch};
 use crate::ui::up_next::OPENED;
@@ -17,7 +18,7 @@ const ZOOM: &str = "https://us02web.zoom.us/j/81234567890?pwd=abc&from=addon";
 const MEET: &str = "https://meet.google.com/abc-defg-hij";
 
 fn today() -> chrono::NaiveDate {
-    Utc::now().date_naive()
+    clock::now().date_naive()
 }
 
 /// Lunch with a Zoom link in its (HTML) description.
@@ -41,7 +42,7 @@ fn plain() -> Value {
 
 /// An event with a Meet call that starts `minutes` from now (negative: began).
 fn meet_in(minutes: i64, length: i64) -> Value {
-    let start = Utc::now() + TimeDelta::minutes(minutes);
+    let start = clock::now() + TimeDelta::minutes(minutes);
     json!({
         "id": "standup", "etag": "\"1\"", "summary": "Standup",
         "start": {"dateTime": start.to_rfc3339()},
@@ -172,7 +173,7 @@ fn the_pill_has_no_join_button_while_the_call_is_far_off(cx: &mut TestAppContext
     cx.run_until_parked();
     rig.frame(cx);
     // The pill is drawn, but its button waits for the last ten minutes.
-    let now = Utc::now();
+    let now = clock::now();
     let data = cx.read(|cx| rig.view.read(cx).up_next_data().clone());
     let focus = crate::next_up::focus(&data.events, now).expect("something is next");
     assert!(focus.joinable(now).is_none());
@@ -187,8 +188,8 @@ fn i_opens_the_card_and_arrows_and_enter_open_an_event(cx: &mut TestAppContext) 
             meet_in(20, 30),
             json!({
                 "id": "later", "etag": "\"1\"", "summary": "Retro",
-                "start": {"dateTime": (Utc::now() + TimeDelta::minutes(120)).to_rfc3339()},
-                "end": {"dateTime": (Utc::now() + TimeDelta::minutes(150)).to_rfc3339()}
+                "start": {"dateTime": (clock::now() + TimeDelta::minutes(120)).to_rfc3339()},
+                "end": {"dateTime": (clock::now() + TimeDelta::minutes(150)).to_rfc3339()}
             }),
         ],
         cx,

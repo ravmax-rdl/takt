@@ -10,7 +10,6 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use chrono::Utc;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
@@ -18,6 +17,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::calls::{Call, find_call};
+use crate::clock;
 use crate::keys::{
     JoinCall, OpenUpNext, UP_NEXT_CONTEXT, UpNextClose, UpNextNext, UpNextOpen, UpNextPrevious,
 };
@@ -108,7 +108,7 @@ impl MainView {
         let (db, tz) = (model.db().to_path_buf(), model.tz);
         self.up_next.generation += 1;
         let generation = self.up_next.generation;
-        let read = cx.background_spawn(async move { next_up::read(&db, Utc::now(), tz) });
+        let read = cx.background_spawn(async move { next_up::read(&db, clock::now(), tz) });
         self.up_next.reading = Some(cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |view, cx| {
@@ -144,7 +144,7 @@ impl MainView {
     /// The tray's tooltip and menu follow what is next.
     fn tell_the_tray(&self, cx: &mut Context<Self>) {
         let tz = self.model.read(cx).tz;
-        let next = next_up::tray_next(&self.up_next.data, Utc::now(), tz);
+        let next = next_up::tray_next(&self.up_next.data, clock::now(), tz);
         crate::shell::set_next(cx, next);
     }
 
@@ -203,7 +203,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match next_up::call_to_join(&self.up_next.data.events, Utc::now()) {
+        match next_up::call_to_join(&self.up_next.data.events, clock::now()) {
             Some(other) => {
                 let call = other.call.clone();
                 let message = format!("{} has no call. Joining {}.", event.title, other.title);
@@ -218,7 +218,7 @@ impl MainView {
 
     /// Joins the call of the event on now, else the next one with a call.
     pub(crate) fn join_next_call(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let call = next_up::call_to_join(&self.up_next.data.events, Utc::now())
+        let call = next_up::call_to_join(&self.up_next.data.events, clock::now())
             .and_then(|event| event.call.clone());
         match call {
             Some(call) => self.open_call(&call, cx),
@@ -229,7 +229,7 @@ impl MainView {
     /// Opens the event the pill is about, in its day, with its details.
     pub(crate) fn open_up_next_event(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tz = self.model.read(cx).tz;
-        let Some(focus) = next_up::focus(&self.up_next.data.events, Utc::now()) else {
+        let Some(focus) = next_up::focus(&self.up_next.data.events, clock::now()) else {
             return;
         };
         let (key, date) = (focus.event.key(), focus.event.date(tz));
@@ -241,7 +241,7 @@ impl MainView {
 
     fn glance(&self, cx: &App) -> Glance {
         let tz = self.model.read(cx).tz;
-        next_up::glance(&self.up_next.data, Utc::now(), tz)
+        next_up::glance(&self.up_next.data, clock::now(), tz)
     }
 
     pub(super) fn toggle_up_next(
@@ -626,7 +626,7 @@ pub(super) fn pill(
     cx: &App,
 ) -> Option<AnyElement> {
     let up = &main.up_next;
-    let now = Utc::now();
+    let now = clock::now();
     let focus = next_up::focus(&up.data.events, now).filter(|_| room >= MIN_PILL_ROOM);
     let Some(focus) = focus else {
         up.pill_area.set(None);
