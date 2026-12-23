@@ -392,6 +392,14 @@ fn token_error(status: u16, body: &str) -> GoogleError {
     }
 }
 
+/// When a token that lasts `lifetime` stops working. Google's last an hour; a
+/// huge value in a reply must not overflow `Instant`, which panics.
+fn expires_at(lifetime: Duration) -> Instant {
+    Instant::now() + lifetime.min(MAX_TOKEN_LIFETIME)
+}
+
+const MAX_TOKEN_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+
 #[derive(Deserialize)]
 struct RefreshResponse {
     access_token: String,
@@ -435,7 +443,7 @@ impl Auth {
 
     /// Seeds the cache, e.g. with the access token a sign-in just returned.
     pub fn with_access_token(mut self, token: impl Into<String>, expires_in: Duration) -> Self {
-        *self.cache.get_mut() = Some((token.into(), Instant::now() + expires_in));
+        *self.cache.get_mut() = Some((token.into(), expires_at(expires_in)));
         self
     }
 
@@ -478,7 +486,7 @@ impl Auth {
             serde_json::from_str(&body).map_err(|e| GoogleError::Decode(e.to_string()))?;
         *cache = Some((
             fresh.access_token.clone(),
-            Instant::now() + Duration::from_secs(fresh.expires_in),
+            expires_at(Duration::from_secs(fresh.expires_in)),
         ));
         Ok(fresh.access_token)
     }
@@ -487,6 +495,25 @@ impl Auth {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_enormous_lifetime_does_not_overflow() {
+        let auth = Auth::new(
+            reqwest::Client::new(),
+            Url::parse("http://127.0.0.1:1/token").unwrap(),
+            OAuthClient {
+                client_id: "id".into(),
+                client_secret: "secret".into(),
+            },
+            "refresh",
+        )
+        .with_access_token("token", Duration::MAX);
+        let token = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(auth.access_token(false));
+        assert_eq!(token.unwrap(), "token");
+    }
 
     #[test]
     fn required_scopes_are_requested() {
