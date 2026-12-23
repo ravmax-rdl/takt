@@ -5,6 +5,7 @@ mod auth;
 mod client;
 mod error;
 pub mod model;
+mod task_writes;
 mod token_store;
 
 pub use api::{SendUpdates, new_event_id};

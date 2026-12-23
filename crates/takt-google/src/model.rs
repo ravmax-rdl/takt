@@ -159,6 +159,7 @@ pub struct TaskListFields {
 pub struct TaskFields {
     pub id: String,
     pub title: Option<String>,
+    pub notes: Option<String>,
     pub status: Option<String>,
     pub due: Option<DateTime<FixedOffset>>,
     pub parent: Option<String>,
