@@ -5,7 +5,7 @@ Status: implemented on `feat/insights`, from `feat/interface`.
 
 ## What it does
 
-`Shift+I`, the chart button in the bar, or "Insights" in the palette opens a side panel (one at a time with the editor and the tasks). It shows the day, week or month the calendar shows, and `j`/`k` move it. From the top: the total with its difference to the usual; a thin stacked bar per day coloured by calendar; hours by calendar; meetings, own time and free time in the working hours; the longest stretch without a meeting and how many are 90 minutes or more; the five titles with the most time; and a year of squares shaded by busy hours. Everything comes from the local cache.
+`Shift+I`, the chart button in the bar, or "Insights" in the palette opens a side panel (one at a time with the editor and the tasks). It shows the day, week or month the calendar shows (the week around the selected day in the agenda), and `j`/`k` move it. From the top: the total with its difference to the usual; a thin stacked bar per day coloured by calendar; hours by calendar; meetings, own time and free time in the working hours; the longest stretch without a meeting and how many are 90 minutes or more; the five titles with the most time; and a year of squares shaded by busy hours. Everything comes from the local cache.
 
 ## How it is built
 

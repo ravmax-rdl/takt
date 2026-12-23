@@ -151,7 +151,11 @@ Tasks with a date show on the day, week and month views with a round checkbox. A
 
 ### Insights
 
-`Shift+I`, the chart button in the title bar, or "Insights" in the palette opens where the time goes, beside the calendar. It shows what the calendar shows (a day, a week or a month, and `j` / `k` move it) and is worked out from the local cache, so nothing leaves your machine. From the top:
+`Shift+I`, the chart button in the title bar, or "Insights" in the palette opens where the time goes, beside the calendar. It shows what the calendar shows (a day, a week or a month; in the agenda, the week around the selected day; `j` / `k` move it) and is worked out from the local cache, so nothing leaves your machine.
+
+![Insights, dark](docs/images/insights-dark.png)
+
+From the top:
 
 - The total time planned, with how far it is from the usual: the average of the four periods before (weeks that had no events are left out).
 - A thin stacked bar for each day, coloured by calendar. Point at a day for its hours; click to go there.
