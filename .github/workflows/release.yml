@@ -1,0 +1,74 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds takt for each system and puts the archives
+# on a draft release. Publishing the draft stays a manual step.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install GPUI's system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
+            libwayland-dev libfontconfig-dev libvulkan-dev
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build --release --locked -p takt
+      - name: Pack
+        run: |
+          name="takt-${{ matrix.name }}"
+          mkdir "$name"
+          cp README.md "$name/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/takt.exe "$name/"
+            7z a "$name.zip" "$name"
+          else
+            cp target/release/takt "$name/"
+            tar czf "$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: takt-${{ matrix.name }}
+          path: takt-${{ matrix.name }}.*
+          if-no-files-found: error
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" takt-*
+          --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "takt $GITHUB_REF_NAME"
