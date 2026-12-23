@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use chrono_tz::Tz;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::*;
@@ -20,10 +21,10 @@ use crate::tracked::{Target, entry_for_task, target_for};
 use crate::ui::controls::{floating_card, ghost_button, icon, primary_button};
 use crate::ui::editing::EventRef;
 use crate::ui::main_view::MainView;
+use crate::ui::theme::{TextStyles as _, tokens};
 use crate::ui::timer_pill::TimerPill;
 use crate::ui::timesheet::Timesheet;
 use crate::ui::tracker::{Changed, Tracker, settings};
-use crate::ui::theme::{TextStyles as _, tokens};
 use crate::view::ViewKind;
 
 /// Writes of events made from tracked time use IDs from here up, so they
@@ -95,12 +96,7 @@ pub(super) struct TimeUi {
 }
 
 impl TimeUi {
-    pub fn new(
-        db: &Path,
-        tz: Tz,
-        window: &mut Window,
-        cx: &mut Context<MainView>,
-    ) -> Self {
+    pub fn new(db: &Path, tz: Tz, window: &mut Window, cx: &mut Context<MainView>) -> Self {
         let options = settings(cx);
         let path = db.with_file_name(takt_time::FILE_NAME);
         let tracker = cx.new(|_| Tracker::new(&path, options, tz));
@@ -158,6 +154,16 @@ impl MainView {
     /// The entry that runs, if one does.
     pub fn running_entry(&self, cx: &App) -> Option<Entry> {
         self.time.tracker.read(cx).running.clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn time_pill(&self) -> &Entity<TimerPill> {
+        &self.time.pill
+    }
+
+    #[cfg(test)]
+    pub(super) fn timesheet(&self) -> &Entity<Timesheet> {
+        &self.time.sheet
     }
 
     pub fn timesheet_open(&self) -> bool {
@@ -320,7 +326,11 @@ impl MainView {
     }
 
     /// Tracks the task whose details are open.
-    pub(crate) fn start_timer_for_shown_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn start_timer_for_shown_task(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let (Some(key), Some(crate::ui::detail_panel::DetailContent::Task { title, .. })) =
             (&self.detail_key, &self.detail)
             && let Some(task) = TaskRef::from_key(key)
@@ -372,8 +382,10 @@ impl MainView {
         if let Some(event) = self.target_event(cx) {
             return Some(TimerTarget::Event(event));
         }
-        if let (Some(RowKey::Task { .. }), Some(crate::ui::detail_panel::DetailContent::Task { title, .. })) =
-            (&self.detail_key, &self.detail)
+        if let (
+            Some(RowKey::Task { .. }),
+            Some(crate::ui::detail_panel::DetailContent::Task { title, .. }),
+        ) = (&self.detail_key, &self.detail)
         {
             let task = TaskRef::from_key(self.detail_key.as_ref()?)?;
             return Some(TimerTarget::Task(task, title.clone()));
@@ -466,7 +478,9 @@ impl MainView {
         if open {
             // One panel at a time on this side.
             self.tasks_open = false;
-            self.time.sheet.update(cx, |sheet, cx| sheet.opened(window, cx));
+            self.time
+                .sheet
+                .update(cx, |sheet, cx| sheet.opened(window, cx));
         } else {
             self.focus_view(window, cx);
         }
@@ -502,6 +516,11 @@ impl MainView {
 
     // ---- What happens while it runs ----
 
+    /// The window is new: a timer left running from before is watched again.
+    pub(super) fn resume_time(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_time_changed(window, cx);
+    }
+
     /// Something about the tracked time changed.
     fn on_time_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let running = self.running_entry(cx);
@@ -529,7 +548,7 @@ impl MainView {
                             .await;
                         looks += 1;
                         let go = this.update_in(cx, |view, _, cx| {
-                            view.watch_timer(looks % LOOKS_PER_MINUTE == 0, cx)
+                            view.watch_timer(looks.is_multiple_of(LOOKS_PER_MINUTE), cx)
                         });
                         if !go.unwrap_or(false) {
                             break;
@@ -567,7 +586,12 @@ impl MainView {
     }
 
     /// Feeds the idle watch. Public for the tests, which cannot move a mouse.
-    pub(crate) fn idle_sample(&mut self, now: DateTime<Utc>, idle: TimeDelta, cx: &mut Context<Self>) {
+    pub(crate) fn idle_sample(
+        &mut self,
+        now: DateTime<Utc>,
+        idle: TimeDelta,
+        cx: &mut Context<Self>,
+    ) {
         let Some(away) = self.time.idle.sample(now, idle) else {
             return;
         };
@@ -578,7 +602,7 @@ impl MainView {
     }
 
     /// The tray's tooltip and menu say what runs.
-    fn update_tray_timer(&self, cx: &mut Context<Self>) {
+    pub(crate) fn update_tray_timer(&self, cx: &mut Context<Self>) {
         let running = self.running_entry(cx);
         let text = match &running {
             Some(entry) => {
@@ -605,9 +629,8 @@ impl MainView {
         let running = self.running_entry(cx)?;
         let tz = self.model.read(cx).tz;
         let use_24h = self.model.read(cx).snapshot.use_24h;
-        let clock = |t: DateTime<Utc>| {
-            crate::entry::format_time(t.with_timezone(&tz).time(), use_24h)
-        };
+        let clock =
+            |t: DateTime<Utc>| crate::entry::format_time(t.with_timezone(&tz).time(), use_24h);
         let now = Utc::now();
         let (from, to) = match away {
             AwayPrompt::Idle(a) => (a.from, a.to),
@@ -615,7 +638,9 @@ impl MainView {
         };
         let length = format_minutes((to - from).num_minutes());
         let text = match away {
-            AwayPrompt::Idle(_) => format!("You were away {length} ({}–{}).", clock(from), clock(to)),
+            AwayPrompt::Idle(_) => {
+                format!("You were away {length} ({}–{}).", clock(from), clock(to))
+            }
             AwayPrompt::Closed { .. } => {
                 format!("takt was closed for {length}, since {}.", clock(from))
             }
@@ -639,10 +664,11 @@ impl MainView {
                     h_flex()
                         .gap(px(8.))
                         .items_start()
-                        .child(div().pt(px(2.)).child(icon(
-                            gpui_kit::assets::IconName::Clock,
-                            t.text_tertiary,
-                        )))
+                        .child(
+                            div()
+                                .pt(px(2.))
+                                .child(icon(gpui_kit::assets::IconName::Clock, t.text_tertiary)),
+                        )
                         .child(
                             gpui_kit::component::v_flex()
                                 .flex_1()
@@ -683,6 +709,7 @@ impl MainView {
                                 })),
                         ),
                 )
+                .test_support()
                 .into_any_element(),
         )
     }

@@ -221,7 +221,9 @@ impl MainView {
                 }
                 self.time
                     .tracker
-                    .update(cx, |tracker, cx| tracker.insert_finished(new, start, end, cx))
+                    .update(cx, |tracker, cx| {
+                        tracker.insert_finished(new, start, end, cx)
+                    })
                     .map(|entry| Some(entry.id))
             }
         };
@@ -239,7 +241,11 @@ impl MainView {
 
     /// Delete, with a block of tracked time selected in the compare view: the
     /// first press asks, the second deletes. False when this is not for it.
-    pub(super) fn delete_selected_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn delete_selected_entry(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(id) = self.time.selected else {
             return false;
         };
@@ -285,8 +291,9 @@ impl MainView {
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture {
                         let pressed = event.pressed_button == Some(MouseButton::Left);
-                        let _ = moving
-                            .update(cx, |view, cx| view.entry_drag_to(event.position, pressed, cx));
+                        let _ = moving.update(cx, |view, cx| {
+                            view.entry_drag_to(event.position, pressed, cx)
+                        });
                     }
                 });
                 window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {

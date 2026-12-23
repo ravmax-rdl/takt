@@ -286,7 +286,10 @@ mod tests {
         assert_eq!(target_for(&own, &choices).unwrap().calendar_id, "cal");
         let mut elsewhere = own.clone();
         elsewhere.calendar_id = Some("read-only".into());
-        assert_eq!(target_for(&elsewhere, &choices).unwrap().calendar_id, "main");
+        assert_eq!(
+            target_for(&elsewhere, &choices).unwrap().calendar_id,
+            "main"
+        );
         let mut none = own;
         none.account_id = None;
         none.calendar_id = None;
@@ -331,7 +334,11 @@ mod tests {
             color: None,
             last: at(9, 0),
         };
-        let all = [recent("Write the report"), recent("Email Sam"), recent("Review")];
+        let all = [
+            recent("Write the report"),
+            recent("Email Sam"),
+            recent("Review"),
+        ];
         let found = matching_recent(&all, "re");
         assert_eq!(
             found.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),

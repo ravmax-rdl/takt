@@ -19,6 +19,7 @@ use takt_time::{
 
 use crate::agenda::{DEFAULT_COLOR, title_of};
 use crate::entry::{format_minutes, format_time};
+use crate::keys::{TIMESHEET_CONTEXT, TIMESHEET_EDIT_CONTEXT};
 use crate::tracked::{entry_for_event, without_tracking};
 use crate::ui::controls::{
     PANEL_HEADER_HEIGHT, ghost_button, icon, icon_button, primary_button, segment, segmented,
@@ -32,9 +33,6 @@ use crate::ui::tracker::{Changed, Tracker};
 
 pub const PANEL_WIDTH: f32 = 380.;
 const INSET: f32 = 16.;
-
-/// Key context of the panel. Only Escape is bound in it: it holds inputs.
-pub const TIMESHEET_CONTEXT: &str = "Timesheet";
 
 pub enum TimesheetEvent {
     /// Escape or the close button: the owner hides the panel.
@@ -72,7 +70,7 @@ pub fn period_label(scope: Scope, from: NaiveDate, to: NaiveDate, today: NaiveDa
             _ => from.format("%a %-d %b").to_string(),
         },
         Scope::Week if (from..to).contains(&today) => "This week".into(),
-        Scope::Week if (from - today).num_days() == -7 => "Last week".into(),
+        Scope::Week if (from..to).contains(&(today - TimeDelta::days(7))) => "Last week".into(),
         Scope::Week => {
             if from.month() == last.month() {
                 format!("{} – {}", from.format("%-d"), last.format("%-d %b"))
@@ -152,20 +150,56 @@ impl Timesheet {
         }
     }
 
+    /// What the period adds up to, in seconds.
+    #[cfg(test)]
+    pub fn total_seconds(&self, cx: &App) -> i64 {
+        let (from, to) = self.instants_for_tests(cx);
+        let entries = self.tracker.read(cx).query(from, to);
+        total(&entries, from, to, Utc::now())
+    }
+
+    #[cfg(test)]
+    fn instants_for_tests(&self, cx: &App) -> (DateTime<Utc>, DateTime<Utc>) {
+        let (from, to) = self.range(cx);
+        (day_start(from, self.tz), day_start(to, self.tz))
+    }
+
+    #[cfg(test)]
+    pub fn is_editing(&self) -> bool {
+        self.edit.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn edited_title(&self, cx: &App) -> Option<String> {
+        let edit = self.edit.as_ref()?;
+        Some(edit.form.title.read(cx).value().to_string())
+    }
+
+    /// Replaces the title of the entry being changed.
+    #[cfg(test)]
+    pub fn set_edited_title(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(edit) = &self.edit {
+            edit.form
+                .title
+                .update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+    }
+
     /// The panel was opened: today, and nothing half done.
     pub fn opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.anchor = Utc::now().with_timezone(&self.tz).date_naive();
         self.edit = None;
         self.confirm_all = false;
         self.fill = None;
-        self.focus.focus(window, cx);
+        // The keyboard stays where it was: the calendar's keys go on working.
+        let _ = window;
         cx.notify();
     }
 
     fn week_start(&self, cx: &App) -> Weekday {
-        self.main
-            .upgrade()
-            .map_or(Weekday::Mon, |main| main.read(cx).model().read(cx).week_start())
+        self.main.upgrade().map_or(Weekday::Mon, |main| {
+            main.read(cx).model().read(cx).week_start()
+        })
     }
 
     fn range(&self, cx: &App) -> (NaiveDate, NaiveDate) {
@@ -224,7 +258,8 @@ impl Timesheet {
                     .iter()
                     .find(|c| c.account_id == o.account_id && c.calendar_id == o.calendar_id)
                     .map_or(DEFAULT_COLOR, |c| c.color);
-                let clock = |t: DateTime<Utc>| format_time(t.with_timezone(&self.tz).time(), use_24h);
+                let clock =
+                    |t: DateTime<Utc>| format_time(t.with_timezone(&self.tz).time(), use_24h);
                 FillRow {
                     title: title_of(o),
                     color,
@@ -271,7 +306,11 @@ impl Timesheet {
             }
         }
         if let Some(message) = failed {
-            self.show_problem(format!("Not all of them were tracked: {message}"), window, cx);
+            self.show_problem(
+                format!("Not all of them were tracked: {message}"),
+                window,
+                cx,
+            );
         }
     }
 
@@ -335,7 +374,10 @@ impl Timesheet {
                 return;
             }
         };
-        match self.tracker.update(cx, |tracker, cx| tracker.update(&entry, cx)) {
+        match self
+            .tracker
+            .update(cx, |tracker, cx| tracker.update(&entry, cx))
+        {
             Ok(_) => self.stop_edit(window, cx),
             Err(message) => {
                 if let Some(edit) = &mut self.edit {
@@ -343,6 +385,15 @@ impl Timesheet {
                 }
                 cx.notify();
             }
+        }
+    }
+
+    /// Escape closes what is half done, then the panel.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.edit.is_some() {
+            self.stop_edit(window, cx);
+        } else {
+            cx.emit(TimesheetEvent::Close);
         }
     }
 
@@ -361,7 +412,10 @@ impl Timesheet {
             return;
         }
         let id = edit.form.entry.id;
-        match self.tracker.update(cx, |tracker, cx| tracker.delete(id, cx)) {
+        match self
+            .tracker
+            .update(cx, |tracker, cx| tracker.delete(id, cx))
+        {
             Ok(()) => self.stop_edit(window, cx),
             Err(message) => self.show_problem(message, window, cx),
         }
@@ -450,7 +504,8 @@ impl Timesheet {
                     .hover(|s| s.bg(t.bg_hover))
                     .body_medium()
                     .on_click(cx.listener(|this, _, _, cx| this.go_today(cx)))
-                    .child(label),
+                    .child(label)
+                    .test_support(),
             )
             .child(div().flex_1())
             .child(
@@ -460,8 +515,9 @@ impl Timesheet {
                             .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Day, cx))),
                     )
                     .child(
-                        segment("timesheet-week", "Week", scope == Scope::Week, cx)
-                            .on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Week, cx))),
+                        segment("timesheet-week", "Week", scope == Scope::Week, cx).on_click(
+                            cx.listener(|this, _, _, cx| this.set_scope(Scope::Week, cx)),
+                        ),
                     ),
             )
     }
@@ -535,8 +591,12 @@ impl Timesheet {
                             })),
                     )
                     .child(
-                        h_flex().w_full().gap_x(px(12.)).gap_y(px(2.)).flex_wrap().children(
-                            parts.iter().take(4).map(|(key, part)| {
+                        h_flex()
+                            .w_full()
+                            .gap_x(px(12.))
+                            .gap_y(px(2.))
+                            .flex_wrap()
+                            .children(parts.iter().take(4).map(|(key, part)| {
                                 let (name, color) = name_color(key);
                                 h_flex()
                                     .gap(px(5.))
@@ -550,8 +610,7 @@ impl Timesheet {
                                             .text_color(t.text_tertiary)
                                             .child(format_minutes((part + 30) / 60)),
                                     )
-                            }),
-                        ),
+                            })),
                     )
             })
     }
@@ -633,11 +692,15 @@ impl Timesheet {
         let action = if entry.is_running() {
             let stop = main.clone();
             Some(
-                small_icon_button(eid(format!("timesheet-stop-{id}")), IconName::CircleStop, "Stop the timer (S)")
-                    .on_click(move |_, window, cx| {
-                        let _ = stop.update(cx, |view, cx| view.stop_timer(window, cx));
-                    })
-                    .into_any_element(),
+                small_icon_button(
+                    eid(format!("timesheet-stop-{id}")),
+                    IconName::CircleStop,
+                    "Stop the timer (S)",
+                )
+                .on_click(move |_, window, cx| {
+                    let _ = stop.update(cx, |view, cx| view.stop_timer(window, cx));
+                })
+                .into_any_element(),
             )
         } else if entry.added.is_some() {
             Some(
@@ -730,7 +793,11 @@ impl Timesheet {
                 div()
                     .flex_none()
                     .body_medium()
-                    .text_color(if entry.is_running() { t.text } else { t.text_secondary })
+                    .text_color(if entry.is_running() {
+                        t.text
+                    } else {
+                        t.text_secondary
+                    })
                     .child(length),
             )
             .children(action)
@@ -777,16 +844,20 @@ impl Timesheet {
                             },
                         )
                         .text_color(t.danger_text)
-                        .on_click(cx.listener(|this, _, window, cx| this.delete_edited(window, cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.delete_edited(window, cx)),
+                        ),
                     )
                     .child(div().flex_1())
                     .child(
-                        ghost_button("timesheet-edit-cancel", "Cancel")
-                            .on_click(cx.listener(|this, _, window, cx| this.stop_edit(window, cx))),
+                        ghost_button("timesheet-edit-cancel", "Cancel").on_click(
+                            cx.listener(|this, _, window, cx| this.stop_edit(window, cx)),
+                        ),
                     )
                     .child(
-                        primary_button("timesheet-edit-save", "Save")
-                            .on_click(cx.listener(|this, _, window, cx| this.save_edit(window, cx))),
+                        primary_button("timesheet-edit-save", "Save").on_click(
+                            cx.listener(|this, _, window, cx| this.save_edit(window, cx)),
+                        ),
                     ),
             )
             .test_support()
@@ -885,7 +956,9 @@ impl Timesheet {
         // Entries from an event change the event; they have their own button.
         let ready: Vec<i64> = entries
             .iter()
-            .filter(|e| !e.is_running() && e.added.is_none() && !matches!(e.from, Origin::Event { .. }))
+            .filter(|e| {
+                !e.is_running() && e.added.is_none() && !matches!(e.from, Origin::Event { .. })
+            })
             .map(|e| e.id)
             .collect();
         let count = ready.len();
@@ -906,10 +979,7 @@ impl Timesheet {
                         .id("timesheet-confirm")
                         .flex_1()
                         .body()
-                        .child(format!(
-                            "Add {count} {} to your calendars?",
-                            if count == 1 { "entry" } else { "entries" }
-                        ))
+                        .child(add_question(count))
                         .test_support(),
                 )
                 .child(
@@ -949,13 +1019,20 @@ impl Timesheet {
             )
             .child(div().flex_1())
             .child(
-                button_add_all(count)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.confirm_all = true;
-                        cx.notify();
-                    })),
+                button_add_all(count).on_click(cx.listener(|this, _, _, cx| {
+                    this.confirm_all = true;
+                    cx.notify();
+                })),
             )
     }
+}
+
+/// What "Add all" asks before it adds.
+fn add_question(count: usize) -> String {
+    format!(
+        "Add {count} {} to your calendars?",
+        if count == 1 { "entry" } else { "entries" }
+    )
 }
 
 fn button_add_all(count: usize) -> gpui_kit::component::button::Button {
@@ -997,8 +1074,9 @@ impl Render for Timesheet {
             let day = entry.start.with_timezone(&self.tz).date_naive();
             by_day.entry(day.max(from)).or_default().push(entry);
         }
-        let day_totals: BTreeMap<NaiveDate, i64> =
-            totals_by_day(&entries, from, to, self.tz, now).into_iter().collect();
+        let day_totals: BTreeMap<NaiveDate, i64> = totals_by_day(&entries, from, to, self.tz, now)
+            .into_iter()
+            .collect();
 
         let mut sections: Vec<AnyElement> = Vec::new();
         for (day, list) in by_day.iter().rev() {
@@ -1037,17 +1115,17 @@ impl Render for Timesheet {
         v_flex()
             .id("timesheet")
             .track_focus(&self.focus)
-            .key_context(TIMESHEET_CONTEXT)
-            .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.edit.is_some() {
-                    this.stop_edit(window, cx);
-                } else {
-                    cx.emit(TimesheetEvent::Close);
-                }
-            }))
-            .on_action(cx.listener(|_, _: &crate::keys::CloseSettings, _, cx| {
-                cx.emit(TimesheetEvent::Close)
-            }))
+            .key_context(if self.edit.is_some() {
+                TIMESHEET_EDIT_CONTEXT
+            } else {
+                TIMESHEET_CONTEXT
+            })
+            .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &crate::keys::CloseSettings, window, cx| {
+                    this.escape(window, cx)
+                }),
+            )
             .w(px(PANEL_WIDTH))
             .h_full()
             .flex_none()
@@ -1065,7 +1143,10 @@ impl Render for Timesheet {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: that brings in GPUI's `test` macro, which shadows `#[test]`.
+    use chrono::{NaiveDate, Weekday};
+
+    use super::{Scope, add_question, period, period_label};
 
     fn day(d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
@@ -1074,12 +1155,36 @@ mod tests {
     #[test]
     fn a_week_starts_on_the_day_the_calendar_does() {
         // Wednesday the 23rd.
-        assert_eq!(period(Scope::Week, day(23), Weekday::Mon), (day(21), day(28)));
-        assert_eq!(period(Scope::Week, day(21), Weekday::Mon), (day(21), day(28)));
-        assert_eq!(period(Scope::Week, day(27), Weekday::Mon), (day(21), day(28)));
-        assert_eq!(period(Scope::Week, day(23), Weekday::Sun), (day(20), day(27)));
-        assert_eq!(period(Scope::Week, day(20), Weekday::Sun), (day(20), day(27)));
-        assert_eq!(period(Scope::Day, day(23), Weekday::Sun), (day(23), day(24)));
+        assert_eq!(
+            period(Scope::Week, day(23), Weekday::Mon),
+            (day(21), day(28))
+        );
+        assert_eq!(
+            period(Scope::Week, day(21), Weekday::Mon),
+            (day(21), day(28))
+        );
+        assert_eq!(
+            period(Scope::Week, day(27), Weekday::Mon),
+            (day(21), day(28))
+        );
+        assert_eq!(
+            period(Scope::Week, day(23), Weekday::Sun),
+            (day(20), day(27))
+        );
+        assert_eq!(
+            period(Scope::Week, day(20), Weekday::Sun),
+            (day(20), day(27))
+        );
+        assert_eq!(
+            period(Scope::Day, day(23), Weekday::Sun),
+            (day(23), day(24))
+        );
+    }
+
+    #[test]
+    fn add_all_asks_with_the_number() {
+        assert_eq!(add_question(1), "Add 1 entry to your calendars?");
+        assert_eq!(add_question(3), "Add 3 entries to your calendars?");
     }
 
     #[test]

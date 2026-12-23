@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -48,6 +49,12 @@ impl TimerPill {
         };
         pill.sync_tick(window, cx);
         pill
+    }
+
+    /// Whether the one second tick is running.
+    #[cfg(test)]
+    pub fn is_ticking(&self) -> bool {
+        self.tick.is_some()
     }
 
     /// Ticks while a timer runs, and not otherwise.
@@ -152,7 +159,8 @@ impl Render for TimerPill {
                             .mono(cx)
                             .text_color(t.text_secondary)
                             .child(clock),
-                    ),
+                    )
+                    .test_support(),
             )
             .child(
                 small_icon_button("timer-stop", IconName::CircleStop, "Stop the timer (S)")
@@ -161,6 +169,7 @@ impl Render for TimerPill {
                         let _ = stop.update(cx, |view, cx| view.stop_timer(window, cx));
                     }),
             )
+            .test_support()
             .into_any_element()
     }
 }

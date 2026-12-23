@@ -68,11 +68,7 @@ impl MainView {
             return;
         }
         if entry.is_running() {
-            return self.notice(
-                "Stop the timer before adding it to a calendar.",
-                window,
-                cx,
-            );
+            return self.notice("Stop the timer before adding it to a calendar.", window, cx);
         }
         let targets = self.time_targets(cx);
         let Some(target) = target_for(&entry, &targets).cloned() else {
@@ -124,9 +120,10 @@ impl MainView {
         if self.is_adding(id) {
             return;
         }
-        let writable = self.time_calendars(cx).iter().any(|c| {
-            c.account_id == account_id && c.calendar_id == calendar_id && c.writable
-        });
+        let writable = self
+            .time_calendars(cx)
+            .iter()
+            .any(|c| c.account_id == account_id && c.calendar_id == calendar_id && c.writable);
         if !writable {
             return self.notice("This calendar is read-only.", window, cx);
         }
@@ -232,37 +229,35 @@ impl MainView {
         };
         match result {
             Ok(outcome) => {
-                let added = match what {
-                    TimeWrite::Create(_, account_id) => Some(Added {
-                        account_id,
-                        calendar_id: outcome.calendar_id.clone(),
-                        event_id: outcome.event_id.clone(),
-                    }),
-                    TimeWrite::SetEnd(entry) => {
-                        self.time
-                            .tracker
-                            .read(cx)
-                            .get(entry)
-                            .and_then(|entry| match entry.from {
-                                Origin::Event {
-                                    account_id,
-                                    calendar_id,
-                                    event_id,
-                                    ..
-                                } => Some(Added {
-                                    account_id,
-                                    calendar_id,
-                                    event_id,
-                                }),
-                                _ => None,
+                let added =
+                    match what {
+                        TimeWrite::Create(_, account_id) => Some(Added {
+                            account_id,
+                            calendar_id: outcome.calendar_id.clone(),
+                            event_id: outcome.event_id.clone(),
+                        }),
+                        TimeWrite::SetEnd(entry) => {
+                            self.time.tracker.read(cx).get(entry).and_then(|entry| {
+                                match entry.from {
+                                    Origin::Event {
+                                        account_id,
+                                        calendar_id,
+                                        event_id,
+                                        ..
+                                    } => Some(Added {
+                                        account_id,
+                                        calendar_id,
+                                        event_id,
+                                    }),
+                                    _ => None,
+                                }
                             })
-                    }
-                };
+                        }
+                    };
                 if let Some(added) = added
-                    && let Err(message) = self
-                        .time
-                        .tracker
-                        .update(cx, |tracker, cx| tracker.set_added(entry_id, Some(&added), cx))
+                    && let Err(message) = self.time.tracker.update(cx, |tracker, cx| {
+                        tracker.set_added(entry_id, Some(&added), cx)
+                    })
                 {
                     self.notice(format!("{failed}: {message}"), window, cx);
                 }

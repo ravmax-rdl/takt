@@ -62,6 +62,12 @@ pub const SCOPE_CONTEXT: &str = "ScopePrompt";
 /// Key context of the settings, which cover the main view.
 pub const SETTINGS_CONTEXT: &str = "Settings";
 
+/// Key context of the timesheet, beside [`CONTEXT`].
+pub const TIMESHEET_CONTEXT: &str = "Timesheet";
+/// The timesheet while an entry is changed in it: its inputs are inside, so
+/// no single letter may be bound here.
+pub const TIMESHEET_EDIT_CONTEXT: &str = "TimesheetEdit";
+
 /// What the shortcuts sheet lists: each group's name, then chords (with a
 /// space between the keys of one, or between two that do the same) and what
 /// they do. A key bound below or in the tasks panel belongs here too.
@@ -135,6 +141,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("secondary-,", OpenSettings, None),
         KeyBinding::new("secondary-b", ToggleSidebar, None),
         KeyBinding::new("escape", CloseSettings, Some(SETTINGS_CONTEXT)),
+        KeyBinding::new("escape", CloseSettings, Some(TIMESHEET_CONTEXT)),
+        KeyBinding::new("escape", CloseSettings, Some(TIMESHEET_EDIT_CONTEXT)),
+        KeyBinding::new("shift-t", ToggleTimesheet, Some(TIMESHEET_CONTEXT)),
         // Everywhere in the main view.
         KeyBinding::new("t", JumpToToday, Some(CONTEXT)),
         KeyBinding::new("secondary-r", SyncNow, Some(CONTEXT)),
@@ -161,7 +170,11 @@ pub fn bind(cx: &mut App) {
         // Tracked time. The timer's key also works in the tasks panel, where
         // it tracks the task selected.
         KeyBinding::new("s", ToggleTimer, Some(CONTEXT)),
-        KeyBinding::new("s", ToggleTimer, Some(crate::ui::tasks_panel::TASKS_LIST_CONTEXT)),
+        KeyBinding::new(
+            "s",
+            ToggleTimer,
+            Some(crate::ui::tasks_panel::TASKS_LIST_CONTEXT),
+        ),
         KeyBinding::new("y", ToggleCompare, Some(CONTEXT)),
         KeyBinding::new("shift-t", ToggleTimesheet, Some(CONTEXT)),
         KeyBinding::new(

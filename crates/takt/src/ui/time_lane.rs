@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use chrono::{NaiveDate, Utc};
-use gpui_kit::component::v_flex;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_time::{Entry, columns, day_start, pieces_on};
@@ -244,6 +245,7 @@ fn lane(block: &TrackedBlock, date: NaiveDate, state: &GridState, t: &Tokens) ->
                 .rounded_full()
                 .bg(rgb(t.event(block.color).bar)),
         )
+        .test_support()
         .into_any_element()
 }
 
@@ -266,6 +268,9 @@ fn compare_half(
 ) -> AnyElement {
     let draw = state.this.clone();
     div()
+        .id(ElementId::from(SharedString::from(format!(
+            "tracked-area-{date}"
+        ))))
         .absolute()
         .top_0()
         .bottom_0()
@@ -290,7 +295,12 @@ fn compare_half(
             // The plan's menu is about events, and this is not one.
             cx.stop_propagation();
         })
-        .children(blocks.iter().map(|block| compare_block(block, date, state, t)))
+        .children(
+            blocks
+                .iter()
+                .map(|block| compare_block(block, date, state, t)),
+        )
+        .test_support()
         .into_any_element()
 }
 
@@ -318,7 +328,11 @@ fn compare_block(
         .py(px(1.))
         .rounded(px(RADIUS_SM))
         .border_1()
-        .border_color(if block.selected { t.text } else { rgb(bar).into() })
+        .border_color(if block.selected {
+            t.text
+        } else {
+            rgb(bar).into()
+        })
         .bg(rgb(bar))
         .text_color(ink)
         .overflow_hidden()
@@ -386,8 +400,10 @@ fn compare_block(
                     .w_full()
                     .h(px(RESIZE_HANDLE))
                     .cursor_row_resize()
-                    .on_mouse_down(MouseButton::Left, press(EntryMode::Resize)),
+                    .on_mouse_down(MouseButton::Left, press(EntryMode::Resize))
+                    .test_support(),
             )
         })
+        .test_support()
         .into_any_element()
 }

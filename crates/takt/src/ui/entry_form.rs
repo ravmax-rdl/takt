@@ -58,13 +58,14 @@ impl EntryForm {
                 .map(|end| format_time(local(end).time(), use_24h))
                 .unwrap_or_default(),
         ];
-        let input = |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<V>| {
-            cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(placeholder)
-                    .default_value(value)
-            })
-        };
+        let input =
+            |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<V>| {
+                cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(placeholder)
+                        .default_value(value)
+                })
+            };
         let title = input(entry.title.clone(), "What did you work on?", window, cx);
         let date = input(shown[0].clone(), "Day", window, cx);
         let start_input = input(shown[1].clone(), "Start", window, cx);
@@ -83,7 +84,8 @@ impl EntryForm {
             })
             .unwrap_or(0);
         let labels: Vec<SharedString> = choices.iter().map(label).collect();
-        let calendar = cx.new(|cx| SelectState::new(labels, Some(IndexPath::new(current)), window, cx));
+        let calendar =
+            cx.new(|cx| SelectState::new(labels, Some(IndexPath::new(current)), window, cx));
         Self {
             entry,
             title,

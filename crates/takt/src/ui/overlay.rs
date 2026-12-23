@@ -8,10 +8,10 @@ use gpui_kit::*;
 
 use crate::keys::{OpenPalette, OpenSettings, OpenShortcuts, ToggleSidebar};
 use crate::ui::controls::BAR_HEIGHT;
+use crate::ui::entry_card::EntryCard;
 use crate::ui::look;
 use crate::ui::main_view::MainView;
 use crate::ui::palette::Palette;
-use crate::ui::entry_card::EntryCard;
 use crate::ui::settings_panel::SettingsPanel;
 use crate::ui::shortcuts::Shortcuts;
 use crate::ui::start_box::{MAX_RECENT, NowEvent, StartBox};
@@ -122,7 +122,14 @@ impl MainView {
         let recent = self.time.tracker.read(cx).recent(MAX_RECENT);
         let names = calendars
             .iter()
-            .map(|c| (c.account_id.clone(), c.calendar_id.clone(), c.name.clone(), c.color))
+            .map(|c| {
+                (
+                    c.account_id.clone(),
+                    c.calendar_id.clone(),
+                    c.name.clone(),
+                    c.color,
+                )
+            })
             .collect();
         let start = cx.new(|cx| StartBox::new(main, now_event, recent, names, window, cx));
         let _closed = cx.subscribe_in(&start, window, |this, _, _: &DismissEvent, window, cx| {
@@ -149,7 +156,9 @@ impl MainView {
         let calendars = self.time_calendars(cx);
         let color = self.entry_color(&entry, cx);
         let card = cx.new(|cx| {
-            EntryCard::new(main, tracker, entry, color, &calendars, tz, use_24h, window, cx)
+            EntryCard::new(
+                main, tracker, entry, color, &calendars, tz, use_24h, window, cx,
+            )
         });
         let _closed = cx.subscribe_in(&card, window, |this, _, _: &DismissEvent, window, cx| {
             this.close_overlay(window, cx)
@@ -160,6 +169,15 @@ impl MainView {
             _closed,
         });
         cx.notify();
+    }
+
+    /// The card of a tracked entry, while it is open.
+    #[cfg(test)]
+    pub(super) fn entry_card(&self) -> Option<Entity<EntryCard>> {
+        match &self.overlay.as_ref()?.shown {
+            Shown::Entry(card) => Some(card.clone()),
+            _ => None,
+        }
     }
 
     /// Puts the caret in the title of the card that is open.

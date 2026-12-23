@@ -125,6 +125,19 @@ impl Tracker {
         self.changed(result, cx)
     }
 
+    /// Starts an entry that began at `start`, which is earlier than now: the
+    /// timer was forgotten for a while.
+    pub fn start_at(
+        &mut self,
+        new: NewEntry,
+        start: DateTime<Utc>,
+        cx: &mut Context<Self>,
+    ) -> Result<Entry, String> {
+        let now = Utc::now();
+        let result = self.with_store(|store| store.start_at(new, start, now));
+        self.changed(result, cx)
+    }
+
     /// Stops the timer. `None` when none ran, or it had not lasted a second.
     pub fn stop(&mut self, cx: &mut Context<Self>) -> Result<Option<Entry>, String> {
         let now = Utc::now();

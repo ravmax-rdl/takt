@@ -56,6 +56,16 @@ const WEEK: &[Row] = &[
     row(1, "15:00", 90, "Write release notes", "work", None),
     // Over midnight.
     row(1, "22:05", 130, "Deploy window", "work", Some("deploy")),
+    row(
+        1,
+        "17:00",
+        35,
+        "Reply to the long thread about the data centre migration and the January rollout calendar",
+        "work",
+        None,
+    ),
+    // Nothing was typed.
+    row(0, "15:00", 20, "", "work", None),
     row(2, "08:35", 45, "Dentist", "home", Some("dentist")),
     row(2, "09:02", 13, "Standup", "work", Some("standup")),
     row(2, "09:30", 150, "Write release notes", "work", None),
@@ -84,7 +94,11 @@ fn calendar_of(key: &str) -> (&'static str, &'static str) {
 /// occurrence of the series.
 fn instance_of(event: &str, day: NaiveDate, start: &str) -> String {
     if event == "standup" {
-        format!("standup_{}T{}00Z", day.format("%Y%m%d"), start.replace(':', ""))
+        format!(
+            "standup_{}T{}00Z",
+            day.format("%Y%m%d"),
+            start.replace(':', "")
+        )
     } else {
         event.to_owned()
     }
@@ -92,7 +106,7 @@ fn instance_of(event: &str, day: NaiveDate, start: &str) -> String {
 
 /// Puts the week's entries in `db`'s folder as `time.sqlite3`: everything
 /// that happened before `now`, and a timer that began 42 minutes ago.
-pub fn seed(db: &Path, now: DateTime<Utc>) {
+pub fn seed(db: &Path, now: DateTime<Utc>, closed_for: Option<TimeDelta>) {
     let path = db.with_file_name(takt_time::FILE_NAME);
     let mut store = TimeStore::open(&path).expect("the demo's time database opens");
     let today = now.date_naive();
@@ -144,7 +158,24 @@ pub fn seed(db: &Path, now: DateTime<Utc>) {
         ..NewEntry::titled("Quarterly report")
     };
     let _ = store.start(running, now - TimeDelta::minutes(42));
-    // The demo was just opened: no one is waiting to be asked where they
-    // went.
-    let _ = store.touch_seen(now);
+    // takt was last seen a moment ago, unless the demo is to pretend it was
+    // closed with the timer running: then it asks what to do with that time.
+    let _ = store.touch_seen(now - closed_for.unwrap_or_default());
+    event_now(db, now);
+}
+
+/// An event that is on now, so that the start box has one to offer first.
+fn event_now(db: &Path, now: DateTime<Utc>) {
+    use takt_google::model::{EventFields, Item};
+
+    let start = now - TimeDelta::minutes(25);
+    let event: Item<EventFields> = Item::from_value(serde_json::json!({
+        "id": "crit", "summary": "Design crit",
+        "start": {"dateTime": start.to_rfc3339(), "timeZone": "UTC"},
+        "end": {"dateTime": (start + TimeDelta::minutes(60)).to_rfc3339(), "timeZone": "UTC"}
+    }))
+    .expect("the made-up event reads");
+    if let Ok(mut store) = takt_store::Store::open(db) {
+        let _ = store.apply_events_page("work", "work", &[event], None);
+    }
 }

@@ -6,9 +6,9 @@ mod detail_panel;
 pub mod editing;
 #[cfg(test)]
 mod editing_tests;
+pub mod editor;
 mod entry_card;
 mod entry_form;
-pub mod editor;
 mod event_menu;
 /// Public for the demo example.
 pub mod first_run;

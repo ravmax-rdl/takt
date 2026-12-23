@@ -6,8 +6,8 @@ use chrono::Utc;
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
-use gpui_kit::component::input::{Escape, InputEvent};
 use gpui_kit::component::h_flex;
+use gpui_kit::component::input::{Escape, InputEvent};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_time::Entry;
@@ -25,7 +25,7 @@ const WIDTH: f32 = 380.;
 pub(super) struct EntryCard {
     main: WeakEntity<MainView>,
     tracker: Entity<Tracker>,
-    form: EntryForm,
+    pub(super) form: EntryForm,
     color: u32,
     error: Option<String>,
     /// The first press of Delete asks; the second deletes.
@@ -109,7 +109,10 @@ impl EntryCard {
             return;
         }
         let id = self.form.entry.id;
-        match self.tracker.update(cx, |tracker, cx| tracker.delete(id, cx)) {
+        match self
+            .tracker
+            .update(cx, |tracker, cx| tracker.delete(id, cx))
+        {
             Ok(()) => cx.emit(DismissEvent),
             Err(message) => {
                 self.error = Some(message);
@@ -224,15 +227,14 @@ impl Render for EntryCard {
                     )
                     .child(div().flex_1())
                     .when(!running && !added, |row| {
-                        row.child(
-                            ghost_button("entry-add", "Add to calendar").on_click(cx.listener(
-                                |this, _, window, cx| this.add_to_calendar(window, cx),
-                            )),
-                        )
+                        row.child(ghost_button("entry-add", "Add to calendar").on_click(
+                            cx.listener(|this, _, window, cx| this.add_to_calendar(window, cx)),
+                        ))
                     })
-                    .child(primary_button("entry-save", "Save").on_click(cx.listener(
-                        |this, _, window, cx| this.save(window, cx),
-                    ))),
+                    .child(
+                        primary_button("entry-save", "Save")
+                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+                    ),
             )
             .test_support()
     }

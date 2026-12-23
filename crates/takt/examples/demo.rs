@@ -17,6 +17,10 @@
 //! registers takt's notification identity under
 //! `HKCU\Software\Classes\AppUserModelId\dev.takt.takt`.
 //!
+//! Add `away` to start as if takt had been closed for a while with the
+//! timer running, which it asks about. The demo has a week of tracked time,
+//! a timer that runs, and `s`, `y` and Shift+T to try it with.
+//!
 //! Add `first-run` to see the setup screen shown before Google access is set up.
 //!
 //! Add `light` or `dark` to override the system's appearance.
@@ -698,7 +702,9 @@ fn main() {
     let db = dir.path().join("takt.sqlite3");
     seed(&db, notify);
     seed_tasks(&db);
-    takt::time_demo::seed(&db, Utc::now());
+    // `away` pretends takt was closed for 52 minutes with the timer running.
+    let closed_for = has("away").then(|| TimeDelta::minutes(52));
+    takt::time_demo::seed(&db, Utc::now(), closed_for);
     let data_dir = dir.path().to_path_buf();
     takt::ui::icons::application().run(move |cx| {
         gpui_kit::init(cx);

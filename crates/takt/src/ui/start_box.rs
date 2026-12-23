@@ -195,16 +195,19 @@ fn row_item(row: &Row, number: Option<&'static str>) -> CommandItem {
             .body()
             .text_color(t.text)
             .child(
-                div().flex_none().w(px(16.)).flex().justify_center().child(
-                    match (name, color) {
+                div()
+                    .flex_none()
+                    .w(px(16.))
+                    .flex()
+                    .justify_center()
+                    .child(match (name, color) {
                         (Some(name), _) => icon(name, t.text_tertiary).into_any_element(),
                         (None, color) => div()
                             .size(px(10.))
                             .rounded_full()
                             .bg(rgb(t.event(color.unwrap_or(DEFAULT_COLOR)).bar))
                             .into_any_element(),
-                    },
-                ),
+                    }),
             )
             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
             .child(

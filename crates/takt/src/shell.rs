@@ -142,6 +142,10 @@ pub fn install(cx: &mut App, options: ShellOptions) {
         _tray: tray,
         _tasks: tasks,
     });
+    // The window was there first: tell the tray about a timer that runs.
+    if let Some(view) = active_main_view(cx) {
+        view.update(cx, |view, cx| view.update_tray_timer(cx));
+    }
 }
 
 /// Whether the window is on screen: not hidden in the tray and not
@@ -153,7 +157,10 @@ pub fn window_showing(window: &Window) -> bool {
 /// Tells the tray what the timer is doing: its tooltip, and what its menu
 /// item offers. Nothing happens without a tray.
 pub fn set_tray_timer(cx: &App, tooltip: &str, running: bool) {
-    if let Some(tray) = cx.try_global::<Shell>().and_then(|shell| shell._tray.as_ref()) {
+    if let Some(tray) = cx
+        .try_global::<Shell>()
+        .and_then(|shell| shell._tray.as_ref())
+    {
         tray.set_timer(tooltip, running);
     }
 }

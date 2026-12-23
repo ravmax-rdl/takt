@@ -36,7 +36,7 @@ use crate::ui::panes::{Pane, PaneKind};
 use crate::ui::sidebar::SIDEBAR_WIDTH;
 use crate::ui::tasks_panel::{self, TasksPanel, ToggleTasks};
 use crate::ui::theme::{RADIUS_LG, tokens};
-use crate::ui::timing::{TimeUi, TIME_WRITE_BASE};
+use crate::ui::timing::{TIME_WRITE_BASE, TimeUi};
 use crate::ui::{glass, month_grid, time_grid};
 use crate::view::ViewKind;
 
@@ -260,7 +260,7 @@ impl MainView {
             pane(PaneKind::DayHeads),
             pane(PaneKind::Detail),
         );
-        let view = Self {
+        let mut view = Self {
             model,
             list,
             commands,
@@ -301,6 +301,7 @@ impl MainView {
             _tasks: vec![bridge, ticker],
         };
         view.focus_view(window, cx);
+        view.resume_time(window, cx);
         Self::register_as_active(cx);
         view
     }
