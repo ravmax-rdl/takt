@@ -94,7 +94,9 @@ fn new_event_row(this: &WeakEntity<MainView>, cx: &App) -> Div {
             .cursor_pointer()
             .hover(|s| s.bg(t.bg_selected))
             .on_click(move |_, window, cx| {
-                let _ = new.update(cx, |view, cx| view.new_event(None, window, cx));
+                let _ = new.update(cx, |view, cx| {
+                    view.open_composer(crate::quick::Mode::Event, window, cx)
+                });
             })
             .child(icon(IconName::Plus, t.text_tertiary))
             .child(div().flex_1().child("New event"))

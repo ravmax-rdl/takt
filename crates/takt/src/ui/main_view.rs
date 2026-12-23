@@ -17,9 +17,9 @@ use crate::config::ViewSettings;
 use crate::grid::Chip;
 use crate::keys::{
     CONTEXT, CloseDetail, DeleteEvent, EditEvent, GRID_CONTEXT, GridDown, GridUp, JumpToToday,
-    NewEvent, NextDay, NextEvent, NextPeriod, OpenSelected, PreviousDay, PreviousEvent,
-    PreviousPeriod, PreviousRow, ShowAgenda, ShowDay, ShowMonth, ShowWeek, SyncNow, ZoomIn,
-    ZoomOut, ZoomReset,
+    NewEvent, NewEventInEditor, NextDay, NextEvent, NextPeriod, OpenSelected, PreviousDay,
+    PreviousEvent, PreviousPeriod, PreviousRow, ShowAgenda, ShowDay, ShowMonth, ShowWeek, SyncNow,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::model::{CalendarModel, ModelEvent, ModelOptions, Snapshot};
 use crate::ui::agenda_list::AgendaDelegate;
@@ -78,6 +78,12 @@ pub struct MainView {
     /// The last problem shown as a notification.
     pub(super) last_notice: Option<String>,
     pub(super) drag: Option<Drag>,
+    /// Where the quick-add card would put its event, drawn like a drag.
+    pub(super) ghost: Option<Drag>,
+    /// The day the view showed before the quick-add card moved it, to go
+    /// back to when the card is cancelled.
+    pub(super) composer_origin: Option<NaiveDate>,
+    pub(super) composer_events: Option<Subscription>,
     /// A drag just ended on an event: its click must not also select it.
     pub(super) suppress_click: bool,
     /// An element already took the mouse press now being delivered.
@@ -277,6 +283,9 @@ impl MainView {
             unfinished: None,
             last_notice: None,
             drag: None,
+            ghost: None,
+            composer_origin: None,
+            composer_events: None,
             suppress_click: false,
             press_claimed: false,
             time_area: Rc::default(),
@@ -507,7 +516,7 @@ impl MainView {
     }
 
     /// The mini calendar follows the selected day.
-    fn after_move(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn after_move(&mut self, cx: &mut Context<Self>) {
         self.mini_month = month_start(self.model.read(cx).anchor());
         cx.notify();
     }
@@ -709,6 +718,15 @@ impl MainView {
     }
 
     fn on_new_event(&mut self, _: &NewEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_composer(crate::quick::Mode::Event, window, cx);
+    }
+
+    fn on_new_event_in_editor(
+        &mut self,
+        _: &NewEventInEditor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.new_event(None, window, cx);
     }
 
@@ -923,7 +941,7 @@ impl MainView {
             now: Utc::now(),
             hour: look::hour_height(cx),
             narrow_days: width / 7. < 130.,
-            drag: self.drag.as_ref(),
+            drag: self.drag.as_ref().or(self.ghost.as_ref()),
             time_area: &self.time_area,
             day_area: &self.day_area,
         }
@@ -1056,6 +1074,7 @@ impl Render for MainView {
             .items_stretch()
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::on_new_event))
+            .on_action(cx.listener(Self::on_new_event_in_editor))
             .on_action(cx.listener(Self::on_edit_event))
             .on_action(cx.listener(Self::on_delete_event))
             .on_action(cx.listener(Self::on_duplicate_event))

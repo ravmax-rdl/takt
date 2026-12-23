@@ -228,6 +228,11 @@ impl Rig {
         }
     }
 
+    /// The next command sent to sync, whatever it is.
+    pub(super) fn next_command(&self) -> Command {
+        self.commands.try_recv().expect("a command was sent")
+    }
+
     pub(super) fn no_write(&self) {
         assert!(self.commands.try_recv().is_err(), "nothing is sent");
     }
@@ -291,10 +296,10 @@ pub(super) fn patch_of(request: &WriteRequest) -> (&str, Option<&str>, &Value) {
 // ---- The editor ----
 
 #[gpui_kit::test]
-fn c_opens_a_new_event_and_typing_does_not_trigger_view_keys(cx: &mut TestAppContext) {
+fn shift_c_opens_a_new_event_and_typing_does_not_trigger_view_keys(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
-    rig.press("c", cx);
-    let editor = rig.editor(cx).expect("c opens the editor");
+    rig.press("shift-c", cx);
+    let editor = rig.editor(cx).expect("Shift+C opens the editor");
     assert!(cx.read(|cx| editor.read(cx).is_new()));
 
     // d, w, m, a, t, c and e are all keys of the main view.
@@ -446,7 +451,7 @@ fn a_second_edit_waits_for_the_first(cx: &mut TestAppContext) {
     rig.set(cx, |e| e.title.clone(), "Changed");
     // Back in the grid, with the editor still open.
     rig.click(rig.block("lunch"), cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     assert_eq!(rig.editor(cx), Some(first), "the typed changes are kept");
     assert!(rig.notice(cx).unwrap().contains("Save or cancel"));
 }
@@ -879,7 +884,7 @@ fn in_the_month_a_bar_is_dragged_to_another_day(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn in_the_month_c_and_a_double_click_start_all_day_events(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Month, &[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     let editor = rig.editor(cx).unwrap();
     assert!(cx.read(|cx| editor.read(cx).all_day));
     rig.press("escape", cx);

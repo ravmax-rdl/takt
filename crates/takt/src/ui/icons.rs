@@ -26,6 +26,7 @@ icon_assets!(
         ExternalLink,
         Globe,
         GripVertical,
+        Hourglass,
         Keyboard,
         Link,
         List,
@@ -33,6 +34,7 @@ icon_assets!(
         ListIndentIncrease,
         ListTodo,
         MapPin,
+        Maximize2,
         Monitor,
         Moon,
         Palette,
@@ -53,6 +55,7 @@ icon_assets!(
         Users,
         Video,
         X,
+        Zap,
     ]
 );
 

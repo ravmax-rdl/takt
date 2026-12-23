@@ -536,6 +536,8 @@ impl History {
                                 .split(|c: char| !c.is_alphanumeric())
                                 .any(|w| !w.is_empty() && w.starts_with(&needle))
                     })
+                    // Typed in full, it needs no finishing.
+                    .filter(|(_, word)| !word[1..].eq_ignore_ascii_case(typed) || typed.is_empty())
                     .take(MAX)
                     .map(|(name, word)| Choice {
                         label: name.clone(),

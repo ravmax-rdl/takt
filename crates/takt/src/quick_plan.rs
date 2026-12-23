@@ -167,6 +167,128 @@ pub fn plan_task(quick: &Quick) -> TaskDraft {
     }
 }
 
+// ---------------------------------------------------------------------------
+// What a pill offers
+
+/// One row of a pill's menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pick {
+    pub label: String,
+    /// What is on the row's right: the date a weekday is, the time.
+    pub hint: String,
+    /// What it puts in the line.
+    pub words: PickWords,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PickWords {
+    Say(String),
+    /// Whole days: the time goes, "all day" comes.
+    AllDay,
+    /// Not set: what was read goes back into the title.
+    Clear,
+}
+
+fn say(label: impl Into<String>, hint: impl Into<String>, words: impl Into<String>) -> Pick {
+    Pick {
+        label: label.into(),
+        hint: hint.into(),
+        words: PickWords::Say(words.into()),
+    }
+}
+
+/// Days to pick from: today, tomorrow, the days of the week after, and a
+/// week from today.
+pub fn day_picks(today: NaiveDate) -> Vec<Pick> {
+    let hint = |date: NaiveDate| date.format("%-d %b").to_string();
+    let mut picks = vec![
+        say("Today", hint(today), "today"),
+        say("Tomorrow", hint(today + TimeDelta::days(1)), "tomorrow"),
+    ];
+    for ahead in 2..=6 {
+        let date = today + TimeDelta::days(ahead);
+        picks.push(say(
+            date.format("%A").to_string(),
+            hint(date),
+            crate::quick::day_words(date, today),
+        ));
+    }
+    let week = today + TimeDelta::days(7);
+    picks.push(say("In a week", hint(week), "in a week"));
+    picks
+}
+
+/// Times to start at; the last row makes the event all day.
+pub fn time_picks(use_24h: bool) -> Vec<Pick> {
+    let mut picks: Vec<Pick> = (9..=17)
+        .map(|hour| {
+            let time = NaiveTime::from_hms_opt(hour, 0, 0).unwrap_or_default();
+            say(
+                crate::entry::format_time(time, use_24h),
+                "",
+                crate::quick::time_words(time),
+            )
+        })
+        .collect();
+    picks.push(Pick {
+        label: "All day".into(),
+        hint: String::new(),
+        words: PickWords::AllDay,
+    });
+    picks
+}
+
+pub fn length_picks() -> Vec<Pick> {
+    [15, 30, 45, 60, 90, 120, 180]
+        .into_iter()
+        .map(|minutes| {
+            say(
+                crate::entry::format_minutes(minutes),
+                "",
+                crate::quick::length_words(minutes),
+            )
+        })
+        .collect()
+}
+
+pub fn repeat_picks() -> Vec<Pick> {
+    let mut picks: Vec<Pick> = [
+        ("Every day", "every day"),
+        ("Every weekday", "every weekday"),
+        ("Every week", "every week"),
+        ("Every 2 weeks", "every 2 weeks"),
+        ("Every month", "every month"),
+        ("Every year", "every year"),
+    ]
+    .into_iter()
+    .map(|(label, words)| say(label, "", words))
+    .collect();
+    picks.push(Pick {
+        label: "Does not repeat".into(),
+        hint: String::new(),
+        words: PickWords::Clear,
+    });
+    picks
+}
+
+pub fn reminder_picks() -> Vec<Pick> {
+    [5, 10, 30, 60, 1440]
+        .into_iter()
+        .map(|minutes| {
+            say(
+                format!("{} before", crate::entry::format_minutes(minutes)),
+                "",
+                crate::quick::reminder_words(minutes as u32),
+            )
+        })
+        .chain([Pick {
+            label: "No reminder".into(),
+            hint: String::new(),
+            words: PickWords::Clear,
+        }])
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::NaiveDate;
