@@ -428,13 +428,7 @@ impl Composer {
                     })
                     .collect();
                 let choices = self.history.choices(&trigger, &calendars);
-                // A calendar that was understood needs no finishing.
-                let understood = trigger.want == habits::Want::Calendar
-                    && self
-                        .quick
-                        .part(Kind::Calendar)
-                        .is_some_and(|part| part.range == trigger.range);
-                (!choices.is_empty() && !understood).then_some(Completion {
+                (!choices.is_empty()).then_some(Completion {
                     trigger,
                     choices,
                     selected: 0,
@@ -801,6 +795,15 @@ impl Composer {
                 return self.choose(ix, window, cx);
             }
             "escape" => return self.close_picker(window, cx),
+            "backspace" | "delete" => {
+                // Leaves out what the pill has read, from the keyboard.
+                let kind = picker.kind.kind();
+                if self.quick.has(kind) || (kind == Kind::Time && self.quick.has(Kind::AllDay)) {
+                    self.close_picker(window, cx);
+                    return self.clear(kind, window, cx);
+                }
+                return;
+            }
             _ => match digit.filter(|ix| *ix <= last) {
                 Some(ix) => return self.choose(ix, window, cx),
                 None => return,

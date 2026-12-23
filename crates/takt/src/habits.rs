@@ -539,7 +539,10 @@ impl History {
                                 .any(|w| !w.is_empty() && w.starts_with(&needle))
                     })
                     // Typed in full, it needs no finishing.
-                    .filter(|(_, word)| !word[1..].eq_ignore_ascii_case(typed) || typed.is_empty())
+                    .filter(|(name, word)| {
+                        needle.is_empty()
+                            || !(word[1..].eq_ignore_ascii_case(typed) || normal(name) == needle)
+                    })
                     .take(MAX)
                     .map(|(name, word)| Choice {
                         label: name.clone(),

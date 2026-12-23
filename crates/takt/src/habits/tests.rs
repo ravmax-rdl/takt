@@ -335,6 +335,10 @@ fn choices_finish_the_word() {
     assert_eq!(pick("x /"), ["/per", "/work", "/fam"]);
     assert_eq!(pick("x /w"), ["/work"]);
     assert_eq!(pick("x /friends"), ["/fam"]);
+    // Typed in full, it is done.
+    assert_eq!(pick("x /work"), Vec::<String>::new());
+    assert_eq!(pick("x /wor"), ["/work"]);
+    assert_eq!(pick("x /Pe"), ["/per"]);
     assert_eq!(pick("x /zzz"), Vec::<String>::new());
     // Sam's first name says who he is; Kim has no name, so the address.
     assert_eq!(pick("x with s"), ["Sam"]);

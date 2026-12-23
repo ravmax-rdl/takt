@@ -113,6 +113,8 @@ impl Composer {
 
     fn picker_view(&self, picker: &Picker, cx: &mut Context<Self>) -> AnyElement {
         let t = tokens(cx);
+        let kind = picker.kind.kind();
+        let set = self.quick.has(kind) || (kind == Kind::Time && self.quick.has(Kind::AllDay));
         let rows = picker.items.iter().enumerate().map(|(ix, item)| {
             let selected = ix == picker.selected;
             let key: Option<SharedString> = match ix {
@@ -175,11 +177,26 @@ impl Composer {
                 .test_support()
         });
         deferred(
-            div()
-                .absolute()
-                .top(px(30.))
-                .left_0()
-                .child(floating_card(cx).w(px(250.)).p(px(4.)).children(rows)),
+            div().absolute().top(px(30.)).left_0().child(
+                floating_card(cx)
+                    .w(px(250.))
+                    .p(px(4.))
+                    .children(rows)
+                    .when(set, |card| {
+                        card.child(
+                            h_flex()
+                                .px(px(8.))
+                                .pt(px(6.))
+                                .pb(px(3.))
+                                .gap(px(6.))
+                                .items_center()
+                                .caption()
+                                .text_color(t.text_tertiary)
+                                .child(key_hint("Del", cx))
+                                .child("Leave it out"),
+                        )
+                    }),
+            ),
         )
         .with_priority(2)
         .into_any_element()

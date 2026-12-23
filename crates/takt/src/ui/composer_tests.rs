@@ -255,6 +255,26 @@ fn a_menu_writes_new_words_in_place_of_the_old(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn delete_in_a_menu_leaves_out_what_the_pill_read(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Lunch tomorrow at 1pm", cx);
+    rig.press("alt-d", cx);
+    rig.press("backspace", cx);
+    assert_eq!(rig.title(cx), "Lunch tomorrow");
+    // Back in the line, and the other words are still read.
+    rig.input(" now", cx);
+    assert_eq!(rig.line(cx), "Lunch tomorrow at 1pm now");
+    let card = rig.composer(cx).unwrap();
+    assert!(cx.read(|cx| card.read(cx).reading().has(Kind::Time)));
+    // A menu of something not read has nothing to leave out.
+    rig.press("alt-l", cx);
+    rig.press("backspace", cx);
+    assert!(rig.composer(cx).is_some());
+    rig.press("escape", cx);
+}
+
+#[gpui_kit::test]
 fn a_menu_for_the_calendar_writes_its_word(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[lunch(Utc::now().date_naive())], cx);
     rig.press("c", cx);
