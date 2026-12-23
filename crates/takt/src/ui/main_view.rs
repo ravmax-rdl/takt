@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
-use chrono::{Datelike as _, NaiveDate, TimeDelta, Timelike as _, Utc};
+use chrono::{Datelike as _, NaiveDate, TimeDelta, Timelike as _};
 use gpui_kit::component::list::{List, ListEvent, ListState};
 use gpui_kit::component::{IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,6 +13,7 @@ use gpui_kit::*;
 use takt_sync::{Command, SyncEvent};
 
 use crate::agenda::RowKey;
+use crate::clock;
 use crate::config::ViewSettings;
 use crate::grid::Chip;
 use crate::keys::{
@@ -181,7 +182,7 @@ impl MainView {
         cx: &mut Context<Self>,
     ) -> Self {
         let tz = settings.time_zone.unwrap_or_else(crate::display_zone);
-        let today = Utc::now().with_timezone(&tz).date_naive();
+        let today = clock::now().with_timezone(&tz).date_naive();
         let options = ModelOptions {
             tz,
             secondary_tz: settings.secondary_time_zone,
@@ -870,7 +871,7 @@ impl MainView {
     fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let model = self.model.read(cx);
         let snapshot = &model.snapshot;
-        let now = Utc::now().with_timezone(&model.tz);
+        let now = clock::now().with_timezone(&model.tz);
         if self.scroll_pending && snapshot.view.has_time_grid() && snapshot.range.is_some() {
             // An hour of context above the current time, and its whole label.
             let top = now.hour().saturating_sub(1) as f32 * look::hour_height(cx) - 10.;
@@ -954,7 +955,7 @@ impl MainView {
             today: model.today(),
             anchor: model.anchor(),
             use_24h: model.snapshot.use_24h,
-            now: Utc::now(),
+            now: clock::now(),
             hour: look::hour_height(cx),
             narrow_days: width / 7. < 130.,
             tight_days: (width - gutter) / 7. < 72.,
@@ -1510,7 +1511,7 @@ mod tests {
     /// An hour of today in UTC, the zone the tests show: counting from now
     /// would put an event on the next day late in the evening.
     fn today_at(hour: u32) -> chrono::DateTime<Utc> {
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         today.and_hms_opt(hour, 0, 0).unwrap().and_utc()
     }
 
@@ -1613,7 +1614,7 @@ mod tests {
 
     /// Seeds "Holiday" all day today and "Lunch" at 12:00 UTC today, plus `extra`.
     fn seed_today(db: &std::path::Path, extra: &[Item<EventFields>]) -> chrono::NaiveDate {
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         let mut store = takt_store::Store::open(db).unwrap();
         store.upsert_account("acc", "me@example.com").unwrap();
         let cal: Item<CalendarListEntry> =
@@ -1895,7 +1896,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_full_month_cell_says_how_many_more_and_opens_the_day(cx: &mut TestAppContext) {
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         let extra: Vec<_> = (0..10)
             .map(|n| timed(&format!("extra{n}"), "Extra", today, 8 + n))
             .collect();
@@ -1978,7 +1979,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn the_palette_finds_an_event_weeks_away_and_opens_it(cx: &mut TestAppContext) {
-        let day = Utc::now().date_naive() + TimeDelta::days(45);
+        let day = crate::clock::now().date_naive() + TimeDelta::days(45);
         let grid = Grid::open(
             ViewKind::Week,
             &[timed("far", "Zebra planning", day, 15)],
@@ -2075,7 +2076,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_hours_start_right_under_the_all_day_events(cx: &mut TestAppContext) {
         for count in [0, 2, 9] {
-            let today = Utc::now().date_naive();
+            let today = crate::clock::now().date_naive();
             let events: Vec<_> = (0..count)
                 .map(|n| {
                     Item::from_value(json!({
@@ -2103,7 +2104,7 @@ mod tests {
     fn glass_knows_the_events_on_screen(cx: &mut TestAppContext) {
         use crate::ui::glass::{Part, noted};
 
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         let grid = Grid::open(ViewKind::Day, &[timed("one", "One", today, 12)], cx);
         let block = |cx: &mut TestAppContext| {
             cx.update_window(grid.window, |_, window, _| {
@@ -2128,7 +2129,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn details_go_to_the_other_side_of_the_grid(cx: &mut TestAppContext) {
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         let monday = today - TimeDelta::days(today.weekday().num_days_from_monday().into());
         let sunday = monday + TimeDelta::days(6);
         let grid = Grid::open(

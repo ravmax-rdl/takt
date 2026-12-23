@@ -15,6 +15,7 @@ use takt_store::{Range, Store};
 use super::Ledger;
 use super::scheduler::{EventRef, Reminder, Scheduler, plan};
 use super::text::toast_text;
+use crate::clock;
 
 /// How often the scheduler looks at the clock. A reminder is at most this late.
 const TICK: Duration = Duration::from_secs(15);
@@ -120,7 +121,7 @@ pub fn start(cx: &mut App, options: ServiceOptions) -> Task<()> {
         let mut last_version: Option<i64> = None;
         let mut last_plan: Option<DateTime<Utc>> = None;
         loop {
-            let now = Utc::now();
+            let now = clock::now();
             if watcher.is_none() {
                 watcher = Store::open_read_only(&db_file).ok();
             }
@@ -143,7 +144,7 @@ pub fn start(cx: &mut App, options: ServiceOptions) -> Task<()> {
                 }
             }
 
-            let due = scheduler.take_due(Utc::now());
+            let due = scheduler.take_due(clock::now());
             if !due.is_empty() {
                 // Remember before showing: a crash in between loses a
                 // notification rather than repeating it forever.
@@ -176,7 +177,7 @@ fn show(
     shown: &RefCell<HashMap<String, Reveal>>,
     cx: &mut App,
 ) {
-    let text = toast_text(reminder, Utc::now(), tz, use_24h);
+    let text = toast_text(reminder, clock::now(), tz, use_24h);
     let tag = reminder.key.clone();
     shown.borrow_mut().insert(
         tag.clone(),

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use takt_sync::SyncEvent;
 
 use super::{Hover, InsightsPanel};
+use crate::clock;
 use crate::insights::{Kind, YearGrid};
 use crate::ui::editing_tests::{Rig, item, lunch};
 use crate::ui::insights_charts as charts;
@@ -35,7 +36,7 @@ fn total(rig: &Rig, cx: &mut TestAppContext) -> Option<f64> {
 }
 
 fn today() -> NaiveDate {
-    chrono::Utc::now().date_naive()
+    clock::now().date_naive()
 }
 
 fn monday(rig: &Rig) -> NaiveDate {

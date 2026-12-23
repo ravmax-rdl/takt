@@ -1,4 +1,4 @@
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::list::{ListDelegate, ListItem, ListState};
@@ -8,6 +8,7 @@ use gpui_kit::*;
 use takt_store::When;
 
 use crate::agenda::{AgendaRow, DaySection, RowKey};
+use crate::clock;
 use crate::model::CalendarModel;
 use crate::ui::controls::{ghost_button, icon};
 use crate::ui::editing::EventRef;
@@ -204,7 +205,7 @@ impl ListDelegate for AgendaDelegate {
 fn render_row(row: &AgendaRow, cx: &App) -> Div {
     let t = tokens(cx);
     let over = match row.times {
-        Some((_, When::At(end))) => end <= Utc::now(),
+        Some((_, When::At(end))) => end <= clock::now(),
         _ => false,
     };
     let tint = if over {
