@@ -77,6 +77,9 @@ impl Rig {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::keys::bind(cx);
+            // Dialogs slide in on the wall clock, so a click lands where the
+            // button was a frame ago. Reduced motion shows them at rest.
+            cx.set_reduce_motion(true);
         });
         let (commands, commands_rx) = async_channel::unbounded();
         let (_events_tx, events_rx) = async_channel::unbounded();
