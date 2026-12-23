@@ -107,6 +107,8 @@ impl Store {
                 continue;
             }
             let due = t.due_date();
+            // An undated task still changes what the tasks panel shows.
+            changes.task_lists.insert(list_id.to_owned());
             if let Some(date) = due {
                 changes.touch_task_list(list_id, Some(day_span(date)));
             }
@@ -188,7 +190,7 @@ impl Store {
 }
 
 /// A task's date as a span, a day wider each side for display zones.
-fn day_span(date: NaiveDate) -> TimeSpan {
+pub(crate) fn day_span(date: NaiveDate) -> TimeSpan {
     let start = date.and_time(NaiveTime::MIN).and_utc();
     TimeSpan {
         start: start - TimeDelta::days(1),
