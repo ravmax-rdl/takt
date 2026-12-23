@@ -6,12 +6,14 @@
 //! ```
 //!
 //! The argument is the view to open in: day, week (the default), month or agenda.
-//! Add `new` to open with the editor on a new event.
+//! Add `new` to open with the editor on a new event, or `tasks` to open with
+//! the tasks panel.
 //!
 //! Changes are answered by a stand-in for the sync thread that applies them
 //! to the temporary cache, so creating, editing, dragging and deleting can be
-//! tried. Repeating events answer all three scopes of the prompt. It does not
-//! reset occurrences changed on their own when a series changes, as Google does.
+//! tried, and so can adding, completing, editing, moving and deleting tasks.
+//! Repeating events answer all three scopes of the prompt. It does not reset
+//! occurrences changed on their own when a series changes, as Google does.
 
 use chrono::{Datelike as _, NaiveDate, NaiveDateTime, TimeDelta, Utc};
 use gpui_kit::component::{ActiveTheme as _, Theme, TitleBar, v_flex};
@@ -22,9 +24,14 @@ use takt::draft::{merge_patch, occurrence_raw};
 use takt::series::when_of;
 use takt::ui::MainView;
 use takt::view::ViewKind;
-use takt_google::model::{CalendarListEntry, Colors, EventFields, Item, Setting};
+use takt_google::model::{
+    CalendarListEntry, Colors, EventFields, Item, Setting, TaskFields, TaskListFields,
+};
 use takt_store::{ChangeSet, Store, When};
-use takt_sync::{Command, Recreate, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
+use takt_sync::{
+    Command, Recreate, SyncEvent, TaskOp, TaskWriteRequest, WriteError, WriteOp, WriteOutcome,
+    WriteRequest,
+};
 
 struct Demo {
     main: Entity<MainView>,
@@ -195,6 +202,229 @@ fn seed(db: &std::path::Path) {
             None,
         )
         .unwrap();
+}
+
+/// Two lists on one account and one on the other, with subtasks, dates
+/// around today, an overdue task and completed ones.
+fn seed_tasks(db: &std::path::Path) {
+    let mut store = Store::open(db).unwrap();
+    let today = Utc::now().date_naive();
+    let due = |n: i64| format!("{}T00:00:00.000Z", today + TimeDelta::days(n));
+    let lists = |values: Vec<Value>| -> Vec<Item<TaskListFields>> {
+        values
+            .into_iter()
+            .map(|v| Item::from_value(v).unwrap())
+            .collect()
+    };
+    store
+        .apply_task_lists(
+            "home",
+            &lists(vec![
+                json!({"id": "my-tasks", "title": "My Tasks"}),
+                json!({"id": "groceries", "title": "Groceries"}),
+            ]),
+        )
+        .unwrap();
+    store
+        .apply_task_lists(
+            "work",
+            &lists(vec![json!({"id": "work-tasks", "title": "Work"})]),
+        )
+        .unwrap();
+    let position = |n: u32| format!("{:020}", n * 1000);
+    let tasks = |values: Vec<Value>| -> Vec<Item<TaskFields>> {
+        values
+            .into_iter()
+            .map(|v| Item::from_value(v).unwrap())
+            .collect()
+    };
+    store
+        .apply_tasks_page(
+            "home",
+            "my-tasks",
+            &tasks(vec![
+                json!({"id": "trip", "title": "Plan the weekend trip", "status": "needsAction",
+                    "due": due(2), "position": position(1),
+                    "notes": "Check train times first."}),
+                json!({"id": "trip-hotel", "title": "Book the hotel", "status": "needsAction",
+                    "parent": "trip", "due": due(1), "position": position(1)}),
+                json!({"id": "trip-train", "title": "Buy train tickets", "status": "needsAction",
+                    "parent": "trip", "position": position(2)}),
+                json!({"id": "trip-pack", "title": "Pack", "status": "needsAction",
+                    "parent": "trip", "position": position(3)}),
+                json!({"id": "rent", "title": "Pay rent", "status": "needsAction",
+                    "due": due(-3), "position": position(2)}),
+                json!({"id": "passport", "title": "Renew passport", "status": "needsAction",
+                    "position": position(3), "notes": "Photos at the chemist.\nForm is on the desk."}),
+                json!({"id": "tax", "title": "File the tax return", "status": "needsAction",
+                    "due": due(12), "position": position(4)}),
+                json!({"id": "dentist", "title": "Book the dentist", "status": "completed",
+                    "completed": format!("{}T09:00:00.000Z", today - TimeDelta::days(2)),
+                    "due": due(-2), "position": position(5)}),
+                json!({"id": "gift", "title": "Order a birthday gift", "status": "completed",
+                    "completed": format!("{}T18:30:00.000Z", today - TimeDelta::days(5)),
+                    "position": position(6)}),
+            ]),
+            None,
+        )
+        .unwrap();
+    store
+        .apply_tasks_page(
+            "home",
+            "groceries",
+            &tasks(vec![
+                json!({"id": "milk", "title": "Milk and eggs", "status": "needsAction",
+                    "due": due(0), "position": position(1)}),
+                json!({"id": "bread", "title": "Sourdough", "status": "needsAction",
+                    "position": position(2)}),
+                json!({"id": "coffee", "title": "Coffee beans", "status": "needsAction",
+                    "due": due(0), "position": position(3)}),
+            ]),
+            None,
+        )
+        .unwrap();
+    store
+        .apply_tasks_page(
+            "work",
+            "work-tasks",
+            &tasks(vec![
+                json!({"id": "report", "title": "Send the quarterly report", "status": "needsAction",
+                    "due": due(1), "position": position(1)}),
+                json!({"id": "report-numbers", "title": "Check the numbers", "status": "needsAction",
+                    "parent": "report", "position": position(1)}),
+                json!({"id": "slides", "title": "Update the slides", "status": "needsAction",
+                    "due": due(4), "position": position(2)}),
+                json!({"id": "expenses", "title": "Submit expenses", "status": "needsAction",
+                    "position": position(3)}),
+            ]),
+            None,
+        )
+        .unwrap();
+}
+
+fn put_task(
+    store: &mut Store,
+    request: &TaskWriteRequest,
+    raw: Value,
+) -> Result<ChangeSet, String> {
+    let item = Item::<TaskFields>::from_value(raw).map_err(|e| e.to_string())?;
+    store
+        .apply_task(&request.account_id, &request.list_id, &item)
+        .map_err(|e| e.to_string())
+}
+
+/// What `tasks.move` does: the task goes under `parent` after `previous`,
+/// and its new siblings get fresh positions.
+fn place_task(
+    store: &mut Store,
+    request: &TaskWriteRequest,
+    task_id: &str,
+    parent: Option<&str>,
+    previous: Option<&str>,
+) -> Result<ChangeSet, String> {
+    let mut siblings: Vec<_> = store
+        .tasks_all()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|t| {
+            t.account_id == request.account_id
+                && t.list_id == request.list_id
+                && t.parent.as_deref() == parent
+                && t.task_id != task_id
+        })
+        .collect();
+    siblings.sort_by_key(|t| (t.position.len(), t.position.clone()));
+    let mut order: Vec<String> = siblings.into_iter().map(|t| t.task_id).collect();
+    let at = previous
+        .and_then(|p| order.iter().position(|id| id == p))
+        .map_or(0, |ix| ix + 1);
+    order.insert(at, task_id.to_owned());
+    let mut changes = ChangeSet::default();
+    for (ix, id) in order.iter().enumerate() {
+        let mut raw = store
+            .task_raw(&request.account_id, &request.list_id, id)
+            .map_err(|e| e.to_string())?
+            .ok_or("the task is not in the demo cache")?;
+        raw["position"] = format!("{:020}", (ix + 1) * 1000).into();
+        if id == task_id {
+            match parent {
+                Some(parent) => raw["parent"] = parent.into(),
+                None => {
+                    raw.as_object_mut().map(|o| o.remove("parent"));
+                }
+            }
+        }
+        changes.merge(put_task(store, request, raw)?);
+    }
+    Ok(changes)
+}
+
+/// What Google would do with one task write, done to the cache instead.
+fn apply_task(
+    store: &mut Store,
+    request: &TaskWriteRequest,
+    version: u32,
+) -> Result<(ChangeSet, WriteOutcome), String> {
+    let done = |id: &str| WriteOutcome {
+        calendar_id: request.list_id.clone(),
+        event_id: id.to_owned(),
+    };
+    let existing = |store: &Store, id: &str| {
+        store
+            .task_raw(&request.account_id, &request.list_id, id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "the task is not in the demo cache".to_owned())
+    };
+    match &request.op {
+        TaskOp::Create {
+            body,
+            parent,
+            previous,
+        } => {
+            let id = format!("demo-task-{version}");
+            let mut raw = body.clone();
+            raw["id"] = id.clone().into();
+            raw["status"] = "needsAction".into();
+            raw["position"] = format!("{:020}", 0).into();
+            let mut changes = put_task(store, request, raw)?;
+            changes.merge(place_task(
+                store,
+                request,
+                &id,
+                parent.as_deref(),
+                previous.as_deref(),
+            )?);
+            Ok((changes, done(&id)))
+        }
+        TaskOp::Update { task_id, patch } => {
+            let mut raw = existing(store, task_id)?;
+            merge_patch(&mut raw, patch);
+            if raw["status"] == "completed" && raw.get("completed").is_none() {
+                raw["completed"] = Utc::now().to_rfc3339().into();
+            }
+            Ok((put_task(store, request, raw)?, done(task_id)))
+        }
+        TaskOp::Move {
+            task_id,
+            parent,
+            previous,
+        } => {
+            let changes = place_task(
+                store,
+                request,
+                task_id,
+                parent.as_deref(),
+                previous.as_deref(),
+            )?;
+            Ok((changes, done(task_id)))
+        }
+        TaskOp::Delete { task_id } => {
+            let changes = store
+                .mark_task_deleted(&request.account_id, &request.list_id, task_id)
+                .map_err(|e| e.to_string())?;
+            Ok((changes, done(task_id)))
+        }
+    }
 }
 
 /// What Google would do with one write, done to the cache instead.
@@ -385,6 +615,20 @@ fn answer_commands(
                         result,
                     });
                 }
+                Command::WriteTask(request) => {
+                    version += 1;
+                    let result = match apply_task(&mut store, &request, version) {
+                        Ok((changes, outcome)) => {
+                            changed(&request.account_id, changes);
+                            Ok(outcome)
+                        }
+                        Err(message) => Err(WriteError::Rejected(message)),
+                    };
+                    let _ = events.send_blocking(SyncEvent::WriteDone {
+                        id: request.id,
+                        result,
+                    });
+                }
                 _ => {}
             }
         }
@@ -397,9 +641,11 @@ fn main() {
         .and_then(|name| ViewKind::parse(&name))
         .unwrap_or_default();
     let open_editor = std::env::args().any(|arg| arg == "new");
+    let open_tasks = std::env::args().any(|arg| arg == "tasks");
     let dir = tempfile::tempdir().expect("a temporary directory");
     let db = dir.path().join("takt.sqlite3");
     seed(&db);
+    seed_tasks(&db);
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
         takt::keys::bind(cx);
@@ -424,6 +670,9 @@ fn main() {
                 ..ViewSettings::default()
             };
             let main = cx.new(|cx| MainView::new(db, settings, commands, events, window, cx));
+            if open_tasks {
+                main.update(cx, |view, cx| view.toggle_tasks(window, cx));
+            }
             if open_editor {
                 // Once the first read has landed, so there are calendars to offer.
                 let main = main.clone();

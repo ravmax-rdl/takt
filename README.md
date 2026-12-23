@@ -66,6 +66,7 @@ takt opens in the week view. The toolbar switches between day, week, month and a
 | `c` | New event |
 | `e` | Edit the selected event |
 | `Delete` / `Backspace` | Delete the selected event, after asking |
+| `g` | Show or hide the tasks panel |
 | `Ctrl+R` (`Cmd+R` on macOS) | Sync now |
 
 Set `TAKT_LOG=debug` for more detailed logs.
@@ -105,6 +106,12 @@ Limits:
 - A series whose rule takt cannot read cannot be changed in takt.
 - Not yet checked against a real Google account; see Known limits.
 
+### Tasks
+
+`g` opens the tasks panel on the right: every task list of every account, with the completed tasks folded away. Type a title and an optional date (`fri`, `+3`, `24 Dec`) and press `Enter` to add. Click a task to select it; the checkbox completes it, and its buttons edit, delete, add a subtask or move it (↑ ↓, ⇥ makes it a subtask, ⇤ makes it a task again). With the list focused: `j`/`k` select, `Space` completes, `e` edits, `Delete` deletes (twice), `Alt+↑`/`Alt+↓` move, `Tab`/`Shift+Tab` indent and outdent, `a` focuses the add row.
+
+Tasks with a date show on the day, week and month views as outlined chips with a checkbox. An open task dated before today stays on its own day, in red. Like event changes, task changes need a connection and keep what you typed when they fail.
+
 ### View settings
 
 Optional, in the same `config.toml`:
@@ -123,7 +130,7 @@ week_start = "monday"                     # default: your Google Calendar settin
 cargo run -p takt --example demo -- month
 ```
 
-This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
+This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event, or `tasks` to open with the tasks panel. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
 
 ## Tests
 
@@ -146,8 +153,8 @@ The capture keeps only an allowlist of event fields (`id`, `status`, `summary`, 
 - The Tasks API stores only the date of a task's due time, and does not expose recurring tasks.
 - Writes have been tested against a fake Google server only, not yet against the real API.
 - Hiding a calendar is a local choice and does not change the calendar's setting in Google.
-- Repeating-event edits (this, following, all) are checked against recorded web and API behaviour and a fake server, not yet against a real calendar. Tasks cannot be changed.
+- Repeating-event edits (this, following, all) are checked against recorded web and API behaviour and a fake server, not yet against a real calendar.
 - Focus time, out of office and working location events need a Google Workspace account and its primary calendar; elsewhere Google refuses them.
 - A description that contains HTML is edited as HTML.
-- Tasks with a due date appear in the agenda only, not yet on the day, week and month grids.
+- Tasks are reordered with buttons and keys, not by dragging. The agenda shows tasks without a checkbox. Task writes, like event writes, have been tested against a fake Google only.
 - Logs rotate daily and only the last 14 days are kept.

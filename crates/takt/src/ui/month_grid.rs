@@ -9,6 +9,7 @@ use gpui_kit::*;
 use crate::grid::{MonthGrid, MonthWeek};
 use crate::layout::{BarSpan, fit_lanes};
 use crate::ui::grid_common::{BAR_HEIGHT, GridState, bar_element, date_id, record_area};
+use crate::ui::task_chips::{self, TaskDays};
 
 /// Height of the weekday names above the grid.
 const WEEKDAYS_HEIGHT: f32 = 24.;
@@ -23,7 +24,13 @@ pub fn lanes_that_fit(height: f32, weeks: usize) -> usize {
 
 /// `height` is the room the whole view has, used to decide how many events
 /// a cell shows before "+N more".
-pub fn render(month: &MonthGrid, height: f32, state: &GridState, cx: &App) -> AnyElement {
+pub fn render(
+    month: &MonthGrid,
+    tasks: &TaskDays,
+    height: f32,
+    state: &GridState,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let cap = lanes_that_fit(height, month.weeks.len());
     let weekdays = h_flex()
@@ -58,14 +65,20 @@ pub fn render(month: &MonthGrid, height: f32, state: &GridState, cx: &App) -> An
                     month
                         .weeks
                         .iter()
-                        .map(|week| week_row(week, cap, state, cx)),
+                        .map(|week| week_row(week, tasks, cap, state, cx)),
                 )
                 .child(record_area(state.day_area)),
         )
         .into_any_element()
 }
 
-fn week_row(week: &MonthWeek, cap: usize, state: &GridState, cx: &App) -> AnyElement {
+fn week_row(
+    week: &MonthWeek,
+    tasks: &TaskDays,
+    cap: usize,
+    state: &GridState,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let row_day = week.days.first().copied().unwrap_or(state.anchor);
     let columns = week.days.len().max(1);
@@ -82,6 +95,13 @@ fn week_row(week: &MonthWeek, cap: usize, state: &GridState, cx: &App) -> AnyEle
             )
         })
         .collect();
+    // A row with tasks gives its last lane to them.
+    let has_tasks = week.days.iter().any(|d| tasks.contains_key(d));
+    let cap = if has_tasks {
+        cap.saturating_sub(1)
+    } else {
+        cap
+    };
     let (shown, more) = fit_lanes(&spans, columns, cap);
     let more_top = DAY_LABEL_HEIGHT + cap.saturating_sub(1) as f32 * BAR_HEIGHT;
 
@@ -108,6 +128,17 @@ fn week_row(week: &MonthWeek, cap: usize, state: &GridState, cx: &App) -> AnyEle
                     bar_element(bar, columns, top, row_day, state, cx)
                 }),
         )
+        .children(week.days.iter().enumerate().filter_map(|(column, date)| {
+            let lane = task_chips::month_lane(*date, tasks, state, cx)?;
+            Some(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left(relative(column as f32 / columns as f32))
+                    .w(relative(1. / columns as f32))
+                    .child(lane),
+            )
+        }))
         .children(
             week.days
                 .iter()

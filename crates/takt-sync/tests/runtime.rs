@@ -496,3 +496,67 @@ async fn a_write_for_an_account_that_is_not_running_is_refused() {
     );
     handle.shutdown();
 }
+
+#[tokio::test]
+async fn a_task_write_command_is_stored_announced_and_answered() {
+    let rig = Rig::new().await;
+    rig.seed_account();
+    rig.mount_happy_google().await;
+    Mock::given(method("POST"))
+        .and(path("/tasks/v1/lists/L1/tasks"))
+        .respond_with(ok(
+            json!({"id": "t1", "title": "Pay rent", "status": "needsAction"}),
+        ))
+        .expect(1)
+        .mount(&rig.server)
+        .await;
+    let handle = rig.start(no_browser());
+    wait_for(&handle.events, synced("acc")).await;
+    // The list exists in the cache once tasks have synced; the write needs it.
+    {
+        let mut store = Store::open(&rig.db()).unwrap();
+        let list =
+            takt_google::model::Item::from_value(json!({"id": "L1", "title": "Tasks"})).unwrap();
+        store.apply_task_lists("acc", &[list]).unwrap();
+    }
+
+    handle
+        .commands
+        .send(Command::WriteTask(Box::new(TaskWriteRequest {
+            id: 51,
+            account_id: "acc".into(),
+            list_id: "L1".into(),
+            op: TaskOp::Create {
+                body: json!({"title": "Pay rent"}),
+                parent: None,
+                previous: None,
+            },
+        })))
+        .await
+        .unwrap();
+    wait_for(
+        &handle.events,
+        |ev| matches!(ev, SyncEvent::Changed { changes, .. } if changes.task_lists.contains("L1")),
+    )
+    .await;
+    let done = wait_for(&handle.events, |ev| {
+        matches!(ev, SyncEvent::WriteDone { .. })
+    })
+    .await;
+    assert_eq!(
+        done,
+        SyncEvent::WriteDone {
+            id: 51,
+            result: Ok(WriteOutcome {
+                calendar_id: "L1".into(),
+                event_id: "t1".into()
+            })
+        }
+    );
+    let tasks = Store::open_read_only(&rig.db())
+        .unwrap()
+        .tasks_all()
+        .unwrap();
+    assert_eq!(tasks.len(), 1);
+    handle.shutdown();
+}

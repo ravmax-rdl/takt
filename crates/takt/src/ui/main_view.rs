@@ -27,6 +27,7 @@ use crate::ui::editing::{Drag, EventRef, Pending, Unfinished};
 use crate::ui::editor::{EventEditor, SaveRequest};
 use crate::ui::grid_common::GridState;
 use crate::ui::mini_calendar::{self, MiniCalendar, shift_month};
+use crate::ui::tasks_panel::{TasksPanel, ToggleTasks};
 use crate::ui::toolbar::{self, TOOLBAR_HEIGHT};
 use crate::ui::{month_grid, sidebar, status_bar, time_grid};
 use crate::view::{self, ViewKind};
@@ -80,6 +81,9 @@ pub struct MainView {
     pub(super) time_area: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Where the month's weeks, or a week's all-day strip, were last drawn.
     pub(super) day_area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The tasks side panel and whether it is shown.
+    pub(super) tasks: Entity<TasksPanel>,
+    pub(super) tasks_open: bool,
     _subscriptions: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -159,6 +163,7 @@ impl MainView {
             week_start: settings.week_start,
             view: settings.default_view,
         };
+        let tasks = cx.new(|cx| TasksPanel::new(db.clone(), commands.clone(), tz, window, cx));
         let model = cx.new(|cx| CalendarModel::new(db, options, today, cx));
         let delegate = AgendaDelegate {
             model: model.clone(),
@@ -167,27 +172,34 @@ impl MainView {
         };
         let list = cx.new(|cx| ListState::new(delegate, window, cx).selectable(true));
 
-        let subscriptions =
-            vec![
-                cx.subscribe_in(&model, window, |this, _, event: &ModelEvent, window, cx| {
-                    match event {
-                        ModelEvent::Reloaded => this.on_reloaded(window, cx),
-                        ModelEvent::WriteDone { id, result } => {
+        let subscriptions = vec![
+            cx.subscribe_in(
+                &model,
+                window,
+                |this, _, event: &ModelEvent, window, cx| match event {
+                    ModelEvent::Reloaded => this.on_reloaded(window, cx),
+                    ModelEvent::TasksChanged => this.tasks.update(cx, |panel, cx| panel.reload(cx)),
+                    ModelEvent::WriteDone { id, result } => {
+                        if !this.on_task_write_done(*id, result, window, cx) {
                             this.on_write_done(*id, result, window, cx)
                         }
                     }
-                }),
-                cx.subscribe_in(&list, window, |this, _, event: &ListEvent, window, cx| {
-                    this.on_list_event(event, window, cx)
-                }),
-                cx.observe_window_activation(window, |this, window, cx| {
-                    let active = window.is_window_active();
-                    let _ = this.commands.try_send(Command::WindowFocus(active));
-                    if active {
-                        this.model.update(cx, |m, cx| m.refresh_today(cx));
-                    }
-                }),
-            ];
+                },
+            ),
+            cx.subscribe_in(&tasks, window, |this, _, event, window, cx| {
+                this.on_tasks_event(event, window, cx)
+            }),
+            cx.subscribe_in(&list, window, |this, _, event: &ListEvent, window, cx| {
+                this.on_list_event(event, window, cx)
+            }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                let active = window.is_window_active();
+                let _ = this.commands.try_send(Command::WindowFocus(active));
+                if active {
+                    this.model.update(cx, |m, cx| m.refresh_today(cx));
+                }
+            }),
+        ];
 
         // Weak, so the bridge ends once the model is gone.
         let bridge_model = model.downgrade();
@@ -244,6 +256,8 @@ impl MainView {
             press_claimed: false,
             time_area: Rc::default(),
             day_area: Rc::default(),
+            tasks,
+            tasks_open: false,
             _subscriptions: subscriptions,
             _tasks: vec![bridge, ticker],
         };
@@ -723,10 +737,11 @@ impl MainView {
                 - f32::from(TITLE_BAR_HEIGHT)
                 - TOOLBAR_HEIGHT
                 - STATUS_BAR_HEIGHT;
-            return month_grid::render(&snapshot.month, height, &state, cx);
+            return month_grid::render(&snapshot.month, &snapshot.tasks, height, &state, cx);
         }
         time_grid::render(
             &snapshot.grid,
+            &snapshot.tasks,
             &self.grid_scroll,
             Some((now.date_naive(), now.hour() * 60 + now.minute())),
             &state,
@@ -822,6 +837,9 @@ impl Render for MainView {
             .on_action(cx.listener(Self::show_week))
             .on_action(cx.listener(Self::show_month))
             .on_action(cx.listener(Self::show_agenda))
+            .on_action(
+                cx.listener(|this, _: &ToggleTasks, window, cx| this.toggle_tasks(window, cx)),
+            )
             .child(sidebar::render(model, &self.commands, mini, cx))
             .child(
                 v_flex()
@@ -852,6 +870,7 @@ impl Render for MainView {
                     .flex_1()
                     .min_h_0()
                     .child(main)
+                    .when(self.tasks_open, |row| row.child(self.tasks.clone()))
                     .children(self.editor.clone()),
             )
             .children(unfinished_bar)
