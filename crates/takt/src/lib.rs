@@ -13,6 +13,7 @@ pub mod model;
 pub mod rule;
 pub mod series;
 pub mod tasks;
+pub mod reminders;
 pub mod ui;
 pub mod view;
 
