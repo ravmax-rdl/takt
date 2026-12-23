@@ -8,6 +8,8 @@ use gpui_kit::{Application, AssetSource, SharedString};
 icon_assets!(
     TaktIcons,
     [
+        ArrowDown,
+        ArrowUp,
         Bell,
         Calendar,
         CalendarDays,
@@ -22,6 +24,8 @@ icon_assets!(
         Globe,
         GripVertical,
         List,
+        ListIndentDecrease,
+        ListIndentIncrease,
         ListTodo,
         MapPin,
         Pencil,

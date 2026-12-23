@@ -8,15 +8,11 @@ use std::path::PathBuf;
 use async_channel::Sender;
 use chrono::Utc;
 use chrono_tz::Tz;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_store::Store;
@@ -26,9 +22,14 @@ use crate::tasks::{
     PanelList, PanelTask, Place, Shift, TaskRef, build_panel, completion_patch, create_body,
     edit_patch, read_due,
 };
+use crate::ui::controls::{
+    button, field, ghost_button, icon, icon_button, primary_button, small_icon_button, task_check,
+};
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, tokens};
+use crate::ui::toolbar::TOOLBAR_HEIGHT;
 
 /// Width of the panel.
-pub const PANEL_WIDTH: f32 = 340.;
+pub const PANEL_WIDTH: f32 = 360.;
 /// Task writes use ids from here up, so they never meet an event write's id.
 pub const TASK_WRITE_BASE: u64 = 1 << 40;
 
@@ -698,30 +699,34 @@ fn row_id(task: &TaskRef) -> String {
     format!("{}-{}", task.list_id, task.task_id)
 }
 
+/// Room at the panel's left and right.
+const INSET: f32 = 16.;
+
 impl TasksPanel {
     fn header(&self, cx: &mut Context<Self>) -> Div {
-        let theme = cx.theme();
         h_flex()
             .w_full()
-            .px_3()
-            .py_2()
+            .h(px(TOOLBAR_HEIGHT))
+            .flex_none()
+            .pl(px(INSET))
+            .pr(px(10.))
+            .gap(px(2.))
             .items_center()
-            .justify_between()
-            .child(div().font_semibold().child("Tasks"))
+            .child(div().flex_1().title_medium().child("Tasks"))
             .child(
-                Button::new("tasks-close")
-                    .ghost()
-                    .xsmall()
-                    .label("Close")
-                    .tooltip("Close (G)")
+                icon_button("tasks-add", IconName::Plus, "Add a task (A)")
+                    .on_click(cx.listener(|this, _, window, cx| this.focus_add(window, cx))),
+            )
+            .child(
+                icon_button("tasks-close", IconName::X, "Close (G)")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(TasksEvent::Close))),
             )
             .border_b_1()
-            .border_color(theme.border)
+            .border_color(tokens(cx).border)
     }
 
     fn add_row(&self, cx: &mut Context<Self>) -> Div {
-        let theme = cx.theme();
+        let t = tokens(cx);
         let target = self.target().and_then(|t| {
             self.lists
                 .iter()
@@ -734,108 +739,139 @@ impl TasksPanel {
             .map(|t| t.title.clone());
         let destination = match (&subtask_of, target) {
             (Some(parent), _) => h_flex()
-                .gap_1()
+                .flex_1()
+                .min_w_0()
+                .gap(px(4.))
                 .items_center()
                 .child(
                     div()
-                        .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .caption()
+                        .text_color(t.text_tertiary)
                         .child(format!("Subtask of {parent}")),
                 )
                 .child(
-                    Button::new("task-add-cancel")
-                        .ghost()
-                        .xsmall()
-                        .label("Cancel")
+                    small_icon_button("task-add-cancel", IconName::X, "Not a subtask")
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_subtask(cx))),
                 ),
-            (None, Some(list)) => h_flex().gap_1().items_center().child(
-                Button::new("task-add-list")
-                    .ghost()
-                    .xsmall()
-                    .label(format!("In {}", list.title))
+            (None, Some(list)) => h_flex().flex_1().min_w_0().child(
+                ghost_button("task-add-list", format!("In {}", list.title))
+                    .ml(px(-10.))
+                    .text_color(t.text_tertiary)
                     .tooltip("Change the list")
                     .disabled(self.lists.len() < 2)
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_target(cx))),
             ),
-            (None, None) => h_flex(),
+            (None, None) => h_flex().flex_1(),
         };
         v_flex()
             .w_full()
-            .px_3()
-            .py_2()
-            .gap_1()
+            .flex_none()
+            .px(px(INSET))
+            .py(px(12.))
+            .gap(px(8.))
             .border_b_1()
-            .border_color(theme.border)
+            .border_color(t.border_subtle)
             .child(
                 h_flex()
-                    .gap_1()
-                    .child(div().flex_1().child(Input::new(&self.add_title).small()))
-                    .child(div().w(px(84.)).child(Input::new(&self.add_due).small()))
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().child(field(&self.add_title)))
+                    .child(div().w(px(96.)).flex_none().child(field(&self.add_due))),
+            )
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(destination)
                     .child(
-                        Button::new("task-add")
-                            .xsmall()
-                            .label("Add")
+                        button("task-add", "Add")
                             .on_click(cx.listener(|this, _, window, cx| this.add_task(window, cx))),
                     ),
             )
-            .child(destination)
     }
 
     fn list_section(&self, list: &PanelList, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let t = tokens(cx);
         let key = (list.account_id.clone(), list.list_id.clone());
         let expanded = self.done_open.contains(&key);
         let toggle_list = list.clone();
         let heading = h_flex()
             .w_full()
-            .px_3()
-            .pt_3()
-            .pb_1()
-            .gap_2()
-            .items_baseline()
-            .child(div().text_sm().font_semibold().child(list.title.clone()))
-            .when_some(list.badge.clone(), |row, badge| {
-                row.child(div().text_xs().text_color(muted).child(badge))
-            })
+            .h(px(32.))
+            .px(px(INSET))
+            .gap(px(6.))
+            .items_center()
             .child(
                 div()
-                    .text_xs()
-                    .text_color(muted)
+                    .flex_none()
+                    .max_w(px(200.))
+                    .truncate()
+                    .caption_medium()
+                    .text_color(t.text_secondary)
+                    .child(list.title.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .caption()
+                    .text_color(t.text_tertiary)
                     .child(list.open.len().to_string()),
-            );
+            )
+            .when_some(list.badge.clone(), |row, badge| {
+                row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_right()
+                        .caption()
+                        .text_color(t.text_tertiary)
+                        .child(badge),
+                )
+            });
         v_flex()
             .id(eid(format!("tasks-list-{}", list.list_id)))
             .w_full()
+            .pt(px(8.))
             .child(heading)
             .children(list.open.iter().map(|task| self.task_row(task, cx)))
             .when(list.open.is_empty(), |column| {
                 column.child(
                     div()
-                        .px_3()
-                        .py_1()
-                        .text_xs()
-                        .text_color(muted)
+                        .px(px(INSET))
+                        .py(px(4.))
+                        .caption()
+                        .text_color(t.text_tertiary)
                         .child("Nothing to do"),
                 )
             })
             .when(!list.done.is_empty(), |column| {
+                let chevron = if expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                };
                 column
                     .child(
-                        Button::new(eid(format!("tasks-done-{}", list.list_id)))
-                            .ghost()
-                            .xsmall()
-                            .label(format!(
-                                "{} Completed ({})",
-                                if expanded { "▾" } else { "▸" },
-                                list.done.len()
-                            ))
+                        h_flex()
+                            .id(eid(format!("tasks-done-{}", list.list_id)))
+                            .mx(px(8.))
+                            .px(px(8.))
+                            .h(px(CONTROL_HEIGHT))
+                            .gap(px(8.))
+                            .items_center()
+                            .rounded(px(RADIUS_MD))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(t.bg_hover))
+                            .caption_medium()
+                            .text_color(t.text_tertiary)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.toggle_done_section(&toggle_list, cx)
-                            })),
+                            }))
+                            .child(icon(chevron, t.text_tertiary))
+                            .child(format!("Completed {}", list.done.len()))
+                            .test_support(),
                     )
                     .when(expanded, |column| {
                         column.children(list.done.iter().map(|task| self.task_row(task, cx)))
@@ -849,25 +885,29 @@ impl TasksPanel {
         if let Some(form) = self.edit.as_ref().filter(|f| f.task.task == task.task) {
             return self.edit_form(form, cx);
         }
-        let theme = cx.theme();
+        let t = tokens(cx);
         let selected = self.selected.as_ref() == Some(&task.task);
         let done = self
             .pending_done
             .get(&task.task)
             .copied()
             .unwrap_or(task.done);
+        let overdue = task.overdue && !done;
         let id = row_id(&task.task);
         let (toggle, pick) = (task.task.clone(), task.task.clone());
         let line = h_flex()
             .w_full()
-            .gap_2()
+            .gap(px(8.))
             .items_start()
             .child(
-                Checkbox::new(eid(format!("task-check-{id}")))
-                    .checked(done)
-                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                        this.set_done(toggle.clone(), *checked, cx)
-                    })),
+                div().pt(px(2.)).child(
+                    task_check(eid(format!("task-check-{id}")), done, overdue, cx)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.set_done(toggle.clone(), !done, cx)
+                        }))
+                        .test_support(),
+                ),
             )
             .child(
                 v_flex()
@@ -875,10 +915,8 @@ impl TasksPanel {
                     .min_w_0()
                     .child(
                         div()
-                            .text_sm()
-                            .when(done, |d| {
-                                d.line_through().text_color(theme.muted_foreground)
-                            })
+                            .body()
+                            .when(done, |d| d.line_through().text_color(t.text_tertiary))
                             .child(if task.title.is_empty() {
                                 "(No title)".to_owned()
                             } else {
@@ -888,9 +926,9 @@ impl TasksPanel {
                     .when(!task.notes.is_empty(), |column| {
                         column.child(
                             div()
-                                .text_xs()
+                                .caption()
                                 .truncate()
-                                .text_color(theme.muted_foreground)
+                                .text_color(t.text_tertiary)
                                 .child(task.notes.lines().next().unwrap_or_default().to_owned()),
                         )
                     }),
@@ -899,23 +937,21 @@ impl TasksPanel {
                 row.child(
                     div()
                         .flex_none()
-                        .text_xs()
-                        .text_color(if task.overdue && !done {
-                            theme.danger
-                        } else {
-                            theme.muted_foreground
-                        })
+                        .caption()
+                        .line_height(px(20.))
+                        .text_color(if overdue { t.danger } else { t.text_tertiary })
                         .child(label),
                 )
             });
         v_flex()
             .id(eid(format!("task-row-{id}")))
-            .w_full()
-            .pl(px(12. + task.depth as f32 * 22.))
-            .pr_3()
-            .py_1()
-            .when(selected, |d| d.bg(theme.list_active))
-            .hover(|s| s.bg(theme.list_hover))
+            .mx(px(8.))
+            .pl(px(8. + task.depth as f32 * 24.))
+            .pr(px(8.))
+            .py(px(4.))
+            .rounded(px(RADIUS_MD))
+            .hover(|s| s.bg(t.bg_hover))
+            .when(selected, |d| d.bg(t.bg_selected))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| this.select(pick.clone(), window, cx)))
             .child(line)
@@ -928,122 +964,118 @@ impl TasksPanel {
     fn task_actions(&self, task: &PanelTask, cx: &mut Context<Self>) -> Div {
         let id = row_id(&task.task);
         let confirming = self.confirm_delete.as_ref() == Some(&task.task);
-        let shift = |name: &'static str, label: &'static str, tip: &'static str, which: Shift| {
+        let shift = |name: &'static str, image: IconName, tip: &'static str, which: Shift| {
             let target = task.task.clone();
             task.moves.get(which).map(|_| {
-                Button::new(eid(format!("task-{name}-{id}")))
-                    .ghost()
-                    .xsmall()
-                    .label(label)
-                    .tooltip(tip)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.shift(target.clone(), which, cx)),
-                    )
+                small_icon_button(eid(format!("task-{name}-{id}")), image, tip).on_click(
+                    cx.listener(move |this, _, _, cx| this.shift(target.clone(), which, cx)),
+                )
             })
         };
         let (edit, sub, delete) = (task.task.clone(), task.task.clone(), task.task.clone());
+        let delete_id = eid(format!("task-delete-{id}"));
         h_flex()
             .w_full()
-            .pl(px(26.))
-            .pt_1()
-            .gap_1()
-            .flex_wrap()
-            .children(shift("up", "↑", "Move up (Alt+Up)", Shift::Up))
-            .children(shift("down", "↓", "Move down (Alt+Down)", Shift::Down))
-            .children(shift("indent", "⇥", "Make a subtask (Tab)", Shift::Indent))
-            .children(shift(
-                "outdent",
-                "⇤",
-                "Make a task (Shift+Tab)",
-                Shift::Outdent,
-            ))
-            .when(!task.done, |row| {
-                row.when(task.depth == 0, |row| {
-                    row.child(
-                        Button::new(eid(format!("task-subtask-{id}")))
-                            .ghost()
-                            .xsmall()
-                            .label("Subtask")
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.start_subtask(sub.clone(), window, cx)
-                            })),
-                    )
-                })
-            })
+            // In line with the titles, whose text starts past the checkbox.
+            .pl(px(20.))
+            .pt(px(4.))
+            .gap(px(2.))
             .child(
-                Button::new(eid(format!("task-edit-{id}")))
-                    .ghost()
-                    .xsmall()
-                    .label("Edit")
-                    .tooltip("Edit (E)")
+                small_icon_button(eid(format!("task-edit-{id}")), IconName::Pencil, "Edit (E)")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_edit(edit.clone(), window, cx)
                     })),
             )
-            .child(
-                Button::new(eid(format!("task-delete-{id}")))
-                    .ghost()
-                    .xsmall()
-                    .label(if confirming {
-                        "Delete? Click again"
-                    } else {
-                        "Delete"
-                    })
-                    .tooltip("Delete (Del)")
-                    .on_click(cx.listener(move |this, _, _, cx| this.delete(delete.clone(), cx))),
-            )
+            .when(!task.done && task.depth == 0, |row| {
+                row.child(
+                    small_icon_button(
+                        eid(format!("task-subtask-{id}")),
+                        IconName::CornerDownRight,
+                        "Add a subtask",
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.start_subtask(sub.clone(), window, cx)
+                    })),
+                )
+            })
+            .children(shift(
+                "up",
+                IconName::ArrowUp,
+                "Move up (Alt+Up)",
+                Shift::Up,
+            ))
+            .children(shift(
+                "down",
+                IconName::ArrowDown,
+                "Move down (Alt+Down)",
+                Shift::Down,
+            ))
+            .children(shift(
+                "indent",
+                IconName::ListIndentIncrease,
+                "Make a subtask (Tab)",
+                Shift::Indent,
+            ))
+            .children(shift(
+                "outdent",
+                IconName::ListIndentDecrease,
+                "Make a task (Shift+Tab)",
+                Shift::Outdent,
+            ))
+            .child(div().flex_1())
+            .child(if confirming {
+                ghost_button(delete_id, "Delete?")
+                    .h(px(24.))
+                    .text_color(tokens(cx).danger)
+                    .on_click(cx.listener(move |this, _, _, cx| this.delete(delete.clone(), cx)))
+            } else {
+                small_icon_button(delete_id, IconName::Trash, "Delete (Del)")
+                    .on_click(cx.listener(move |this, _, _, cx| this.delete(delete.clone(), cx)))
+            })
     }
 
     fn edit_form(&self, form: &EditForm, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+        let t = tokens(cx);
         v_flex()
             .id("task-edit-form")
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_1()
-            .bg(theme.muted.opacity(0.5))
-            .child(Input::new(&form.title).small())
+            .mx(px(8.))
+            .my(px(4.))
+            .p(px(8.))
+            .gap(px(8.))
+            .rounded(px(RADIUS_MD))
+            .border_1()
+            .border_color(t.border)
+            .child(field(&form.title))
             .child(Textarea::new(&form.notes))
             .child(
                 h_flex()
-                    .gap_1()
+                    .gap(px(8.))
                     .items_center()
-                    .child(div().text_xs().child("Date"))
-                    .child(div().w(px(110.)).child(Input::new(&form.due).small())),
-            )
-            .child(
-                h_flex()
-                    .gap_1()
+                    .child(div().flex_1().min_w_0().child(field(&form.due)))
                     .child(
-                        Button::new("task-edit-save")
-                            .xsmall()
-                            .label("Save")
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.save_edit(window, cx)),
-                            ),
+                        ghost_button("task-edit-cancel", "Cancel").on_click(
+                            cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)),
+                        ),
                     )
                     .child(
-                        Button::new("task-edit-cancel")
-                            .ghost()
-                            .xsmall()
-                            .label("Cancel")
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)),
-                            ),
+                        primary_button("task-edit-save", "Save").on_click(
+                            cx.listener(|this, _, window, cx| this.save_edit(window, cx)),
+                        ),
                     ),
             )
             .test_support()
             .into_any_element()
     }
+
+    fn focus_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_title
+            .update(cx, |input, cx| input.focus(window, cx));
+    }
 }
 
 impl Render for TasksPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (muted, danger, border) = {
-            let theme = cx.theme();
-            (theme.muted_foreground, theme.danger, theme.border)
-        };
+        let t = tokens(cx);
         let error = self.error.clone();
         let empty = self.lists.is_empty();
         let body = v_flex()
@@ -1051,6 +1083,7 @@ impl Render for TasksPanel {
             .flex_1()
             .min_h_0()
             .w_full()
+            .pb(px(16.))
             .overflow_y_scroll()
             .track_focus(&self.list_focus)
             .key_context(TASKS_LIST_CONTEXT)
@@ -1082,10 +1115,7 @@ impl Render for TasksPanel {
                     this.shift_selected(Shift::Outdent, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &TasksAdd, window, cx| {
-                this.add_title
-                    .update(cx, |input, cx| input.focus(window, cx))
-            }))
+            .on_action(cx.listener(|this, _: &TasksAdd, window, cx| this.focus_add(window, cx)))
             .children(
                 self.lists
                     .clone()
@@ -1095,9 +1125,9 @@ impl Render for TasksPanel {
             .when(empty, |column| {
                 column.child(
                     div()
-                        .p_3()
-                        .text_sm()
-                        .text_color(muted)
+                        .p(px(INSET))
+                        .body()
+                        .text_color(t.text_tertiary)
                         .child("No task lists yet. They appear after the first sync."),
                 )
             });
@@ -1109,18 +1139,17 @@ impl Render for TasksPanel {
             .w(px(PANEL_WIDTH))
             .h_full()
             .flex_none()
-            .border_l_1()
-            .border_color(border)
+            .bg(t.bg_surface)
             .child(self.header(cx))
             .child(self.add_row(cx))
             .when_some(error, |column, message| {
                 column.child(
                     div()
                         .id("tasks-error")
-                        .px_3()
-                        .py_1()
-                        .text_xs()
-                        .text_color(danger)
+                        .px(px(INSET))
+                        .py(px(8.))
+                        .caption()
+                        .text_color(t.danger)
                         .child(message)
                         .test_support(),
                 )

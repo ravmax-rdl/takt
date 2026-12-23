@@ -2,6 +2,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -114,6 +115,40 @@ pub fn segment(
                     .text_color(t.text)
             } else {
                 button.text_color(t.text_tertiary)
+            }
+        })
+}
+
+/// A one-line text input as tall as a [`button`].
+pub fn field(state: &Entity<InputState>) -> Input {
+    // `Input::h` is only for text areas; the style's height is what counts here.
+    Styled::h(Input::new(state).small(), px(CONTROL_HEIGHT))
+}
+
+/// The round checkbox of a task.
+pub fn task_check(id: impl Into<ElementId>, done: bool, overdue: bool, cx: &App) -> Stateful<Div> {
+    let t = tokens(cx);
+    div()
+        .id(id)
+        .flex_none()
+        .size(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .cursor_pointer()
+        .occlude()
+        .map(|d| {
+            if done {
+                d.bg(t.accent).border_color(t.accent).child(
+                    Icon::new(IconName::Check)
+                        .with_size(px(10.))
+                        .text_color(t.on_accent),
+                )
+            } else {
+                let color = if overdue { t.danger } else { t.text_tertiary };
+                d.border_color(color).hover(|s| s.bg(t.accent_subtle))
             }
         })
 }

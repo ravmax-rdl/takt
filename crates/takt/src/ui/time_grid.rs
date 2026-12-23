@@ -116,7 +116,18 @@ pub fn render(
                 .min_w_0()
                 .child(header)
                 .child(strip)
-                .children(task_row),
+                .children(task_row.map(|row| {
+                    div()
+                        .relative()
+                        .w_full()
+                        .child(
+                            h_flex()
+                                .absolute()
+                                .size_full()
+                                .children(grid.days.iter().map(|day| column(day.date, &t))),
+                        )
+                        .child(row)
+                })),
         );
 
     let hours = |labels: &[String]| {

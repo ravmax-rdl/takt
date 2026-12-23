@@ -858,7 +858,14 @@ impl Render for MainView {
                 d.mr(px(SURFACE_MARGIN)).rounded_r(px(RADIUS_LG))
             })
             .overflow_hidden()
-            .child(toolbar::render(title, subtitle, model.view(), &this, cx))
+            .child(toolbar::render(
+                title,
+                subtitle,
+                model.view(),
+                self.tasks_visible(),
+                &this,
+                cx,
+            ))
             .children(unfinished_bar)
             .child(
                 h_flex()

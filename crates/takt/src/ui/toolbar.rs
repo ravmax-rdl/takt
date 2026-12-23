@@ -1,8 +1,8 @@
 //! Above the calendar: the shown dates, previous and next, today, and the
-//! view switch.
+//! view switch and the tasks button.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::h_flex;
+use gpui_kit::component::{Selectable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -35,6 +35,7 @@ pub fn render(
     title: String,
     subtitle: Option<String>,
     view: ViewKind,
+    tasks_shown: bool,
     this: &WeakEntity<MainView>,
     cx: &App,
 ) -> AnyElement {
@@ -51,6 +52,14 @@ pub fn render(
             .tooltip("Today (T)")
             .on_click(move |_, window, cx| {
                 let _ = this.update(cx, |view, cx| view.go_today(window, cx));
+            })
+    };
+    let tasks = {
+        let this = this.clone();
+        icon_button("toggle-tasks", IconName::ListTodo, "Tasks (G)")
+            .selected(tasks_shown)
+            .on_click(move |_, window, cx| {
+                let _ = this.update(cx, |view, cx| view.toggle_tasks(window, cx));
             })
     };
     h_flex()
@@ -97,5 +106,6 @@ pub fn render(
                     })
             })),
         )
+        .child(tasks)
         .into_any_element()
 }
