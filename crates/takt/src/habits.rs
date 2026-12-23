@@ -330,6 +330,13 @@ pub struct Words {
 }
 
 impl Words {
+    #[cfg(test)]
+    pub(crate) fn each_text(&self) -> impl Iterator<Item = &str> {
+        self.each()
+            .into_iter()
+            .filter_map(|(_, words)| words.map(String::as_str))
+    }
+
     fn each(&self) -> [(Kind, Option<&String>); 6] {
         [
             (Kind::Date, self.weekday.as_ref()),

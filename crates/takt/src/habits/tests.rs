@@ -371,3 +371,36 @@ fn two_people_with_one_first_name_are_told_by_the_whole_name() {
     let known: Vec<Person> = history.people();
     assert!(known.iter().any(|p| p.name == "Alex Ng"));
 }
+
+proptest::proptest! {
+    #[test]
+    fn a_word_to_finish_is_always_inside_the_text(text in "\\PC{0,40}", at in 0usize..60) {
+        let boundaries: Vec<usize> = text
+            .char_indices()
+            .map(|(i, _)| i)
+            .chain([text.len()])
+            .collect();
+        let caret = boundaries[at % boundaries.len()];
+        for mode in [Mode::Event, Mode::Task] {
+            if let Some(found) = trigger(&text, caret, mode) {
+                proptest::prop_assert!(found.range.start <= found.range.end);
+                proptest::prop_assert_eq!(found.range.end, caret);
+                proptest::prop_assert!(text.is_char_boundary(found.range.start));
+                proptest::prop_assert!(text[found.range.clone()].contains(found.typed.as_str()));
+            }
+        }
+    }
+
+    #[test]
+    fn taking_a_suggestion_never_panics(text in "\\PC{0,40}", title in "\\PC{0,12}") {
+        let q = quick(&text, Off::default());
+        let line = take(&text, &q, Off::default(), &title, &words());
+        // Every word of the line was there, or came from the suggestion.
+        for word in line.split_whitespace() {
+            proptest::prop_assert!(
+                text.contains(word) || title.contains(word) || words().each_text().any(|w| w.contains(word)),
+                "{word:?}"
+            );
+        }
+    }
+}
