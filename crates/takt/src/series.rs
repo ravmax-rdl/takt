@@ -332,13 +332,12 @@ fn master_of(series: &SeriesOf, display: Tz) -> Result<Master, String> {
 
 /// The original starts the series' rule gives, from its first up to and
 /// including `last`.
-fn starts_until(series: &SeriesOf, display: Tz, last: When) -> Result<Vec<When>, String> {
-    let master = master_of(series, display)?;
+fn starts_until(master: &Master, last: When) -> Result<Vec<When>, String> {
     let range = Range {
         start: master.start.as_utc(),
         end: last.as_utc() + TimeDelta::seconds(1),
     };
-    let given = takt_recur::expand(&master, &[], &range).map_err(|error| error.to_string())?;
+    let given = takt_recur::expand(master, &[], &range).map_err(|error| error.to_string())?;
     Ok(given
         .into_iter()
         .map(|o| o.original_start)
@@ -346,9 +345,14 @@ fn starts_until(series: &SeriesOf, display: Tz, last: When) -> Result<Vec<When>,
         .collect())
 }
 
-/// How many occurrences the rule places before this one.
+/// How many occurrences the rule places before this one. A skipped date
+/// (`EXDATE`) still counts towards `COUNT`, so those are not left out.
 fn occurrences_before(series: &SeriesOf, display: Tz) -> Result<u32, String> {
-    let before = starts_until(series, display, series.original_start)?
+    let mut master = master_of(series, display)?;
+    master
+        .recurrence
+        .retain(|line| rule::line_name(line) != "EXDATE");
+    let before = starts_until(&master, series.original_start)?
         .into_iter()
         .filter(|start| start.as_utc() < series.original_start.as_utc())
         .count();
@@ -438,8 +442,8 @@ fn recreated(edit: &Edit, changes: &Value) -> Result<Vec<Recreate>, String> {
     let Some(&(last, _)) = rows.last() else {
         return Ok(Vec::new());
     };
-    let given = starts_until(series, edit.display, last)?;
     let master = master_of(series, edit.display)?;
+    let given = starts_until(&master, last)?;
     let length = master.end.as_utc() - master.start.as_utc();
     let mut out = Vec::new();
     for (original, row) in rows {
@@ -1212,6 +1216,26 @@ mod tests {
                 &[This, All]
             ),
             None
+        );
+    }
+
+    #[test]
+    fn a_skipped_date_still_counts_towards_the_split_count() {
+        // Tuesdays, ten times from 6 Oct, but 13 Oct is skipped: the rule still
+        // counts it, so three are behind the 4th (6, 13 and 20 Oct) and seven
+        // are left from 27 Oct.
+        let mut raw = lunch();
+        raw["recurrence"] = json!([RULE, "EXDATE:20261013T120000Z"]);
+        let (series, id, occurrence) = nth(&raw, 4);
+        let mut draft = draft_of(&occurrence);
+        draft.summary = "Brunch".into();
+        let (_, body, _) = split(run(Scope::Following, &series, &id, &occurrence, &draft));
+        assert_eq!(
+            body["recurrence"],
+            json!([
+                "RRULE:FREQ=WEEKLY;COUNT=7;BYDAY=TU",
+                "EXDATE:20261013T120000Z"
+            ])
         );
     }
 }
