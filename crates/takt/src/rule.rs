@@ -7,6 +7,8 @@ use chrono::{Datelike as _, NaiveDate, NaiveDateTime, TimeDelta, TimeZone as _, 
 use chrono_tz::Tz;
 use serde_json::Value;
 
+use takt_store::When;
+
 use crate::draft::{DraftTime, local_instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -324,6 +326,163 @@ impl Rule {
         }
         format!("RRULE:{}", parts.join(";"))
     }
+}
+
+/// The repeat choices the web offers for an event starting on `date`, with
+/// their labels, in menu order (A1, recorded). There is no "monthly on day
+/// N"; the custom form has it.
+pub fn presets(date: NaiveDate) -> Vec<(String, Rule)> {
+    let rule = |freq, on| Rule {
+        freq,
+        interval: 1,
+        on,
+        end: End::Never,
+        week_start: None,
+    };
+    let day = date.weekday();
+    let mut list = vec![
+        ("Daily".to_owned(), rule(Freq::Daily, On::Start)),
+        (format!("Weekly on {day}"), rule(Freq::Weekly, On::Start)),
+    ];
+    const ORDINALS: [&str; 4] = ["first", "second", "third", "fourth"];
+    if let Some(ordinal) = ORDINALS.get(nth_in_month(date) as usize - 1) {
+        list.push((
+            format!("Monthly on the {ordinal} {day}"),
+            rule(Freq::Monthly, On::Nth),
+        ));
+    }
+    if is_last_in_month(date) {
+        list.push((
+            format!("Monthly on the last {day}"),
+            rule(Freq::Monthly, On::Last),
+        ));
+    }
+    list.push((
+        format!("Annually on {}", date.format("%-d %b")),
+        rule(Freq::Yearly, On::Start),
+    ));
+    // The web writes these days in alphabetical order (A1, recorded).
+    list.push((
+        "Every weekday (Mon to Fri)".to_owned(),
+        rule(
+            Freq::Weekly,
+            On::Weekdays(vec![
+                Weekday::Fri,
+                Weekday::Mon,
+                Weekday::Thu,
+                Weekday::Tue,
+                Weekday::Wed,
+            ]),
+        ),
+    ));
+    list
+}
+
+/// The index of the one `RRULE` line. `None` with no rule, several, an
+/// `RDATE` or an `EXRULE`: such a series cannot be ended by editing a line.
+fn only_rule(lines: &[String]) -> Option<usize> {
+    let mut rules = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line_name(line) == "RRULE");
+    let (Some((index, _)), None) = (rules.next(), rules.next()) else {
+        return None;
+    };
+    let extra = lines
+        .iter()
+        .any(|line| matches!(line_name(line).as_str(), "RDATE" | "EXRULE"));
+    (!extra).then_some(index)
+}
+
+/// The parts of a rule line after `RRULE:`, without those named in `drop`.
+fn parts_without<'a>(line: &'a str, drop: &[&str]) -> Vec<&'a str> {
+    line.split_once(':')
+        .map_or("", |(_, value)| value)
+        .split(';')
+        .filter(|part| !part.trim().is_empty())
+        .filter(|part| {
+            let key = part.split('=').next().unwrap_or_default().trim();
+            !drop.iter().any(|name| key.eq_ignore_ascii_case(name))
+        })
+        .collect()
+}
+
+/// Puts `part` after `FREQ` and `WKST`, where the web writes the end of a
+/// rule (A1).
+fn with_end<'a>(mut parts: Vec<&'a str>, part: &'a str) -> String {
+    let after = parts
+        .iter()
+        .rposition(|p| {
+            let key = p.split('=').next().unwrap_or_default().trim();
+            key.eq_ignore_ascii_case("FREQ") || key.eq_ignore_ascii_case("WKST")
+        })
+        .map_or(parts.len(), |index| index + 1);
+    parts.insert(after, part);
+    format!("RRULE:{}", parts.join(";"))
+}
+
+/// The lines with the rule ending before the occurrence that starts at
+/// `split`: on the last second of the day before in `zone`, or on the day
+/// before for an all-day series. A `COUNT` is replaced by the `UNTIL`.
+pub fn shortened(lines: &[String], split: When, zone: Tz) -> Option<Vec<String>> {
+    let index = only_rule(lines)?;
+    let until = match split {
+        When::Date(day) => (day - TimeDelta::days(1)).format("%Y%m%d").to_string(),
+        When::At(at) => last_second(
+            at.with_timezone(&zone).date_naive() - TimeDelta::days(1),
+            zone,
+        ),
+    };
+    let mut out = lines.to_vec();
+    out[index] = with_end(
+        parts_without(&lines[index], &["COUNT", "UNTIL"]),
+        &format!("UNTIL={until}"),
+    );
+    Some(out)
+}
+
+/// The rule's `COUNT`, if it ends after a number of occurrences.
+pub fn count_of(lines: &[String]) -> Option<u32> {
+    let rule = &lines[only_rule(lines)?];
+    rule.split_once(':')?.1.split(';').find_map(|part| {
+        let (key, value) = part.split_once('=')?;
+        key.trim()
+            .eq_ignore_ascii_case("COUNT")
+            .then(|| value.trim().parse().ok())?
+    })
+}
+
+/// The lines with the rule's `COUNT` set to `count`.
+pub fn with_count(lines: &[String], count: u32) -> Vec<String> {
+    let Some(index) = only_rule(lines) else {
+        return lines.to_vec();
+    };
+    let mut out = lines.to_vec();
+    out[index] = with_end(
+        parts_without(&lines[index], &["COUNT", "UNTIL"]),
+        &format!("COUNT={count}"),
+    );
+    out
+}
+
+/// The rule after its event moved from one weekday to another: a listed
+/// weekday goes along, in its place in the list (A9). Rules that follow the
+/// start need no change.
+pub fn moved_weekday(rule: &Rule, from: Weekday, to: Weekday) -> Rule {
+    let mut rule = rule.clone();
+    if let On::Weekdays(days) = &mut rule.on
+        && from != to
+        && days.contains(&from)
+    {
+        let mut moved = Vec::with_capacity(days.len());
+        for day in days.iter().map(|day| if *day == from { to } else { *day }) {
+            if !moved.contains(&day) {
+                moved.push(day);
+            }
+        }
+        *days = moved;
+    }
+    rule
 }
 
 #[cfg(test)]
@@ -757,5 +916,241 @@ mod tests {
         );
         assert_eq!(Repeat::None.lines(&start, &old), json!(null));
         assert_eq!(Repeat::Other.lines(&start, &old), old);
+    }
+
+    use chrono::Utc;
+    use takt_store::When;
+
+    fn labels(date: NaiveDate) -> Vec<String> {
+        presets(date).into_iter().map(|(label, _)| label).collect()
+    }
+
+    fn owned(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|l| (*l).to_owned()).collect()
+    }
+
+    fn at(y: i32, m: u32, day: u32, hour: u32) -> When {
+        When::At(Utc.with_ymd_and_hms(y, m, day, hour, 0, 0).unwrap())
+    }
+
+    #[test]
+    fn presets_follow_the_start_date() {
+        // A1, recorded: the web offers no "monthly on day 20".
+        assert_eq!(
+            labels(d(2026, 10, 20)),
+            [
+                "Daily",
+                "Weekly on Tue",
+                "Monthly on the third Tue",
+                "Annually on 20 Oct",
+                "Every weekday (Mon to Fri)",
+            ]
+        );
+        // The fourth Tuesday of October 2026 is also its last.
+        assert_eq!(
+            labels(d(2026, 10, 27))[2..4],
+            ["Monthly on the fourth Tue", "Monthly on the last Tue"]
+        );
+    }
+
+    #[test]
+    fn the_presets_write_what_the_web_wrote() {
+        // A1, recorded: the S12 events made from the web's menu on Tue
+        // 2 Feb 2027, 09:00 UTC.
+        let day = d(2027, 2, 2);
+        let start = DraftTime::Timed {
+            start: day.and_hms_opt(9, 0, 0).unwrap(),
+            end: day.and_hms_opt(10, 0, 0).unwrap(),
+            zone: chrono_tz::UTC,
+        };
+        let written: Vec<(String, String)> = presets(day)
+            .into_iter()
+            .map(|(label, rule)| (label, rule.to_rrule(&start)))
+            .collect();
+        let expected = [
+            ("Daily", "RRULE:FREQ=DAILY"),
+            ("Weekly on Tue", "RRULE:FREQ=WEEKLY;BYDAY=TU"),
+            ("Monthly on the first Tue", "RRULE:FREQ=MONTHLY;BYDAY=1TU"),
+            ("Annually on 2 Feb", "RRULE:FREQ=YEARLY"),
+            (
+                "Every weekday (Mon to Fri)",
+                "RRULE:FREQ=WEEKLY;BYDAY=FR,MO,TH,TU,WE",
+            ),
+        ]
+        .map(|(label, line)| (label.to_owned(), line.to_owned()));
+        assert_eq!(written, expected);
+    }
+
+    #[test]
+    fn a_fifth_weekday_offers_only_last() {
+        // 29 Oct 2026 is the fifth Thursday.
+        let offered = labels(d(2026, 10, 29));
+        assert!(
+            offered.contains(&"Monthly on the last Thu".to_owned()),
+            "{offered:?}"
+        );
+        assert!(!offered.iter().any(|l| l.contains("fifth")), "{offered:?}");
+        // Day 31 reads back as the start's day.
+        let start = timed(d(2026, 10, 31), chrono_tz::UTC);
+        let line = rule(Freq::Monthly, On::Start).to_rrule(&start);
+        assert_eq!(
+            Repeat::read(&json!([line]), d(2026, 10, 31), None),
+            Repeat::Simple(rule(Freq::Monthly, On::Start))
+        );
+    }
+
+    #[test]
+    fn every_preset_writes_a_rule_that_reads_back_as_itself() {
+        let day = d(2026, 10, 27);
+        let start = timed(day, chrono_tz::UTC);
+        for (label, rule) in presets(day) {
+            let line = rule.to_rrule(&start);
+            assert_eq!(
+                Repeat::read(&json!([line]), day, Some(chrono_tz::UTC)),
+                Repeat::Simple(rule),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rule_is_ended_the_day_before_the_split() {
+        // A3 and A4, recorded (S04, S05, S07, S08, S09): split at the 26 Jan
+        // 2027 occurrence, the old series ends at the last second of 25 Jan
+        // in its zone, and its count goes.
+        assert_eq!(
+            shortened(
+                &owned(&["RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"]),
+                at(2027, 1, 26, 12),
+                chrono_tz::UTC
+            ),
+            Some(owned(&[
+                "RRULE:FREQ=WEEKLY;UNTIL=20270125T235959Z;BYDAY=TU"
+            ]))
+        );
+        // A3, recorded in Asia/Colombo (`fixtures/api`): 12:00 there is
+        // 06:30 UTC, and 25 Jan ends there at 18:29:59 UTC.
+        assert_eq!(
+            shortened(
+                &owned(&["RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU"]),
+                When::At(Utc.with_ymd_and_hms(2027, 1, 26, 6, 30, 0).unwrap()),
+                chrono_tz::Asia::Colombo
+            ),
+            Some(owned(&[
+                "RRULE:FREQ=WEEKLY;UNTIL=20270125T182959Z;BYDAY=TU"
+            ]))
+        );
+        // 17:00 UTC on 10 Nov is 12:00 in New York; the 9th ends there at
+        // 04:59:59 UTC on the 10th.
+        assert_eq!(
+            shortened(
+                &owned(&["RRULE:FREQ=WEEKLY;BYDAY=TU"]),
+                at(2026, 11, 10, 17),
+                chrono_tz::America::New_York
+            ),
+            Some(owned(&[
+                "RRULE:FREQ=WEEKLY;UNTIL=20261110T045959Z;BYDAY=TU"
+            ]))
+        );
+        // A3, recorded (S10): all-day, the date. An earlier UNTIL is
+        // replaced, other lines stay.
+        assert_eq!(
+            shortened(
+                &owned(&[
+                    "EXDATE;VALUE=DATE:20270119",
+                    "RRULE:FREQ=WEEKLY;UNTIL=20270301;BYDAY=TU"
+                ]),
+                When::Date(d(2027, 1, 26)),
+                chrono_tz::UTC
+            ),
+            Some(owned(&[
+                "EXDATE;VALUE=DATE:20270119",
+                "RRULE:FREQ=WEEKLY;UNTIL=20270125;BYDAY=TU"
+            ]))
+        );
+        // A1: the end goes after `WKST`.
+        assert_eq!(
+            shortened(
+                &owned(&["RRULE:FREQ=WEEKLY;WKST=SU;INTERVAL=2;BYDAY=MO,WE"]),
+                at(2027, 1, 25, 9),
+                chrono_tz::UTC
+            ),
+            Some(owned(&[
+                "RRULE:FREQ=WEEKLY;WKST=SU;UNTIL=20270124T235959Z;INTERVAL=2;BYDAY=MO,WE"
+            ]))
+        );
+    }
+
+    #[test]
+    fn a_rule_the_form_cannot_show_can_still_be_ended() {
+        assert_eq!(
+            shortened(
+                &owned(&["RRULE:FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,TU,WE,TH,FR"]),
+                When::Date(d(2026, 11, 10)),
+                chrono_tz::UTC
+            ),
+            Some(owned(&[
+                "RRULE:FREQ=MONTHLY;UNTIL=20261109;BYSETPOS=-1;BYDAY=MO,TU,WE,TH,FR"
+            ]))
+        );
+    }
+
+    #[test]
+    fn several_rules_or_extra_dates_cannot_be_ended() {
+        let split = When::Date(d(2026, 11, 10));
+        for lines in [
+            owned(&["RRULE:FREQ=DAILY", "RRULE:FREQ=WEEKLY"]),
+            owned(&["RRULE:FREQ=DAILY", "RDATE;VALUE=DATE:20261224"]),
+            owned(&["EXDATE;VALUE=DATE:20261224"]),
+            Vec::new(),
+        ] {
+            assert_eq!(shortened(&lines, split, chrono_tz::UTC), None, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn the_count_is_read_and_replaced() {
+        let lines = owned(&[
+            "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU",
+            "EXDATE;VALUE=DATE:20261103",
+        ]);
+        assert_eq!(count_of(&lines), Some(10));
+        assert_eq!(
+            with_count(&lines, 7),
+            owned(&[
+                "RRULE:FREQ=WEEKLY;COUNT=7;BYDAY=TU",
+                "EXDATE;VALUE=DATE:20261103"
+            ])
+        );
+        assert_eq!(count_of(&owned(&["RRULE:FREQ=WEEKLY"])), None);
+        // The count goes where it was, after `WKST`.
+        assert_eq!(
+            with_count(&owned(&["RRULE:FREQ=DAILY;WKST=SU;COUNT=5"]), 3),
+            owned(&["RRULE:FREQ=DAILY;WKST=SU;COUNT=3"])
+        );
+    }
+
+    #[test]
+    fn a_listed_weekday_moves_with_the_event() {
+        use Weekday::{Fri, Mon, Sat, Thu, Tue, Wed};
+        let days = |list: &[Weekday]| rule(Freq::Weekly, On::Weekdays(list.to_vec()));
+        // A9: the weekday the event was on is replaced, in place, by the one
+        // it moved to.
+        assert_eq!(
+            moved_weekday(&days(&[Mon, Wed]), Mon, Tue),
+            days(&[Tue, Wed])
+        );
+        assert_eq!(
+            moved_weekday(&days(&[Wed, Mon]), Mon, Tue),
+            days(&[Wed, Tue])
+        );
+        assert_eq!(moved_weekday(&days(&[Mon, Wed]), Mon, Wed), days(&[Wed]));
+        assert_eq!(
+            moved_weekday(&days(&[Fri, Mon, Thu, Tue, Wed]), Tue, Sat),
+            days(&[Fri, Mon, Thu, Sat, Wed])
+        );
+        // A rule that follows the start needs no change.
+        let weekly = rule(Freq::Weekly, On::Start);
+        assert_eq!(moved_weekday(&weekly, Mon, Tue), weekly);
     }
 }
