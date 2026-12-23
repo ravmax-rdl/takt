@@ -214,8 +214,15 @@ impl MainView {
             Shown::Composer(card) => {
                 // Under the days' names; for a whole-day event, which is
                 // drawn up there, lower down.
-                let low = card.read(cx).is_all_day() || height < 520.;
-                let top = if low { height * 0.4 } else { BAR_HEIGHT + 36. };
+                let low = card.read(cx).is_all_day();
+                // A short window has no room to spare above the hours.
+                let top = if low {
+                    height * 0.4
+                } else if height < 640. {
+                    BAR_HEIGHT + 8.
+                } else {
+                    BAR_HEIGHT + 36.
+                };
                 (card.clone().into(), top.max(BAR_HEIGHT + 8.))
             }
             Shown::Palette(palette) => (palette.clone().into(), (height * 0.14).max(BAR_HEIGHT)),
