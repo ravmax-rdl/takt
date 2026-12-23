@@ -4,7 +4,16 @@ A desktop client for Google Calendar and Google Tasks, written in Rust with [gpu
 
 It shows several Google accounts together in day, week, month and agenda views, reads from a local cache, and creates, edits, deletes and drags events, repeating ones included. A side panel holds your tasks. Reminders arrive as OS notifications, and takt stays in the system tray when you close its window.
 
-The designs are under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views), `2026-11-12-takt-editing-design.md` (editing), `2026-11-12-takt-recurrence-design.md` (repeating events), `2026-12-23-takt-tasks-design.md` (tasks) and `2026-12-23-takt-reminders-design.md` (reminders and tray).
+![The week view](docs/images/week-light.png)
+
+| | |
+|---|---|
+| ![Month view, dark](docs/images/month-dark.png) | ![Agenda](docs/images/agenda-light.png) |
+| ![Tasks panel](docs/images/tasks-light.png) | ![Event editor, dark](docs/images/editor-dark.png) |
+
+The interface follows the system's light or dark appearance. Its colours, type and controls come from the [design system in Figma](https://www.figma.com/design/KjfKlFi9AxVAOOOrRkIKeh/takt); `crates/takt/src/ui/theme.rs` holds the same tokens.
+
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). The designs are under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views), `2026-11-12-takt-editing-design.md` (editing), `2026-11-12-takt-recurrence-design.md` (repeating events), `2026-12-23-takt-tasks-design.md` (tasks) and `2026-12-23-takt-reminders-design.md` (reminders and tray).
 
 ## Building
 
@@ -52,7 +61,7 @@ Refresh tokens are stored in the OS keychain under the service name `takt`, one 
 cargo run -p takt --release
 ```
 
-takt opens in the week view. The toolbar switches between day, week, month and agenda; the mini calendar in the sidebar jumps to a date; clicking a calendar in the sidebar shows or hides it in takt only (nothing is sent to Google).
+takt opens in the week view. The toolbar switches between day, week, month and agenda; the mini calendar in the sidebar jumps to a date; clicking a calendar in the sidebar shows or hides it in takt only (nothing is sent to Google). The panel on the right shows one thing at a time: the editor, an event's details, or your tasks.
 
 | Key | Action |
 |---|---|
@@ -128,9 +137,9 @@ Limits:
 
 ### Tasks
 
-`g` opens the tasks panel on the right: every task list of every account, with the completed tasks folded away. Type a title and an optional date (`fri`, `+3`, `24 Dec`) and press `Enter` to add. Click a task to select it; the checkbox completes it, and its buttons edit, delete, add a subtask or move it (↑ ↓, ⇥ makes it a subtask, ⇤ makes it a task again). With the list focused: `j`/`k` select, `Space` completes, `e` edits, `Delete` deletes (twice), `Alt+↑`/`Alt+↓` move, `Tab`/`Shift+Tab` indent and outdent, `a` focuses the add row.
+`g`, or the last button in the toolbar, opens the tasks panel on the right: every task list of every account, with the completed tasks folded away. Type a title and an optional date (`fri`, `+3`, `24 Dec`) and press `Enter` to add. Click a task to select it; the checkbox completes it, and its buttons edit, delete, add a subtask or move it (↑ ↓, ⇥ makes it a subtask, ⇤ makes it a task again). With the list focused: `j`/`k` select, `Space` completes, `e` edits, `Delete` deletes (twice), `Alt+↑`/`Alt+↓` move, `Tab`/`Shift+Tab` indent and outdent, `a` focuses the add row.
 
-Tasks with a date show on the day, week and month views as outlined chips with a checkbox. An open task dated before today stays on its own day, in red. Like event changes, task changes need a connection and keep what you typed when they fail.
+Tasks with a date show on the day, week and month views with a round checkbox. An open task dated before today stays on its own day, in red. Like event changes, task changes need a connection and keep what you typed when they fail.
 
 ### View settings
 
@@ -150,13 +159,19 @@ week_start = "monday"                     # default: your Google Calendar settin
 cargo run -p takt --example demo -- month
 ```
 
-This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event, or `tasks` to open with the tasks panel. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
+This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event, `tasks` to open with the tasks panel, `first-run` to see the setup screen, and `light` or `dark` to override the system's appearance. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
 
 ## Tests
 
 ```bash
 cargo test --workspace
 ```
+
+GitHub Actions runs the formatter, Clippy and these tests on Windows and Ubuntu for every push.
+
+## Releases
+
+Pushing a tag such as `v0.1.0` builds takt for Windows (x64), Linux (x64) and macOS (Apple silicon) and attaches the archives to a draft GitHub release, to be published by hand. The builds are not signed.
 
 The recurrence golden test (`crates/takt-recur/tests/golden.rs`) compares takt's expansion with Google's `events.instances` output for the series captured in `crates/takt-recur/tests/fixtures`.
 
