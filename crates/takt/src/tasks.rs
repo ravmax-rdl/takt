@@ -660,6 +660,13 @@ mod tests {
     }
 
     #[test]
+    fn an_estimate_in_a_title_is_not_drawn_on_the_grid() {
+        let tasks = [item("1", "Tax return ~45m", 24, false)];
+        let days = chips_by_day(&tasks, d(23), d(19), d(26));
+        assert_eq!(days[&d(24)][0].title, "Tax return");
+    }
+
+    #[test]
     fn task_refs_round_trip_through_row_keys() {
         let task = TaskRef {
             account_id: "a".into(),

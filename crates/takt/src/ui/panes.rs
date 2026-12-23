@@ -49,7 +49,8 @@ impl Pane {
                     // A drag moves on every pointer event and shows only in
                     // the calendar. Its end notifies again.
                     let drag = main.read(cx).drag.as_ref();
-                    let dragging = drag.is_some_and(|drag| drag.moved && !drag.settling);
+                    let dragging = drag.is_some_and(|drag| drag.moved && !drag.settling)
+                        || main.read(cx).pointer_is_dragging();
                     let follows = matches!(pane.kind, PaneKind::Calendar | PaneKind::DayHeads);
                     if follows || !dragging {
                         cx.notify();

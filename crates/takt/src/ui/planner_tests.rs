@@ -574,6 +574,35 @@ fn the_text_can_be_bullets_and_name_a_second_zone(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn moving_to_another_week_lights_its_free_time_without_picking_it(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.set_clock(at(monday(), 8, 30), cx);
+    rig.press("f", cx);
+    let slots = |cx: &mut TestAppContext| {
+        cx.read(|cx| {
+            let mode = rig.view.read(cx).share_mode().unwrap();
+            (
+                mode.slots.len(),
+                mode.slots.iter().filter(|slot| slot.picked).count(),
+            )
+        })
+    };
+    let (all, picked) = slots(cx);
+    assert_eq!((all, picked), (5, 5));
+    let text = rig.share_text(cx);
+    rig.press("n", cx);
+    assert_eq!(
+        slots(cx),
+        (10, 5),
+        "the next week's slots are there, not taken"
+    );
+    assert_eq!(rig.share_text(cx), text);
+    // Clicking one takes it.
+    rig.click(slot_of(monday() + TimeDelta::days(7), 11), cx);
+    assert_eq!(slots(cx), (10, 6));
+}
+
+#[gpui_kit::test]
 fn escape_leaves_share_without_copying(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     rig.set_clock(at(monday(), 8, 30), cx);

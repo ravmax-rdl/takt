@@ -313,6 +313,10 @@ impl TasksPanel {
         cx.notify();
     }
 
+    pub fn has_press(&self) -> bool {
+        self.pressed.is_some()
+    }
+
     /// The task a button went down on, if it is still down; taken once.
     pub fn take_pressed(&mut self) -> Option<(TaskRef, Point<Pixels>)> {
         self.pressed.take()

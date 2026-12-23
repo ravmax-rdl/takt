@@ -260,6 +260,14 @@ fn when_text(start: NaiveDateTime, end: NaiveDateTime, use_24h: bool) -> String 
 impl MainView {
     // ---- Asking ----
 
+    /// Whether the pointer is carrying a task or moving something of a mode:
+    /// only the calendar follows it.
+    pub(super) fn pointer_is_dragging(&self) -> bool {
+        self.planner.carrying.as_ref().is_some_and(|c| c.moved)
+            || self.plan_mode().is_some_and(|mode| mode.moving.is_some())
+            || self.share_mode().is_some_and(|mode| mode.drawing.is_some())
+    }
+
     /// Whether a mode is on: the grid's normal clicks are off.
     pub(crate) fn in_mode(&self) -> bool {
         !matches!(self.planner.mode, Mode::Off)
@@ -332,6 +340,10 @@ impl MainView {
     /// A reload landed: a mode needs the grid, and share mode needs the free
     /// time of days it did not know yet.
     pub(super) fn planner_after_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What the tasks were planned into may have changed.
+        if self.tasks_visible() {
+            self.tasks.update(cx, |panel, cx| panel.reload(cx));
+        }
         if !self.in_mode() {
             return;
         }
@@ -694,10 +706,12 @@ impl MainView {
     /// Where on the hours the pointer is, as the start of a block of
     /// `minutes`, if it is over them.
     fn hours_target(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDateTime> {
+        // Over the hours as they are on screen, not the part scrolled away.
         let over = self
             .time_area
             .get()
-            .is_some_and(|area| area.contains(&position));
+            .is_some_and(|area| area.contains(&position))
+            && self.grid_scroll.bounds().contains(&position);
         if !over || !self.model.read(cx).snapshot.view.has_time_grid() {
             return None;
         }
@@ -1213,9 +1227,11 @@ impl MainView {
         cx: &mut Context<Self>,
     ) -> bool {
         // A button went down on a task in the panel.
-        let down = self.tasks.update(cx, |panel, _| panel.take_pressed());
-        if let Some((task, at)) = down.filter(|_| pressed) {
-            self.begin_carry(task, at, cx);
+        if self.tasks.read(cx).has_press() {
+            let down = self.tasks.update(cx, |panel, _| panel.take_pressed());
+            if let Some((task, at)) = down.filter(|_| pressed) {
+                self.begin_carry(task, at, cx);
+            }
         }
         if self.planner.carrying.is_some() {
             self.carry_to(position, pressed, cx);
@@ -1245,7 +1261,9 @@ impl MainView {
     /// The button came up; true when a mode's drag ended.
     pub(super) fn mode_drag_end(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A press on a task that never became a drag is a click.
-        self.tasks.update(cx, |panel, _| panel.take_pressed());
+        if self.tasks.read(cx).has_press() {
+            self.tasks.update(cx, |panel, _| panel.take_pressed());
+        }
         if self.planner.carrying.is_some() {
             self.carry_end(window, cx);
             return true;
