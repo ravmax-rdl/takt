@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use chrono::NaiveDate;
 use gpui_kit::base::TestSupportExt as _;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
+use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -13,9 +13,10 @@ use crate::agenda::RowKey;
 use crate::grid::{Bar, Chip};
 use crate::ui::editing::{Drag, DragMode, EventRef, Preview};
 use crate::ui::main_view::MainView;
+use crate::ui::theme::{RADIUS_SM, TextStyles as _, event_tint, tokens};
 
 /// Height of one bar lane, gap included.
-pub const BAR_HEIGHT: f32 = 22.;
+pub const BAR_HEIGHT: f32 = 24.;
 
 /// What a grid needs from the main view to draw and to call back.
 pub struct GridState<'a> {
@@ -25,6 +26,8 @@ pub struct GridState<'a> {
     /// The selected day.
     pub anchor: NaiveDate,
     pub use_24h: bool,
+    /// The day columns are too narrow for an event's title and its time.
+    pub narrow_days: bool,
     /// The drag in progress or being saved, if any.
     pub drag: Option<&'a Drag>,
     /// Where the grids record the area a drag is measured against.
@@ -89,17 +92,6 @@ pub fn drag_on_press(
     }
 }
 
-/// Black or white, whichever reads better on `color`.
-pub fn ink_on(color: u32) -> Rgba {
-    let channel = |shift: u32| f64::from((color >> shift) & 0xff) / 255.;
-    let luminance = 0.299 * channel(16) + 0.587 * channel(8) + 0.114 * channel(0);
-    if luminance > 0.6 {
-        rgb(0x1f1f1f)
-    } else {
-        rgb(0xffffff)
-    }
-}
-
 /// A stable ID for one drawn piece of an event: `<prefix>-<instance>-<day>`,
 /// with the account and calendar in front, since the same event can sit in
 /// several of them.
@@ -138,6 +130,15 @@ pub fn select_on_click(
     }
 }
 
+/// An event's title as drawn in a grid.
+pub fn title_text(chip: &Chip) -> String {
+    if chip.warning {
+        format!("{} (rule not understood)", chip.title)
+    } else {
+        chip.title.clone()
+    }
+}
+
 /// A bar in a row of `columns` day columns, `top` below the row's top edge.
 /// `row_day` is the row's first day, which makes the ID unique per row.
 pub fn bar_element(
@@ -148,70 +149,70 @@ pub fn bar_element(
     state: &GridState,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
+    let t = tokens(cx);
     let chip = &bar.chip;
     let selected = state.selected == Some(&chip.key);
-    let color = rgb(chip.color);
+    let tint = event_tint(chip.color, t.dark);
     let columns = columns.max(1) as f32;
-    let title = if chip.warning {
-        format!("{} (rule not understood)", chip.title)
-    } else {
-        chip.title.clone()
-    };
+    let title = title_text(chip);
+    let name = div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .when(chip.declined, |d| d.line_through())
+        .child(title);
     let inner = h_flex()
         .size_full()
-        .gap_1()
-        .px_1()
+        .gap(px(6.))
+        .px(px(5.))
         .items_center()
-        .rounded_sm()
+        .rounded(px(RADIUS_SM))
         .border_1()
         .border_color(if selected {
-            theme.foreground
+            rgb(tint.bar).into()
         } else {
             transparent_black()
         })
-        .text_xs()
+        .caption_medium()
         .overflow_hidden();
     let inner = if bar.timed {
-        // One line of text: a dot in the event's colour, its start, its title.
+        // One line of text: a dot in the event's colour, its title, its start.
         inner
-            .hover(|s| s.bg(theme.list_hover))
-            .child(div().flex_none().size(px(6.)).rounded_full().bg(color))
+            .hover(|s| s.bg(t.bg_hover))
             .child(
                 div()
                     .flex_none()
-                    .text_color(theme.muted_foreground)
-                    .child(chip.start_label.clone()),
+                    .size(px(6.))
+                    .rounded_full()
+                    .bg(rgb(tint.bar)),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .when(chip.declined, |d| {
-                        d.line_through().text_color(theme.muted_foreground)
-                    })
-                    .child(title),
-            )
-    } else if chip.declined {
-        inner
-            .border_color(color)
-            .text_color(theme.muted_foreground)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .line_through()
-                    .child(title),
-            )
+            .child(name.when(chip.declined, |d| d.text_color(t.text_tertiary)))
+            .when(!state.narrow_days, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(t.text_tertiary)
+                        .child(chip.start_label.clone()),
+                )
+            })
     } else {
         inner
-            .bg(color)
-            .text_color(ink_on(chip.color))
+            .map(|d| {
+                if chip.declined || chip.unanswered {
+                    d.bg(t.bg_surface).border_color(rgb(tint.bar))
+                } else {
+                    d.bg(rgb(tint.fill))
+                }
+            })
+            .text_color(if chip.declined {
+                t.text_tertiary
+            } else {
+                rgb(tint.text).into()
+            })
             .when(bar.starts_before, |d| d.rounded_l_none())
             .when(bar.ends_after, |d| d.rounded_r_none())
-            .child(div().flex_1().min_w_0().truncate().child(title))
+            .child(name)
     };
     div()
         .id(chip_id("bar", chip, row_day))
@@ -233,21 +234,4 @@ pub fn bar_element(
         .child(inner)
         .test_support()
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: that brings in GPUI's `test` macro, which shadows `#[test]`.
-    use gpui_kit::rgb;
-
-    use super::ink_on;
-
-    #[test]
-    fn ink_contrasts_with_the_background() {
-        assert_eq!(ink_on(0xffffff), rgb(0x1f1f1f));
-        assert_eq!(ink_on(0x9fe1e7), rgb(0x1f1f1f));
-        assert_eq!(ink_on(0x000000), rgb(0xffffff));
-        assert_eq!(ink_on(0x039be5), rgb(0xffffff));
-        assert_eq!(ink_on(0x7986cb), rgb(0xffffff));
-    }
 }

@@ -56,10 +56,11 @@ pub fn run() {
             paths.db_file.display()
         )
     });
-    gpui_kit::application().run(move |cx| {
+    ui::icons::application().run(move |cx| {
         gpui_kit::init(cx);
         let data_dir = paths.db_file.parent().map(std::path::Path::to_path_buf);
         shell::init(cx, data_dir.as_deref().unwrap_or(std::path::Path::new(".")));
+        ui::theme::init(cx);
         keys::bind(cx);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),

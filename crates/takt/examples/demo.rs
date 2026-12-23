@@ -17,6 +17,8 @@
 //! registers takt's notification identity under
 //! `HKCU\Software\Classes\AppUserModelId\dev.takt.takt`.
 //!
+//! Add `light` or `dark` to override the system's appearance.
+//!
 //! Changes are answered by a stand-in for the sync thread that applies them
 //! to the temporary cache, so creating, editing, dragging and deleting can be
 //! tried, and so can adding, completing, editing, moving and deleting tasks.
@@ -24,21 +26,22 @@
 //! occurrences changed on their own when a series changes, as Google does.
 
 use chrono::{Datelike as _, NaiveDate, NaiveDateTime, TimeDelta, Timelike as _, Utc};
-use gpui_kit::component::{ActiveTheme as _, Theme, TitleBar, v_flex};
+use gpui_kit::component::{Theme, ThemeMode, TitleBar};
 use gpui_kit::*;
 use serde_json::{Value, json};
 use takt::config::{ReminderSettings, ViewSettings};
 use takt::draft::{merge_patch, occurrence_raw};
 use takt::series::when_of;
 use takt::ui::MainView;
+use takt::ui::controls::window_frame;
 use takt::view::ViewKind;
 use takt_google::model::{
     CalendarListEntry, Colors, EventFields, Item, Setting, TaskFields, TaskListFields,
 };
 use takt_store::{ChangeSet, Store, When};
 use takt_sync::{
-    Command, Recreate, SyncEvent, TaskOp, TaskWriteRequest, WriteError, WriteOp, WriteOutcome,
-    WriteRequest,
+    Command, Recreate, SyncEvent, SyncState, TaskOp, TaskWriteRequest, WriteError, WriteOp,
+    WriteOutcome, WriteRequest,
 };
 
 struct Demo {
@@ -47,11 +50,7 @@ struct Demo {
 
 impl Render for Demo {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .size_full()
-            .bg(cx.theme().background)
-            .child(TitleBar::new().child("takt demo"))
-            .child(div().flex_1().min_h_0().child(self.main.clone()))
+        window_frame("takt", self.main.clone(), cx)
     }
 }
 
@@ -612,6 +611,12 @@ fn answer_commands(
                 changes,
             });
         };
+        for account in store.accounts().unwrap_or_default() {
+            let _ = events.send_blocking(SyncEvent::Status {
+                account_id: account.account_id,
+                state: SyncState::Synced(Utc::now()),
+            });
+        }
         while let Ok(command) = commands.recv_blocking() {
             match command {
                 Command::SetCalendarVisible {
@@ -664,19 +669,26 @@ fn main() {
         .nth(1)
         .and_then(|name| ViewKind::parse(&name))
         .unwrap_or_default();
-    let open_editor = std::env::args().any(|arg| arg == "new");
-    let open_tasks = std::env::args().any(|arg| arg == "tasks");
-    let notify = std::env::args().any(|arg| arg == "notify");
+    let has = |name: &str| std::env::args().any(|arg| arg == name);
+    let open_editor = has("new");
+    let open_tasks = has("tasks");
+    let notify = has("notify");
+    let mode = match (has("light"), has("dark")) {
+        (true, _) => Some(ThemeMode::Light),
+        (_, true) => Some(ThemeMode::Dark),
+        _ => None,
+    };
     let dir = tempfile::tempdir().expect("a temporary directory");
     let db = dir.path().join("takt.sqlite3");
     seed(&db, notify);
     seed_tasks(&db);
     let data_dir = dir.path().to_path_buf();
-    gpui_kit::application().run(move |cx| {
+    takt::ui::icons::application().run(move |cx| {
         gpui_kit::init(cx);
         if notify {
             takt::shell::init(cx, &data_dir);
         }
+        takt::ui::theme::init(cx);
         takt::keys::bind(cx);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
@@ -692,7 +704,10 @@ fn main() {
         let db_for_reminders = db.clone();
         answer_commands(db.clone(), command_rx, event_tx);
         let (handle, _) = gpui_kit::open_window(options, cx, move |window, cx| {
-            Theme::sync_system_appearance(Some(window), cx);
+            match mode {
+                Some(mode) => Theme::change(mode, Some(window), cx),
+                None => Theme::sync_system_appearance(Some(window), cx),
+            }
             let settings = ViewSettings {
                 default_view: view,
                 time_zone: Some(chrono_tz::UTC),

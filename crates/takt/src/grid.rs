@@ -41,6 +41,8 @@ pub struct Chip {
     pub color: u32,
     pub account_badge: Option<String>,
     pub declined: bool,
+    /// An invitation without a reply.
+    pub unanswered: bool,
     pub warning: bool,
     /// The whole event's start and end, whichever piece this is.
     pub start: When,
@@ -194,6 +196,7 @@ fn chip(p: &Placed, date: NaiveDate, input: &GridInput) -> Chip {
         color: input.styling.color(p.o),
         account_badge: input.styling.badge(&p.o.account_id),
         declined: p.o.self_response.as_deref() == Some("declined"),
+        unanswered: p.o.self_response.as_deref() == Some("needsAction"),
         warning: p.o.recurrence_error,
         start: p.o.start,
         end: p.o.end,

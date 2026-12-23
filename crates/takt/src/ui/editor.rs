@@ -7,15 +7,15 @@ use std::rc::Rc;
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use chrono_tz::Tz;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{
     Enter, Escape, Input, InputEvent, InputState, Textarea, TextareaState,
 };
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IndexPath, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    Disableable as _, IndexPath, Selectable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -33,10 +33,13 @@ use crate::entry::{
 use crate::keys::{CancelEdit, EDITOR_CONTEXT, SaveEdit};
 use crate::rule::start_date;
 use crate::series::{self, Edit, Facts, Occurrence, Scope, SeriesOf};
+use crate::ui::controls::{button, field, icon_button, primary_button, small_icon_button};
 use crate::ui::repeat_fields::{self, RepeatFields};
 use crate::ui::scope_prompt::{self, Picked, PromptSetup};
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, tokens};
+use crate::ui::toolbar::TOOLBAR_HEIGHT;
 
-pub const EDITOR_WIDTH: f32 = 420.;
+pub const EDITOR_WIDTH: f32 = 360.;
 
 /// A calendar an event can be saved to.
 #[derive(Debug, Clone, PartialEq)]
@@ -946,6 +949,7 @@ impl EventEditor {
                 .title("Discard your changes?")
                 .description("Nothing has been sent to Google.")
                 .ok_text("Discard")
+                .ok_variant(ButtonVariant::Danger)
                 .cancel_text("Keep editing")
                 .confirm()
                 .on_ok(move |_, _, cx| {
@@ -999,16 +1003,36 @@ impl EventEditor {
     }
 }
 
-fn label(text: &'static str, cx: &App) -> Div {
-    div()
-        .text_xs()
-        .font_semibold()
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
+/// Room between the fields.
+const ROW_GAP: f32 = 8.;
+/// Width of the names beside the fields.
+const LABEL_WIDTH: f32 = 72.;
+
+/// A field's name with its controls to the right.
+pub(crate) fn field_row(name: &'static str, controls: impl IntoElement, cx: &App) -> Div {
+    h_flex()
+        .w_full()
+        .gap(px(8.))
+        .items_start()
+        .child(
+            div()
+                .w(px(LABEL_WIDTH))
+                .flex_none()
+                .caption()
+                .line_height(px(CONTROL_HEIGHT))
+                .text_color(tokens(cx).text_tertiary)
+                .child(name),
+        )
+        .child(div().flex_1().min_w_0().child(controls))
 }
 
-pub(crate) fn section(text: &'static str, cx: &App) -> Div {
-    v_flex().gap_1().child(label(text, cx))
+/// Controls on one line, as tall as a field.
+pub(crate) fn line() -> Div {
+    h_flex()
+        .w_full()
+        .min_h(px(CONTROL_HEIGHT))
+        .gap(px(6.))
+        .items_center()
 }
 
 /// A small button that is one of several choices.
@@ -1021,7 +1045,15 @@ pub(crate) fn choice(
         .ghost()
         .xsmall()
         .label(text)
+        .h(px(24.))
+        .px(px(6.))
+        .font_weight(FontWeight::MEDIUM)
         .selected(chosen)
+}
+
+/// One of several choices side by side; they wrap when they do not fit.
+pub(crate) fn choices() -> Div {
+    line().flex_wrap().gap(px(2.)).ml(px(-6.))
 }
 
 fn response_label(response: &str) -> &'static str {
@@ -1035,89 +1067,101 @@ fn response_label(response: &str) -> &'static str {
 
 impl Render for EventEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
+        let t = tokens(cx);
         let chosen = self.calendars[self.calendar].clone();
         let occurrence = self
             .existing
             .as_ref()
             .is_some_and(|e| e.instance.is_some() || e.original["recurringEventId"].is_string());
 
-        let buttons = h_flex()
-            .gap_2()
+        let head = h_flex()
+            .w_full()
+            .h(px(TOOLBAR_HEIGHT))
+            .flex_none()
+            .pl(px(16.))
+            .pr(px(10.))
+            .gap(px(2.))
             .items_center()
+            .border_b_1()
+            .border_color(t.border)
             .child(
-                Button::new("editor-save")
-                    .primary()
-                    .small()
-                    .label(if self.saving {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .title_medium()
+                    .child(self.header()),
+            )
+            .when(self.existing.is_some(), |row| {
+                row.child(
+                    icon_button("editor-delete", IconName::Trash, "Delete")
+                        .disabled(self.saving)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(EditorEvent::Delete))),
+                )
+            })
+            .child(
+                icon_button("editor-close", IconName::X, "Cancel (Esc)")
+                    .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
+            );
+        let foot = h_flex()
+            .w_full()
+            .flex_none()
+            .px(px(16.))
+            .py(px(12.))
+            .gap(px(8.))
+            .justify_end()
+            .border_t_1()
+            .border_color(t.border)
+            .child(
+                button("editor-cancel", "Cancel")
+                    .tooltip("Cancel (Esc)")
+                    .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
+            )
+            .child(
+                primary_button(
+                    "editor-save",
+                    if self.saving {
                         "Saving…"
                     } else if self.finish {
                         "Finish saving"
                     } else {
                         "Save"
-                    })
-                    .tooltip("Save (Ctrl+Enter)")
-                    .disabled(self.saving)
-                    .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-            )
-            .child(
-                Button::new("editor-cancel")
-                    .ghost()
-                    .small()
-                    .label("Cancel")
-                    .tooltip("Cancel (Esc)")
-                    .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-            )
-            .child(div().flex_1())
-            .when(self.existing.is_some(), |row| {
-                row.child(
-                    Button::new("editor-delete")
-                        .ghost()
-                        .small()
-                        .label("Delete")
-                        .disabled(self.saving)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(EditorEvent::Delete))),
+                    },
                 )
-            });
+                .tooltip("Save (Ctrl+Enter)")
+                .disabled(self.saving)
+                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+            );
 
+        let date_time = |name, date, time, cx: &App| {
+            field_row(
+                name,
+                line()
+                    .child(div().flex_1().min_w_0().child(field(date)))
+                    .when(!self.all_day, |row| {
+                        row.child(div().w(px(84.)).flex_none().child(field(time)))
+                    }),
+                cx,
+            )
+        };
         let when = v_flex()
-            .gap_1()
-            .child(
-                Checkbox::new("editor-all-day")
-                    .label("All day")
-                    .checked(self.all_day)
-                    .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                        this.set_all_day(*checked, window, cx)
-                    })),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(div().w(px(36.)).text_sm().child("From"))
-                    .child(div().flex_1().child(Input::new(&self.start_date).small()))
-                    .when(!self.all_day, |row| {
-                        row.child(div().w(px(96.)).child(Input::new(&self.start_time).small()))
-                    }),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(div().w(px(36.)).text_sm().child("To"))
-                    .child(div().flex_1().child(Input::new(&self.end_date).small()))
-                    .when(!self.all_day, |row| {
-                        row.child(div().w(px(96.)).child(Input::new(&self.end_time).small()))
-                    }),
-            )
+            .gap(px(ROW_GAP))
+            .child(date_time("From", &self.start_date, &self.start_time, cx))
+            .child(date_time("To", &self.end_date, &self.end_time, cx))
+            .child(field_row(
+                "",
+                line().child(
+                    Checkbox::new("editor-all-day")
+                        .label("All day")
+                        .checked(self.all_day)
+                        .on_click(cx.listener(|this, checked: &bool, window, cx| {
+                            this.set_all_day(*checked, window, cx)
+                        })),
+                ),
+                cx,
+            ))
             .when(!self.all_day, |column| {
-                column.child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(div().w(px(36.)).text_sm().child("Zone"))
-                        .child(div().flex_1().child(Input::new(&self.zone).small())),
-                )
+                column.child(field_row("Time zone", field(&self.zone), cx))
             });
 
         let palette = self
@@ -1130,16 +1174,18 @@ impl Render for EventEditor {
             let name = id.clone().unwrap_or_else(|| "calendar".into());
             div()
                 .id(SharedString::from(format!("editor-color-{name}")))
-                .size(px(18.))
+                // The chosen colour has a ring around it.
+                .size(px(20.))
+                .p(px(2.))
                 .rounded_full()
                 .cursor_pointer()
-                .bg(rgb(color))
                 .border_2()
                 .border_color(if chosen {
-                    theme.foreground
+                    rgb(color).into()
                 } else {
-                    theme.background
+                    transparent_black()
                 })
+                .child(div().size_full().rounded_full().bg(rgb(color)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.color_id = id.clone();
                     cx.notify();
@@ -1162,20 +1208,14 @@ impl Render for EventEditor {
                     note.push_str(" · organizer");
                 }
                 h_flex()
-                    .gap_1()
+                    .gap(px(2.))
                     .items_center()
-                    .text_sm()
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
                             .child(div().truncate().child(who))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(note),
-                            ),
+                            .child(div().caption().text_color(t.text_tertiary).child(note)),
                     )
                     .child(
                         choice(
@@ -1191,27 +1231,31 @@ impl Render for EventEditor {
                         })),
                     )
                     .child(
-                        Button::new(SharedString::from(format!("editor-guest-remove-{ix}")))
-                            .ghost()
-                            .xsmall()
-                            .label("×")
-                            .tooltip("Remove guest")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if ix < this.guests.len() {
-                                    this.guests.remove(ix);
-                                }
-                                cx.notify();
-                            })),
+                        small_icon_button(
+                            SharedString::from(format!("editor-guest-remove-{ix}")),
+                            IconName::X,
+                            "Remove guest",
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if ix < this.guests.len() {
+                                this.guests.remove(ix);
+                            }
+                            cx.notify();
+                        })),
                     )
                     .into_any_element()
             })
             .collect();
         let reply = me.map(|ix| {
             let current = self.guests[ix].response.clone();
-            h_flex()
-                .gap_1()
-                .items_center()
-                .child(div().text_sm().child("Going?"))
+            choices()
+                .child(
+                    div()
+                        .px(px(6.))
+                        .caption()
+                        .text_color(t.text_tertiary)
+                        .child("Going?"),
+                )
                 .children(
                     [
                         ("accepted", "Yes"),
@@ -1240,9 +1284,23 @@ impl Render for EventEditor {
             .iter()
             .enumerate()
             .map(|(ix, row)| {
-                h_flex()
-                    .gap_1()
-                    .items_center()
+                line()
+                    .gap(px(2.))
+                    .child(div().w(px(40.)).flex_none().child(field(&row.amount)))
+                    .child(
+                        choice(
+                            SharedString::from(format!("editor-reminder-unit-{ix}")),
+                            format!("{} before", row.unit.label()),
+                            false,
+                        )
+                        .tooltip("Change the unit")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(row) = this.reminders.get_mut(ix) {
+                                row.unit = row.unit.next();
+                            }
+                            cx.notify();
+                        })),
+                    )
                     .child(
                         choice(
                             SharedString::from(format!("editor-reminder-method-{ix}")),
@@ -1262,88 +1320,61 @@ impl Render for EventEditor {
                             cx.notify();
                         })),
                     )
-                    .child(div().w(px(64.)).child(Input::new(&row.amount).small()))
+                    .child(div().flex_1())
                     .child(
-                        choice(
-                            SharedString::from(format!("editor-reminder-unit-{ix}")),
-                            row.unit.label(),
-                            false,
+                        small_icon_button(
+                            SharedString::from(format!("editor-reminder-remove-{ix}")),
+                            IconName::X,
+                            "Remove reminder",
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(row) = this.reminders.get_mut(ix) {
-                                row.unit = row.unit.next();
+                            if ix < this.reminders.len() {
+                                this.reminders.remove(ix);
                             }
                             cx.notify();
                         })),
-                    )
-                    .child(div().text_sm().child("before"))
-                    .child(div().flex_1())
-                    .child(
-                        Button::new(SharedString::from(format!("editor-reminder-remove-{ix}")))
-                            .ghost()
-                            .xsmall()
-                            .label("×")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if ix < this.reminders.len() {
-                                    this.reminders.remove(ix);
-                                }
-                                cx.notify();
-                            })),
                     )
                     .into_any_element()
             })
             .collect();
 
         let meet = match &self.meet {
-            Meet::None | Meet::Add => Checkbox::new("editor-meet")
-                .label("Add a Google Meet link")
-                .checked(self.meet == Meet::Add)
-                .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                    this.meet = if *checked { Meet::Add } else { Meet::None };
-                    cx.notify();
-                }))
-                .into_any_element(),
-            Meet::Existing(link) => h_flex()
-                .gap_2()
-                .items_center()
+            Meet::None | Meet::Add => line()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .child(link.clone()),
-                )
-                .child(
-                    Button::new("editor-meet-remove")
-                        .ghost()
-                        .xsmall()
-                        .label("Remove")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.meet = Meet::Remove;
+                    Checkbox::new("editor-meet")
+                        .label("Add a Google Meet link")
+                        .checked(self.meet == Meet::Add)
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            this.meet = if *checked { Meet::Add } else { Meet::None };
                             cx.notify();
                         })),
                 )
                 .into_any_element(),
-            Meet::Remove => h_flex()
-                .gap_2()
-                .items_center()
+            Meet::Existing(link) => line()
+                .child(div().flex_1().min_w_0().truncate().child(link.clone()))
+                .child(
+                    choice("editor-meet-remove", "Remove", false).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.meet = Meet::Remove;
+                            cx.notify();
+                        },
+                    )),
+                )
+                .into_any_element(),
+            Meet::Remove => line()
                 .child(
                     div()
                         .flex_1()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
+                        .text_color(t.text_tertiary)
                         .child("The video call is removed on save."),
                 )
                 .child(
-                    Button::new("editor-meet-keep")
-                        .ghost()
-                        .xsmall()
-                        .label("Keep it")
-                        .on_click(cx.listener(|this, _, _, cx| {
+                    choice("editor-meet-keep", "Keep it", false).on_click(cx.listener(
+                        |this, _, _, cx| {
                             this.meet = this.initial.meet.clone();
                             cx.notify();
-                        })),
+                        },
+                    )),
                 )
                 .into_any_element(),
         };
@@ -1384,12 +1415,16 @@ impl Render for EventEditor {
             KindTag::Event => None,
             KindTag::Focus | KindTag::Away => Some(
                 v_flex()
-                    .gap_1()
+                    .gap(px(ROW_GAP))
                     .child(
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .child(div().text_sm().child("Decline meetings:"))
+                        choices()
+                            .child(
+                                div()
+                                    .px(px(6.))
+                                    .caption()
+                                    .text_color(t.text_tertiary)
+                                    .child("Decline"),
+                            )
                             .child(decline_button(
                                 AutoDecline::None,
                                 "editor-decline-none",
@@ -1409,7 +1444,7 @@ impl Render for EventEditor {
                                 cx,
                             )),
                     )
-                    .child(Input::new(&self.message).small())
+                    .child(field(&self.message))
                     .when(self.kind == KindTag::Focus, |column| {
                         column.child(
                             Checkbox::new("editor-dnd")
@@ -1424,10 +1459,9 @@ impl Render for EventEditor {
             ),
             KindTag::Place => Some(
                 v_flex()
-                    .gap_1()
+                    .gap(px(ROW_GAP))
                     .child(
-                        h_flex()
-                            .gap_1()
+                        choices()
                             .child(place_button(
                                 PlaceTag::Home,
                                 "editor-place-home",
@@ -1448,14 +1482,12 @@ impl Render for EventEditor {
                             )),
                     )
                     .when(self.place != PlaceTag::Home, |column| {
-                        column.child(Input::new(&self.place_label).small())
+                        column.child(field(&self.place_label))
                     }),
             ),
         };
         let kinds = self.is_new().then(|| {
-            h_flex()
-                .gap_1()
-                .flex_wrap()
+            choices()
                 .child(kind_button(
                     KindTag::Event,
                     "editor-kind-event",
@@ -1484,16 +1516,15 @@ impl Render for EventEditor {
 
         let body =
             v_flex()
-                .gap_3()
-                .child(buttons)
-                .child(div().text_lg().font_semibold().child(self.header()))
+                .w_full()
+                .gap(px(ROW_GAP))
                 .when_some(self.notice.clone(), |column, notice| {
                     column.child(
                         div()
-                            .p_2()
-                            .rounded_md()
-                            .bg(theme.warning.opacity(0.15))
-                            .text_sm()
+                            .p(px(8.))
+                            .rounded(px(RADIUS_MD))
+                            .bg(t.accent_subtle)
+                            .body()
                             .child(notice),
                     )
                 })
@@ -1501,35 +1532,45 @@ impl Render for EventEditor {
                     column.child(
                         div()
                             .id("editor-problem")
-                            .text_sm()
-                            .text_color(theme.danger)
+                            .body()
+                            .text_color(t.danger)
                             .child(problem),
                     )
                 })
-                .children(self.remarks().into_iter().map(|remark| {
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(remark)
-                }))
-                .child(Input::new(&self.title))
+                .children(
+                    self.remarks()
+                        .into_iter()
+                        .map(|remark| div().caption().text_color(t.text_tertiary).child(remark)),
+                )
+                .child(Styled::h(Input::new(&self.title), px(36.)))
                 .child(when)
                 .child(repeat_fields::render(self, self.start_day(cx), cx))
-                .child(section("Calendar", cx).child(
-                    Select::new(&self.calendar_select).small().disabled(
+                .child(field_row(
+                    "Calendar",
+                    Styled::h(
+                        Select::new(&self.calendar_select).small(),
+                        px(CONTROL_HEIGHT),
+                    )
+                    .disabled(
                         self.calendars.len() < 2
                             || (occurrence
                                 && self.existing.as_ref().is_some_and(|e| e.series.is_none())),
                     ),
+                    cx,
                 ))
-                .child(section("Colour", cx).child(h_flex().gap_1().flex_wrap().children(swatches)))
-                .child(section("Location", cx).child(Input::new(&self.location).small()))
-                .child(section("Video call", cx).child(meet))
-                .child(section("Description", cx).child(Textarea::new(&self.description)))
-                .child(
-                    section("Guests", cx)
+                .child(field_row(
+                    "Colour",
+                    line().flex_wrap().gap(px(4.)).children(swatches),
+                    cx,
+                ))
+                .child(field_row("Location", field(&self.location), cx))
+                .child(field_row("Video call", meet, cx))
+                .child(field_row(
+                    "Guests",
+                    v_flex()
+                        .gap(px(ROW_GAP))
                         .children(guest_rows)
-                        .child(Input::new(&self.guest).small())
+                        .child(field(&self.guest))
                         .children(reply)
                         .when(has_others, |column| {
                             column.child(
@@ -1542,36 +1583,51 @@ impl Render for EventEditor {
                                     })),
                             )
                         }),
-                )
-                .child(
-                    section("Reminders", cx)
+                    cx,
+                ))
+                .child(field_row(
+                    "Reminders",
+                    v_flex()
                         .child(
-                            Checkbox::new("editor-default-reminders")
-                                .label("The calendar's default reminders")
-                                .checked(self.default_reminders)
-                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.default_reminders = *checked;
-                                    cx.notify();
-                                })),
+                            line().child(
+                                Checkbox::new("editor-default-reminders")
+                                    .label("Calendar's default")
+                                    .checked(self.default_reminders)
+                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                        this.default_reminders = *checked;
+                                        cx.notify();
+                                    })),
+                            ),
                         )
                         .when(!self.default_reminders, |column| {
                             column.children(reminder_rows)
                         })
                         .child(
-                            h_flex().child(
-                                Button::new("editor-add-reminder")
-                                    .ghost()
-                                    .xsmall()
-                                    .label("+ Add reminder")
+                            choices().child(
+                                choice("editor-add-reminder", "Add reminder", false)
+                                    .icon(IconName::Plus)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.add_reminder(window, cx)
                                     })),
                             ),
                         ),
-                )
+                    cx,
+                ))
                 .when(kinds.is_some() || kind_options.is_some(), |column| {
-                    column.child(section("Type", cx).children(kinds).children(kind_options))
-                });
+                    column.child(field_row(
+                        "Type",
+                        v_flex()
+                            .gap(px(ROW_GAP))
+                            .children(kinds)
+                            .children(kind_options),
+                        cx,
+                    ))
+                })
+                .child(field_row(
+                    "Description",
+                    Textarea::new(&self.description),
+                    cx,
+                ));
 
         v_flex()
             .id("editor")
@@ -1584,11 +1640,19 @@ impl Render for EventEditor {
             .w(px(EDITOR_WIDTH))
             .h_full()
             .flex_none()
-            .p_4()
-            .border_l_1()
-            .border_color(theme.border)
-            .text_color(theme.foreground)
-            .overflow_y_scroll()
-            .child(h_flex().w_full().child(body.flex_1().min_w_0()))
+            .bg(t.bg_surface)
+            .text_color(t.text)
+            .child(head)
+            .child(
+                div()
+                    .id("editor-fields")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .p(px(16.))
+                    .overflow_y_scroll()
+                    .child(body),
+            )
+            .child(foot)
     }
 }

@@ -1,8 +1,8 @@
 //! The month view: one row per week, events as bars and lines of text.
 
-use chrono::{Datelike as _, NaiveDate};
+use chrono::{Datelike as _, NaiveDate, Weekday};
 use gpui_kit::base::TestSupportExt as _;
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -10,11 +10,12 @@ use crate::grid::{MonthGrid, MonthWeek};
 use crate::layout::{BarSpan, fit_lanes};
 use crate::ui::grid_common::{BAR_HEIGHT, GridState, bar_element, date_id, record_area};
 use crate::ui::task_chips::{self, TaskDays};
+use crate::ui::theme::{TextStyles as _, tokens};
 
 /// Height of the weekday names above the grid.
-const WEEKDAYS_HEIGHT: f32 = 24.;
+const WEEKDAYS_HEIGHT: f32 = 28.;
 /// Height of the day number at the top of a cell.
-const DAY_LABEL_HEIGHT: f32 = 26.;
+const DAY_LABEL_HEIGHT: f32 = 32.;
 
 /// How many bar lanes fit in each week row of a month drawn `height` tall.
 pub fn lanes_that_fit(height: f32, weeks: usize) -> usize {
@@ -31,7 +32,7 @@ pub fn render(
     state: &GridState,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
+    let t = tokens(cx);
     let cap = lanes_that_fit(height, month.weeks.len());
     let weekdays = h_flex()
         .w_full()
@@ -46,10 +47,11 @@ pub fn render(
                 .map(|date| {
                     div()
                         .flex_1()
-                        .text_xs()
-                        .text_center()
-                        .text_color(theme.muted_foreground)
-                        .child(date.format("%a").to_string().to_uppercase())
+                        .pl(px(11.))
+                        .caption()
+                        .line_height(px(WEEKDAYS_HEIGHT))
+                        .text_color(t.text_tertiary)
+                        .child(date.format("%a").to_string())
                 }),
         );
     v_flex()
@@ -79,7 +81,7 @@ fn week_row(
     state: &GridState,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
+    let t = tokens(cx);
     let row_day = week.days.first().copied().unwrap_or(state.anchor);
     let columns = week.days.len().max(1);
     let spans: Vec<(BarSpan, usize)> = week
@@ -111,7 +113,7 @@ fn week_row(
         .min_h_0()
         .w_full()
         .border_t_1()
-        .border_color(theme.border)
+        .border_color(t.border_subtle)
         .overflow_hidden()
         .child(
             h_flex()
@@ -158,10 +160,10 @@ fn week_row(
                         .px_2()
                         .occlude()
                         .cursor_pointer()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(theme.muted_foreground)
-                        .hover(|s| s.text_color(theme.foreground))
+                        .caption_medium()
+                        .line_height(px(BAR_HEIGHT))
+                        .text_color(t.text_tertiary)
+                        .hover(|s| s.text_color(t.text))
                         .on_click(move |_, window, cx| {
                             let _ = this.update(cx, |view, cx| view.open_day(date, window, cx));
                         })
@@ -174,9 +176,11 @@ fn week_row(
 
 /// A day's cell: click to select the day, click its number to open it.
 fn day_cell(date: NaiveDate, state: &GridState, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+    let t = tokens(cx);
     let today = date == state.today;
     let in_month = date.month() == state.anchor.month() && date.year() == state.anchor.year();
+    let weekend = matches!(date.weekday(), Weekday::Sat | Weekday::Sun);
+    let hover = if today { t.accent_hover } else { t.bg_selected };
     let (select, open, press) = (state.this.clone(), state.this.clone(), state.this.clone());
     let label = if date.day() == 1 {
         date.format("%-d %b").to_string()
@@ -189,11 +193,10 @@ fn day_cell(date: NaiveDate, state: &GridState, cx: &App) -> AnyElement {
         .min_w_0()
         .h_full()
         .border_l_1()
-        .border_color(theme.border)
-        .when(date == state.anchor, |d| d.bg(theme.muted.opacity(0.5)))
-        .when(state.drop_day() == Some(date), |d| {
-            d.bg(theme.primary.opacity(0.2))
-        })
+        .border_color(t.border_subtle)
+        .when(weekend || !in_month, |d| d.bg(t.bg_weekend))
+        .when(date == state.anchor, |d| d.bg(t.bg_hover))
+        .when(state.drop_day() == Some(date), |d| d.bg(t.accent_subtle))
         // A double click on the empty part of a day starts an all-day event.
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
             let _ = press.update(cx, |view, cx| {
@@ -207,27 +210,28 @@ fn day_cell(date: NaiveDate, state: &GridState, cx: &App) -> AnyElement {
             h_flex()
                 .h(px(DAY_LABEL_HEIGHT))
                 .w_full()
-                .justify_center()
+                .px(px(5.))
+                .items_center()
                 .child(
                     div()
                         .id(date_id("num", date))
-                        .h(px(22.))
-                        .min_w(px(22.))
-                        .px_1()
+                        .h(px(24.))
+                        .min_w(px(24.))
+                        .px(px(6.))
                         .flex()
                         .items_center()
                         .justify_center()
                         .rounded_full()
                         .occlude()
                         .cursor_pointer()
-                        .text_xs()
-                        .when(!in_month, |d| d.text_color(theme.muted_foreground))
-                        .when(today, |d| {
-                            d.bg(theme.primary)
-                                .text_color(theme.primary_foreground)
-                                .font_semibold()
+                        .caption_medium()
+                        .text_color(if in_month {
+                            t.text_secondary
+                        } else {
+                            t.text_tertiary.opacity(0.7)
                         })
-                        .hover(|s| s.bg(theme.list_hover))
+                        .when(today, |d| d.bg(t.accent).text_color(t.on_accent))
+                        .hover(move |s| s.bg(hover))
                         .on_click(move |_, window, cx| {
                             let _ = open.update(cx, |view, cx| view.open_day(date, window, cx));
                         })
@@ -246,10 +250,10 @@ mod tests {
 
     #[test]
     fn taller_months_show_more_lanes() {
-        // 24 for the weekday names, then per row 26 for the day number and 22 a lane.
-        assert_eq!(lanes_that_fit(24. + 5. * (26. + 3. * 22.), 5), 3);
-        assert_eq!(lanes_that_fit(24. + 6. * (26. + 3. * 22.) - 6., 6), 2);
+        // 28 for the weekday names, then per row 32 for the day number and 24 a lane.
+        assert_eq!(lanes_that_fit(28. + 5. * (32. + 3. * 24.), 5), 3);
+        assert_eq!(lanes_that_fit(28. + 6. * (32. + 3. * 24.) - 6., 6), 2);
         assert_eq!(lanes_that_fit(100., 6), 0);
-        assert_eq!(lanes_that_fit(600., 0), 25);
+        assert_eq!(lanes_that_fit(600., 0), 22);
     }
 }

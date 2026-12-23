@@ -2,14 +2,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, Theme, TitleBar, v_flex};
+use gpui_kit::component::{Theme, v_flex};
 use gpui_kit::*;
 use takt_google::{Endpoints, KeyringTokenStore, OAuthClient, RetryPolicy};
 use takt_sync::{Intervals, SyncConfig, SyncHandle};
 
 use crate::config::{ConfigState, Paths, load, load_view_settings};
-use crate::ui::first_run::FirstRun;
+use crate::ui::controls::window_frame;
+use crate::ui::first_run::{FirstRun, centered};
 use crate::ui::main_view::MainView;
+use crate::ui::theme::{TextStyles as _, tokens};
 
 enum Screen {
     FirstRun {
@@ -111,21 +113,18 @@ fn follow_system_appearance(window: &mut Window, cx: &mut Context<AppView>) -> S
 }
 
 fn render_fatal(message: &str, cx: &App) -> AnyElement {
-    v_flex()
-        .size_full()
+    let content = v_flex()
         .items_center()
-        .justify_center()
         .gap_2()
         .p_6()
-        .text_color(cx.theme().foreground)
-        .child(div().text_lg().child("takt cannot start"))
+        .child(div().title_medium().child("takt cannot start"))
         .child(
             div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
+                .body()
+                .text_color(tokens(cx).text_secondary)
                 .child(message.to_owned()),
-        )
-        .into_any_element()
+        );
+    centered(content, cx).into_any_element()
 }
 
 fn start_sync(paths: &Paths, oauth: OAuthClient) -> std::io::Result<SyncHandle> {
@@ -161,11 +160,7 @@ impl Render for AppView {
                 .into_any_element()
             }
         };
-        v_flex()
-            .size_full()
-            .bg(cx.theme().background)
-            .child(TitleBar::new().child("takt"))
-            .child(div().flex_1().min_h_0().child(body))
+        window_frame("takt", body, cx)
     }
 }
 

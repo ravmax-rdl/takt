@@ -14,11 +14,17 @@ use crate::ui::tasks_panel::{TasksEvent, TasksPanel};
 impl MainView {
     /// Shows or hides the tasks panel. A toolbar button can call this.
     pub fn toggle_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_tasks_open(!self.tasks_open, window, cx);
+        self.set_tasks_open(!self.tasks_visible(), window, cx);
     }
 
     pub fn tasks_open(&self) -> bool {
         self.tasks_open
+    }
+
+    /// Whether the panel is on screen: the editor and an event's details
+    /// take its place while they are open.
+    pub fn tasks_visible(&self) -> bool {
+        self.tasks_open && self.editor.is_none() && self.detail.is_none()
     }
 
     pub fn tasks_panel(&self) -> &Entity<TasksPanel> {
@@ -31,11 +37,12 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tasks_open == open {
+        if self.tasks_visible() == open {
             return;
         }
         self.tasks_open = open;
         if open {
+            self.hide_detail(cx);
             self.tasks.update(cx, |panel, cx| {
                 panel.reload(cx);
                 panel.focus_list(window, cx);

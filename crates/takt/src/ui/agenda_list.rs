@@ -1,14 +1,15 @@
 use chrono::NaiveDate;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::list::{ListDelegate, ListItem, ListState};
-use gpui_kit::component::{
-    ActiveTheme as _, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::agenda::{AgendaRow, DaySection, RowKey};
 use crate::model::CalendarModel;
+use crate::ui::controls::{ghost_button, icon};
+use crate::ui::theme::{TextStyles as _, event_tint, tokens};
 
 pub struct AgendaDelegate {
     pub model: Entity<CalendarModel>,
@@ -54,24 +55,20 @@ pub fn find_row(sections: &[DaySection], date: NaiveDate, key: &RowKey) -> Optio
 }
 
 fn load_earlier_button(model: Entity<CalendarModel>) -> Button {
-    Button::new("load-earlier")
-        .ghost()
-        .xsmall()
-        .label("Load earlier")
+    ghost_button("load-earlier", "Load earlier")
+        .h(px(24.))
         .on_click(move |_, _, cx| model.update(cx, |m, cx| m.load_earlier(cx)))
 }
 
 fn load_later_button(model: Entity<CalendarModel>) -> Button {
-    Button::new("load-later")
-        .ghost()
-        .xsmall()
-        .label("Load later")
+    ghost_button("load-later", "Load later")
+        .h(px(24.))
         .on_click(move |_, _, cx| model.update(cx, |m, cx| m.load_later(cx)))
 }
 
 /// gpui-kit's list gives every footer the height it measures for section 0,
 /// so all footers share one fixed height; it doubles as the gap between days.
-const FOOTER_HEIGHT: f32 = 28.;
+const FOOTER_HEIGHT: f32 = 24.;
 
 impl ListDelegate for AgendaDelegate {
     type Item = ListItem;
@@ -95,12 +92,12 @@ impl ListDelegate for AgendaDelegate {
         Some(
             h_flex()
                 .w_full()
-                .px_3()
-                .pb_1()
+                .h(px(32.))
+                .px_4()
+                .items_center()
                 .justify_between()
-                .text_sm()
-                .font_semibold()
-                .text_color(cx.theme().muted_foreground)
+                .body_strong()
+                .text_color(tokens(cx).text)
                 .child(header)
                 .when(section == 0, |this| this.child(load_earlier_button(model))),
         )
@@ -140,8 +137,8 @@ impl ListDelegate for AgendaDelegate {
             .items_center()
             .justify_center()
             .gap_2()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
+            .body()
+            .text_color(tokens(cx).text_tertiary)
             .child("Nothing scheduled in this range.")
             .child(
                 h_flex()
@@ -161,6 +158,9 @@ impl ListDelegate for AgendaDelegate {
         Some(
             ListItem::new(("agenda-row", ix.section * 100_000 + ix.row))
                 .selected(self.selected == Some(ix))
+                .mx_2()
+                .px_2()
+                .py(px(6.))
                 .child(render_row(&row, cx)),
         )
     }
@@ -186,47 +186,74 @@ impl ListDelegate for AgendaDelegate {
 
 /// One line per row: gpui-kit's list needs every item the same height.
 fn render_row(row: &AgendaRow, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let color = rgb(row.color);
-    let title = match &row.location {
-        Some(location) => format!("{}  ·  {location}", row.title),
-        None => row.title.clone(),
-    };
+    let t = tokens(cx);
+    let color = rgb(event_tint(row.color, t.dark).bar);
+    let muted = row.declined || row.completed;
     h_flex()
         .w_full()
         .gap_3()
         .items_center()
-        .text_sm()
+        .body()
         .child(
             div()
-                .w(px(132.))
+                .w(px(112.))
                 .flex_none()
-                .text_color(theme.muted_foreground)
+                .text_color(t.text_tertiary)
                 .child(row.time_label.clone()),
         )
-        .child(if row.is_task {
+        // Events get a bar, tasks a round check box, in the same width.
+        .child(div().flex_none().w(px(14.)).child(if row.is_task {
             div()
-                .flex_none()
-                .text_color(color)
-                .child(if row.completed { "☑" } else { "☐" })
-        } else {
-            div().flex_none().size(px(8.)).rounded_full().bg(color)
-        })
-        .child(
-            div()
-                .flex_1()
-                .truncate()
-                .when(row.declined || row.completed, |d| {
-                    d.line_through().text_color(theme.muted_foreground)
+                .size(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(t.border_strong)
+                .when(row.completed, |d| {
+                    d.border_color(t.accent)
+                        .bg(t.accent)
+                        .child(icon(IconName::Check, t.on_accent).size(px(10.)))
                 })
-                .child(title),
+        } else {
+            div()
+                .ml(px(5.))
+                .w(px(3.))
+                .h(px(16.))
+                .rounded_full()
+                .bg(color)
+        }))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .body_medium()
+                        .when(muted, |d| d.line_through().text_color(t.text_tertiary))
+                        .child(row.title.clone()),
+                )
+                .when_some(row.location.clone(), |this, location| {
+                    this.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(t.text_tertiary)
+                            .child(location),
+                    )
+                }),
         )
         .when(row.warning, |this| {
             this.child(
                 div()
                     .flex_none()
-                    .text_xs()
-                    .text_color(theme.danger)
+                    .caption()
+                    .text_color(t.danger_text)
                     .child("rule not understood"),
             )
         })
@@ -234,8 +261,8 @@ fn render_row(row: &AgendaRow, cx: &App) -> impl IntoElement {
             this.child(
                 div()
                     .flex_none()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
+                    .caption()
+                    .text_color(t.text_tertiary)
                     .child(badge),
             )
         })

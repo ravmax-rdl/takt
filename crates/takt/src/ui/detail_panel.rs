@@ -1,12 +1,18 @@
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+//! The selected event or task, beside the grid.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::detail::EventDetail;
+use crate::ui::controls::{button, ghost_button, icon, icon_button};
 use crate::ui::main_view::MainView;
+use crate::ui::theme::{RADIUS_MD, TextStyles as _, Tokens, event_tint, tokens};
+
+pub const PANEL_WIDTH: f32 = 360.;
 
 pub enum DetailContent {
     Event(Box<EventDetail>),
@@ -25,84 +31,124 @@ pub struct DetailActions {
     pub writable: bool,
     /// The signed-in account's reply, when it is a guest.
     pub response: Option<String>,
+    /// Its calendar's colour.
+    pub color: Option<u32>,
 }
 
-/// Edit and Delete, and for an invitation the reply buttons.
-fn actions(actions: &DetailActions, this: &WeakEntity<MainView>, cx: &App) -> Div {
-    let theme = cx.theme();
-    let (edit, delete) = (this.clone(), this.clone());
-    v_flex()
-        .gap_2()
-        .when(actions.writable, |column| {
-            column.child(
-                h_flex()
-                    .gap_1()
-                    .child(
-                        Button::new("detail-edit")
-                            .outline()
-                            .xsmall()
-                            .label("Edit")
-                            .tooltip("Edit (E)")
-                            .on_click(move |_, window, cx| {
-                                let _ = edit.update(cx, |view, cx| {
-                                    if let Some(event) = view.shown_event(cx) {
-                                        view.edit_event(event, window, cx);
-                                    }
-                                });
-                            }),
-                    )
-                    .child(
-                        Button::new("detail-delete")
-                            .ghost()
-                            .xsmall()
-                            .label("Delete")
-                            .tooltip("Delete (Del)")
-                            .on_click(move |_, window, cx| {
-                                let _ = delete.update(cx, |view, cx| {
-                                    if let Some(event) = view.shown_event(cx) {
-                                        view.delete_event(event, window, cx);
-                                    }
-                                });
-                            }),
-                    ),
+/// Where the item lives, then edit, delete and close.
+fn head(
+    place: String,
+    color: Option<u32>,
+    writable: bool,
+    this: &WeakEntity<MainView>,
+    t: &Tokens,
+) -> Div {
+    let (edit, delete, close) = (this.clone(), this.clone(), this.clone());
+    let color: Hsla = color.map_or(t.text_tertiary, |color| {
+        rgb(event_tint(color, t.dark).text).into()
+    });
+    h_flex()
+        .w_full()
+        .items_center()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .caption_medium()
+                .text_color(color)
+                .child(place),
+        )
+        .when(writable, |row| {
+            row.child(
+                icon_button("detail-edit", IconName::Pencil, "Edit (E)").on_click(
+                    move |_, window, cx| {
+                        let _ = edit.update(cx, |view, cx| {
+                            if let Some(event) = view.shown_event(cx) {
+                                view.edit_event(event, window, cx);
+                            }
+                        });
+                    },
+                ),
+            )
+            .child(
+                icon_button("detail-delete", IconName::Trash, "Delete (Del)").on_click(
+                    move |_, window, cx| {
+                        let _ = delete.update(cx, |view, cx| {
+                            if let Some(event) = view.shown_event(cx) {
+                                view.delete_event(event, window, cx);
+                            }
+                        });
+                    },
+                ),
             )
         })
-        .when_some(actions.response.clone(), |column, current| {
-            column.child(
-                h_flex()
-                    .gap_1()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(theme.muted_foreground)
-                            .child("Going?"),
-                    )
-                    .children(
-                        [
-                            ("accepted", "detail-reply-accepted", "Yes"),
-                            ("tentative", "detail-reply-tentative", "Maybe"),
-                            ("declined", "detail-reply-declined", "No"),
-                        ]
-                        .map(|(response, id, label)| {
-                            let this = this.clone();
-                            Button::new(id)
-                                .ghost()
-                                .xsmall()
-                                .label(label)
-                                .selected(current == response)
-                                .on_click(move |_, window, cx| {
-                                    let _ = this.update(cx, |view, cx| {
-                                        if let Some(event) = view.shown_event(cx) {
-                                            view.reply(event, response, window, cx);
-                                        }
-                                    });
-                                })
-                        }),
-                    ),
+        .child(
+            icon_button("detail-close", IconName::X, "Close (Esc)").on_click(move |_, _, cx| {
+                let _ = close.update(cx, |view, cx| view.hide_detail(cx));
+            }),
+        )
+}
+
+/// Yes, Maybe and No for an invitation, the current reply filled in.
+fn reply_buttons(current: String, this: &WeakEntity<MainView>) -> Div {
+    h_flex().w_full().gap_2().children(
+        [
+            ("accepted", "detail-reply-accepted", "Yes"),
+            ("tentative", "detail-reply-tentative", "Maybe"),
+            ("declined", "detail-reply-declined", "No"),
+        ]
+        .map(|(response, id, label)| {
+            let this = this.clone();
+            button(id, label)
+                .flex_1()
+                .when(current == response, |b| b.primary())
+                .on_click(move |_, window, cx| {
+                    let _ = this.update(cx, |view, cx| {
+                        if let Some(event) = view.shown_event(cx) {
+                            view.reply(event, response, window, cx);
+                        }
+                    });
+                })
+        }),
+    )
+}
+
+/// An icon with one line of text per value; nothing when there are none.
+fn property(name: IconName, lines: Vec<String>, t: &Tokens) -> Option<Div> {
+    if lines.is_empty() {
+        return None;
+    }
+    let id = name.path();
+    let accent = t.accent_text;
+    Some(
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap_3()
+            .child(
+                div()
+                    .flex_none()
+                    .py(px(2.))
+                    .child(icon(name, t.text_tertiary)),
             )
-        })
+            .child(v_flex().id(id).flex_1().min_w_0().body().children(
+                lines.into_iter().enumerate().map(|(ix, line)| {
+                    let link = line.starts_with("https://").then(|| line.clone());
+                    div()
+                        .id(ix)
+                        .w_full()
+                        .child(line)
+                        .when_some(link, |d, link| {
+                            d.truncate()
+                                .cursor_pointer()
+                                .text_color(accent)
+                                .hover(|s| s.underline())
+                                .on_click(move |_, _, cx| cx.open_url(&link))
+                        })
+                }),
+            )),
+    )
 }
 
 pub fn render(
@@ -112,108 +158,137 @@ pub fn render(
     this: &WeakEntity<MainView>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let section = |label: &'static str, lines: Vec<String>| {
-        v_flex().gap_1().when(!lines.is_empty(), |this| {
-            this.child(
+    let t = tokens(cx);
+    let title = |title: &str, when: &str| {
+        v_flex()
+            .gap_2()
+            .child(div().title_large().child(title.to_owned()))
+            .child(
                 div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(theme.muted_foreground)
-                    .child(label),
+                    .body()
+                    .text_color(t.text_secondary)
+                    .child(when.to_owned()),
             )
-            .children(lines.into_iter().map(|l| div().text_sm().child(l)))
-        })
     };
-    let toggle = this.clone();
+    let line = || div().w_full().h(px(1.)).bg(t.border_subtle);
     let body = match content {
         DetailContent::Task {
-            title,
+            title: name,
             when,
             list,
             completed,
         } => v_flex()
-            .gap_3()
-            .child(div().text_lg().font_semibold().child(title.clone()))
-            .child(div().text_sm().child(when.clone()))
-            .child(section("List", vec![list.clone()]))
-            .child(section(
-                "Status",
+            .gap_4()
+            .child(head(list.clone(), None, false, this, &t))
+            .child(title(name, when))
+            .child(line())
+            .children(property(
+                IconName::ListTodo,
                 vec![if *completed {
                     "Completed".into()
                 } else {
                     "Not completed".into()
                 }],
+                &t,
             )),
-        DetailContent::Event(d) => v_flex()
-            .gap_3()
-            .child(div().text_lg().font_semibold().child(d.title.clone()))
-            .child(div().text_sm().child(d.when.clone()))
-            .child(actions(event_actions, this, cx))
-            .child(section(
-                "Time zone",
-                d.zone_note.clone().into_iter().collect(),
-            ))
-            .child(section(
-                "Calendar",
-                vec![format!("{} · {}", d.calendar, d.account)],
-            ))
-            .child(section(
-                "Location",
-                d.location.clone().into_iter().collect(),
-            ))
-            .child(section("Repeats", d.recurrence.clone()))
-            .child(section(
-                "Organizer",
-                d.organizer.clone().into_iter().collect(),
-            ))
-            .child(section(
-                "Guests",
-                d.attendees
-                    .iter()
-                    .map(|(who, reply)| format!("{who} · {reply}"))
-                    .collect(),
-            ))
-            .child(section("Join", d.conference.clone()))
-            .child(section("Reminders", d.reminders.clone()))
-            .child(section(
-                "Description",
-                d.description.clone().into_iter().collect(),
-            ))
-            .child(
-                Button::new("toggle-raw")
-                    .ghost()
-                    .xsmall()
-                    .label(if show_raw {
+        DetailContent::Event(d) => {
+            let lines = |value: &Option<String>| value.clone().into_iter().collect::<Vec<_>>();
+            v_flex()
+                .gap_4()
+                .child(head(
+                    d.calendar.clone(),
+                    event_actions.color,
+                    event_actions.writable,
+                    this,
+                    &t,
+                ))
+                .child(title(&d.title, &d.when))
+                .children(
+                    event_actions
+                        .response
+                        .clone()
+                        .map(|current| reply_buttons(current, this)),
+                )
+                .child(line())
+                .children(
+                    [
+                        property(IconName::Globe, lines(&d.zone_note), &t),
+                        property(IconName::Repeat, d.recurrence.clone(), &t),
+                        property(IconName::MapPin, lines(&d.location), &t),
+                        property(IconName::Video, d.conference.clone(), &t),
+                        property(
+                            IconName::Users,
+                            d.attendees
+                                .iter()
+                                .map(|(who, reply)| format!("{who} · {reply}"))
+                                .collect(),
+                            &t,
+                        ),
+                        property(
+                            IconName::User,
+                            d.organizer
+                                .iter()
+                                .map(|who| format!("Organized by {who}"))
+                                .collect(),
+                            &t,
+                        ),
+                        property(IconName::Bell, d.reminders.clone(), &t),
+                        property(IconName::TextAlignStart, lines(&d.description), &t),
+                        property(IconName::Calendar, vec![d.account.clone()], &t),
+                    ]
+                    .into_iter()
+                    .flatten(),
+                )
+                .child(raw_json(d, show_raw, this, &t))
+        }
+    };
+    div()
+        .id("detail-panel")
+        .w(px(PANEL_WIDTH))
+        .h_full()
+        .flex_none()
+        .px_5()
+        .py_4()
+        .border_l_1()
+        .border_color(t.border)
+        .overflow_y_scroll()
+        .child(body)
+        .test_support()
+        .into_any_element()
+}
+
+fn raw_json(d: &EventDetail, shown: bool, this: &WeakEntity<MainView>, t: &Tokens) -> Div {
+    let toggle = this.clone();
+    v_flex()
+        .gap_2()
+        .child(
+            h_flex().child(
+                ghost_button(
+                    "toggle-raw",
+                    if shown {
                         "Hide raw JSON"
                     } else {
                         "Show raw JSON"
-                    })
-                    .on_click(move |_, _, cx| {
-                        let _ = toggle.update(cx, |view, cx| view.toggle_raw(cx));
-                    }),
-            )
-            .when(show_raw, |this| {
-                this.child(
-                    div()
-                        .p_2()
-                        .rounded_md()
-                        .bg(theme.muted)
-                        .text_xs()
-                        .font_family("monospace")
-                        .child(d.raw_json.clone()),
+                    },
                 )
-            }),
-    };
-    v_flex()
-        .id("detail-panel")
-        .w(px(380.))
-        .h_full()
-        .flex_none()
-        .p_4()
-        .border_l_1()
-        .border_color(theme.border)
-        .overflow_y_scroll()
-        .child(h_flex().w_full().child(body.flex_1().min_w_0()))
-        .into_any_element()
+                // Lines its text up with the rows above.
+                .ml(px(18.))
+                .text_color(t.text_tertiary)
+                .on_click(move |_, _, cx| {
+                    let _ = toggle.update(cx, |view, cx| view.toggle_raw(cx));
+                }),
+            ),
+        )
+        .when(shown, |this| {
+            this.child(
+                div()
+                    .p_3()
+                    .rounded(px(RADIUS_MD))
+                    .border_1()
+                    .border_color(t.border)
+                    .bg(t.bg_app)
+                    .mono()
+                    .child(d.raw_json.clone()),
+            )
+        })
 }

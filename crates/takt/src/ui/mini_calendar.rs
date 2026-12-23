@@ -2,14 +2,16 @@
 //! to a clicked day.
 
 use chrono::{Datelike as _, Months, NaiveDate, TimeDelta, Weekday};
+use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::ui::controls::small_icon_button;
 use crate::ui::grid_common::date_id;
 use crate::ui::main_view::MainView;
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, Tokens, tokens};
 use crate::view::week_start_of;
 
 pub struct MiniCalendar {
@@ -43,98 +45,103 @@ pub fn shift_month(month: NaiveDate, count: i32) -> NaiveDate {
 }
 
 pub fn render(mini: &MiniCalendar, this: &WeakEntity<MainView>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+    let t = tokens(cx);
     let days = mini_days(mini.month, mini.week_start);
-    let step = |id: &'static str, label: &'static str, count: i32| {
+    let step = |id: &'static str, name: IconName, tooltip: &'static str, count: i32| {
         let this = this.clone();
-        Button::new(id)
-            .ghost()
-            .xsmall()
-            .label(label)
-            .on_click(move |_, _, cx| {
-                let _ = this.update(cx, |view, cx| view.shift_mini_month(count, cx));
-            })
+        small_icon_button(id, name, tooltip).on_click(move |_, _, cx| {
+            let _ = this.update(cx, |view, cx| view.shift_mini_month(count, cx));
+        })
     };
     v_flex()
         .w_full()
-        .gap_1()
         .child(
             h_flex()
                 .w_full()
+                .h(px(CONTROL_HEIGHT))
+                .pl_2()
                 .items_center()
                 .child(
                     div()
                         .flex_1()
-                        .pl_1()
-                        .text_sm()
-                        .font_semibold()
+                        .body_medium()
                         .child(mini.month.format("%B %Y").to_string()),
                 )
-                .child(step("mini-prev", "‹", -1))
-                .child(step("mini-next", "›", 1)),
+                .child(step(
+                    "mini-prev",
+                    IconName::ChevronLeft,
+                    "Previous month",
+                    -1,
+                ))
+                .child(step("mini-next", IconName::ChevronRight, "Next month", 1)),
         )
         .child(h_flex().w_full().children(days.iter().take(7).map(|date| {
             div()
                 .flex_1()
-                .text_xs()
+                .micro()
+                .line_height(px(22.))
                 .text_center()
-                .text_color(theme.muted_foreground)
-                .child(
-                    date.format("%a")
-                        .to_string()
-                        .chars()
-                        .take(1)
-                        .collect::<String>(),
-                )
+                .text_color(t.text_tertiary)
+                .child(date.format("%a").to_string()[..1].to_owned())
         })))
         .children(days.chunks(7).map(|week| {
-            h_flex().w_full().children(week.iter().map(|date| {
-                let date = *date;
-                let this = this.clone();
-                let in_month = date.month() == mini.month.month();
-                let shown = date >= mini.shown.0 && date < mini.shown.1;
-                let last_shown = mini.shown.1 - TimeDelta::days(1);
-                div()
-                    .id(date_id("mini", date))
-                    .flex_1()
-                    .h(px(26.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .text_xs()
-                    .when(!in_month, |d| d.text_color(theme.muted_foreground))
-                    // The main view's days read as one band.
-                    .when(shown, |d| d.bg(theme.muted))
-                    .when(shown && date == mini.shown.0, |d| d.rounded_l_md())
-                    .when(shown && date == last_shown, |d| d.rounded_r_md())
-                    .hover(|s| s.bg(theme.list_hover))
-                    .on_click(move |_, window, cx| {
-                        let _ = this.update(cx, |view, cx| view.go_to(date, window, cx));
-                    })
-                    .child(
-                        div()
-                            .size(px(22.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(if date == mini.anchor {
-                                theme.ring
-                            } else {
-                                transparent_black()
-                            })
-                            .when(date == mini.today, |d| {
-                                d.bg(theme.primary)
-                                    .text_color(theme.primary_foreground)
-                                    .font_semibold()
-                            })
-                            .child(date.day().to_string()),
-                    )
-                    .test_support()
-            }))
+            h_flex()
+                .w_full()
+                .children(week.iter().map(|date| day(*date, mini, this, &t)))
         }))
+        .into_any_element()
+}
+
+fn day(
+    date: NaiveDate,
+    mini: &MiniCalendar,
+    this: &WeakEntity<MainView>,
+    t: &Tokens,
+) -> AnyElement {
+    let this = this.clone();
+    let in_month = date.month() == mini.month.month();
+    let shown = date >= mini.shown.0 && date < mini.shown.1;
+    let last_shown = mini.shown.1 - TimeDelta::days(1);
+    let today = date == mini.today;
+    let hover = t.bg_hover;
+    div()
+        .id(date_id("mini", date))
+        .flex_1()
+        .h(px(26.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .micro()
+        .text_color(if in_month {
+            t.text_secondary
+        } else {
+            t.text_tertiary.opacity(0.6)
+        })
+        // The main view's days read as one band.
+        .when(shown, |d| d.bg(t.bg_hover))
+        .when(shown && date == mini.shown.0, |d| {
+            d.rounded_l(px(RADIUS_MD))
+        })
+        .when(shown && date == last_shown, |d| d.rounded_r(px(RADIUS_MD)))
+        .on_click(move |_, window, cx| {
+            let _ = this.update(cx, |view, cx| view.go_to(date, window, cx));
+        })
+        .child(
+            div()
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .hover(move |s| s.bg(hover))
+                .when(date == mini.anchor, |d| {
+                    d.bg(t.bg_selected).text_color(t.text)
+                })
+                .when(today, |d| d.bg(t.accent).text_color(t.on_accent))
+                .child(date.day().to_string()),
+        )
+        .test_support()
         .into_any_element()
 }
 

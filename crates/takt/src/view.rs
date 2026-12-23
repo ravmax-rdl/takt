@@ -101,9 +101,20 @@ pub fn step(view: ViewKind, anchor: NaiveDate, count: i64) -> NaiveDate {
 /// The toolbar title for the days `from..to` of a view anchored at `anchor`.
 pub fn title(view: ViewKind, anchor: NaiveDate, from: NaiveDate, to: NaiveDate) -> String {
     match view {
-        ViewKind::Day => anchor.format("%A %-d %B %Y").to_string(),
+        ViewKind::Day => anchor.format("%-d %B %Y").to_string(),
         ViewKind::Month => anchor.format("%B %Y").to_string(),
-        ViewKind::Week | ViewKind::Agenda => {
+        // The day headers already carry the dates.
+        ViewKind::Week => {
+            let last = to - TimeDelta::days(1);
+            if from.year() != last.year() {
+                format!("{} – {}", from.format("%b %Y"), last.format("%b %Y"))
+            } else if from.month() != last.month() {
+                format!("{} – {}", from.format("%b"), last.format("%b %Y"))
+            } else {
+                from.format("%B %Y").to_string()
+            }
+        }
+        ViewKind::Agenda => {
             let last = to - TimeDelta::days(1);
             if from.year() != last.year() {
                 format!(
@@ -118,6 +129,13 @@ pub fn title(view: ViewKind, anchor: NaiveDate, from: NaiveDate, to: NaiveDate) 
             }
         }
     }
+}
+
+/// Beside the title: the ISO number of the week `from` begins. A week that
+/// starts on Sunday or Saturday gets the number most of its days have.
+pub fn subtitle(view: ViewKind, from: NaiveDate) -> Option<String> {
+    (view == ViewKind::Week)
+        .then(|| format!("Week {}", (from + TimeDelta::days(3)).iso_week().week()))
 }
 
 /// Google's `weekStart` setting: "0" Sunday, "1" Monday, "6" Saturday.
@@ -225,17 +243,24 @@ mod tests {
             let (from, to) = visible_days(view, anchor, Weekday::Mon);
             title(view, anchor, from, to)
         };
-        assert_eq!(
-            t(ViewKind::Day, d(2026, 10, 17)),
-            "Saturday 17 October 2026"
-        );
+        assert_eq!(t(ViewKind::Day, d(2026, 10, 17)), "17 October 2026");
         assert_eq!(t(ViewKind::Month, d(2026, 10, 17)), "October 2026");
-        assert_eq!(t(ViewKind::Week, d(2026, 10, 17)), "12 – 18 Oct 2026");
-        assert_eq!(t(ViewKind::Week, d(2026, 10, 1)), "28 Sep – 4 Oct 2026");
+        assert_eq!(t(ViewKind::Week, d(2026, 10, 17)), "October 2026");
+        assert_eq!(t(ViewKind::Week, d(2026, 10, 1)), "Sep – Oct 2026");
+        assert_eq!(t(ViewKind::Week, d(2026, 12, 31)), "Dec 2026 – Jan 2027");
         assert_eq!(
-            t(ViewKind::Week, d(2026, 12, 31)),
-            "28 Dec 2026 – 3 Jan 2027"
+            t(ViewKind::Agenda, d(2026, 12, 31)),
+            "31 Dec 2026 – 29 Jan 2027"
         );
+    }
+
+    #[test]
+    fn weeks_are_numbered() {
+        // Monday 21 December, and the Sunday before it.
+        for from in [d(2026, 12, 21), d(2026, 12, 20)] {
+            assert_eq!(subtitle(ViewKind::Week, from).as_deref(), Some("Week 52"));
+        }
+        assert_eq!(subtitle(ViewKind::Month, d(2026, 12, 21)), None);
     }
 
     #[test]
