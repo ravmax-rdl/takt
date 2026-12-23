@@ -899,3 +899,24 @@ fn in_the_month_c_and_a_double_click_start_all_day_events(cx: &mut TestAppContex
         );
     });
 }
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_close_a_newer_editor(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.set(cx, |e| e.title.clone(), "First");
+    rig.press("enter", cx);
+    let first = rig.write();
+    // The answer is slow; the editor is discarded and another one opened.
+    rig.click("editor-cancel", cx);
+    rig.click("ok", cx);
+    assert!(rig.editor(cx).is_none());
+    rig.press("c", cx);
+    let second = rig.editor(cx).expect("c opens a new editor");
+    rig.set(cx, |e| e.title.clone(), "Second");
+
+    let mut created = lunch(rig.today);
+    created["id"] = "new01".into();
+    rig.accept(first.id, created, cx);
+    assert_eq!(rig.editor(cx), Some(second), "the second editor stays");
+}
