@@ -39,6 +39,31 @@ fn a_right_click_selects_the_event_and_escape_closes_the_menu(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn the_menu_of_an_agenda_row_acts_on_that_row(cx: &mut TestAppContext) {
+    let mut dinner = lunch(today());
+    dinner["id"] = "dinner".into();
+    dinner["summary"] = "Dinner".into();
+    dinner["start"]["dateTime"] = format!("{}T18:00:00Z", today()).into();
+    dinner["end"]["dateTime"] = format!("{}T19:00:00Z", today()).into();
+    let rig = Rig::open(ViewKind::Agenda, &[lunch(today()), dinner], cx);
+    // The first row is selected; the second one is right-clicked.
+    rig.press("j", cx);
+    rig.act(cx, |window, cx| {
+        window.right_click(("agenda-row", 1_usize), cx);
+    });
+    assert!(rig.menu_is_open(cx));
+    // Edit, Duplicate, Copy as text.
+    for key in ["down", "down", "down", "enter"] {
+        rig.press(key, cx);
+    }
+    let text = cx
+        .read_from_clipboard()
+        .and_then(|item| item.text())
+        .unwrap_or_default();
+    assert!(text.starts_with("Dinner, "), "{text}");
+}
+
+#[gpui_kit::test]
 fn the_menu_of_an_empty_hour_keeps_the_keyboard(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     rig.right_click(rig.slot(14), cx);
