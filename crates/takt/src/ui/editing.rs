@@ -128,14 +128,18 @@ pub(super) enum Pending {
     /// A write that takes a change back.
     Undo(Box<Entry>),
     /// Made by the quick-add card.
-    Compose {
-        account_id: String,
-        /// The day it was put on, to show it there.
-        day: Option<NaiveDate>,
-        task: bool,
-        /// The card that sent it, if it is still the one that asked.
-        card: Option<EntityId>,
-    },
+    Compose(Composed),
+}
+
+/// What the quick-add card's write needs to know when it is answered.
+#[derive(Debug, Clone)]
+pub(super) struct Composed {
+    pub account_id: String,
+    /// The day it was put on, to show it there.
+    pub day: Option<NaiveDate>,
+    pub task: bool,
+    /// The card that sent it, if it is still the one that asked.
+    pub card: Option<EntityId>,
 }
 
 /// Where a dragged event should go.
@@ -1053,12 +1057,7 @@ impl MainView {
                     }
                 }
             }
-            Pending::Compose {
-                account_id,
-                day,
-                task,
-                card,
-            } => self.composer_write_done(account_id, day, task, card, result, window, cx),
+            Pending::Compose(made) => self.composer_write_done(made, result, window, cx),
             Pending::Quick {
                 failed,
                 closes_editor,
