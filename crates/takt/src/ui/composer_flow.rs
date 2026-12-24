@@ -13,7 +13,7 @@ use crate::agenda::RowKey;
 use crate::ui::composer::{ComposerEvent, Expand, Ghost, ListChoice, Request, Setup};
 use crate::ui::controls::BAR_HEIGHT;
 use crate::ui::editing::Preview;
-use crate::ui::editing::{Drag, EventRef, Pending, calendar_choices};
+use crate::ui::editing::{Composed, Drag, EventRef, Pending, calendar_choices};
 use crate::ui::look;
 use crate::ui::main_view::MainView;
 use crate::view::ViewKind;
@@ -152,12 +152,12 @@ impl MainView {
                     calendar_id,
                     WriteOp::Create { body },
                     notify_guests,
-                    Pending::Compose {
+                    Pending::Compose(Composed {
                         account_id,
                         day: Some(day),
                         task: false,
                         card,
-                    },
+                    }),
                 );
             }
             Request::Task {
@@ -170,12 +170,12 @@ impl MainView {
                 let id = self.next_write;
                 self.pending.insert(
                     id,
-                    Pending::Compose {
+                    Pending::Compose(Composed {
                         account_id: account_id.clone(),
                         day: due,
                         task: true,
                         card,
-                    },
+                    }),
                 );
                 let write = TaskWriteRequest {
                     id,
@@ -211,14 +211,17 @@ impl MainView {
     /// Google answered the card's write.
     pub(super) fn composer_write_done(
         &mut self,
-        account_id: String,
-        day: Option<chrono::NaiveDate>,
-        task: bool,
-        card: Option<EntityId>,
+        made: Composed,
         result: &Result<WriteOutcome, WriteError>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Composed {
+            account_id,
+            day,
+            task,
+            card,
+        } = made;
         let what = if task { "task" } else { "event" };
         // Only the card that sent it takes the answer; a newer one is not its.
         let asker = self
