@@ -174,6 +174,8 @@ impl ListDelegate for AgendaDelegate {
                         cx.stop_propagation();
                         if let Some(event) = event.clone() {
                             let _ = main.update(cx, |view, cx| {
+                                // The menu's commands act on the selected row.
+                                view.select_row(ix, window, cx);
                                 view.open_event_menu(event, press.position, window, cx)
                             });
                         }
