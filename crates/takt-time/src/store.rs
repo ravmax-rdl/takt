@@ -214,9 +214,17 @@ impl TimeStore {
 
     /// Writes what can be edited: title, times, calendar, colour and note. An
     /// entry that runs keeps running; one that is over has to end after it
-    /// starts.
+    /// starts. Whether it runs is what the row says now, not what the caller
+    /// saw when it read the entry: a form that was opened while the timer ran
+    /// does not start a stopped entry again, and one that kept no end does not
+    /// take the end of a stopped entry away.
     pub fn update(&mut self, entry: &Entry) -> Result<Entry, TimeError> {
-        if entry.end.is_some_and(|end| end <= entry.start) {
+        let stored = self.get(entry.id)?.ok_or(TimeError::Missing)?;
+        let end = match stored.end {
+            None => None,
+            Some(kept) => Some(entry.end.unwrap_or(kept)),
+        };
+        if end.is_some_and(|end| end <= entry.start) {
             return Err(TimeError::Backwards);
         }
         let changed = self.conn.execute(
@@ -226,7 +234,7 @@ impl TimeStore {
                 entry.id,
                 entry.title,
                 entry.start.timestamp(),
-                entry.end.map(|end| end.timestamp()),
+                end.map(|end| end.timestamp()),
                 entry.account_id,
                 entry.calendar_id,
                 entry.color.map(i64::from),
@@ -663,6 +671,36 @@ mod tests {
         store.touch_seen(at(5)).unwrap();
         store.touch_seen(at(6)).unwrap();
         assert_eq!(store.last_seen().unwrap(), Some(at(6)));
+    }
+
+    #[test]
+    fn an_edit_from_a_stale_copy_does_not_start_a_stopped_entry_again() {
+        let mut store = store();
+        let started = store.start(NewEntry::titled("A"), at(0)).unwrap();
+        // The form was opened while it ran ...
+        let mut copy = started.clone();
+        // ... and it was stopped meanwhile.
+        store.stop(at(30)).unwrap();
+        copy.title = "B".into();
+        let saved = store.update(&copy).unwrap();
+        assert_eq!(saved.title, "B");
+        assert_eq!(saved.end, Some(at(30)));
+        assert!(store.running().unwrap().is_none());
+        // A timer started since is not collided with.
+        let other = store.start(NewEntry::titled("C"), at(40)).unwrap();
+        store.update(&copy).unwrap();
+        assert_eq!(store.running().unwrap().map(|e| e.id), Some(other.id));
+    }
+
+    #[test]
+    fn an_edit_of_a_running_entry_leaves_it_running() {
+        let mut store = store();
+        let mut entry = store.start(NewEntry::titled("A"), at(0)).unwrap();
+        entry.end = Some(at(10));
+        entry.title = "B".into();
+        let saved = store.update(&entry).unwrap();
+        assert!(saved.is_running());
+        assert_eq!(saved.title, "B");
     }
 
     #[test]
