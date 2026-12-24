@@ -96,11 +96,13 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
             .iter()
             .map(|day| day_header(day.date, week, state, &t)),
     );
-    // In the compare view, which half of a day is which.
+    // In the compare view, which half of a day is which. Days too narrow for
+    // the words go without: the filled blocks are the tracked ones.
+    let named = columns == 1 || !state.narrow_days;
     let captions = state
         .tracked
         .filter(|tracked| tracked.compare)
-        .map(|_| time_lane::captions(columns, &t));
+        .map(|_| time_lane::captions(columns, named, &t));
 
     // Tasks sit under the all-day events, in a row of their own.
     let dates = dates(grid);
