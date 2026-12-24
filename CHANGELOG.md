@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The MIT License, in the repository and in the release archives.
+
 ## [0.1.0] - 2026-12-24
 
 The first release.
