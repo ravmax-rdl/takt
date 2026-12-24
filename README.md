@@ -398,3 +398,7 @@ The capture keeps only an allowlist of event fields (`id`, `status`, `summary`, 
 - Tracked time lives only in `time.sqlite3`. takt does not back it up or sync it between computers.
 - Idle detection works on Windows only. Setting an event's end, like other event writes, notifies no guests, and a repeating event's occurrence is changed on its own.
 - Entries over midnight count on both days, but the timesheet lists them under the day they began.
+
+## License
+
+takt is under the [MIT License](LICENSE). The fonts it carries, Geist, Geist Mono and Inter, are under the SIL Open Font License; the texts are in `crates/takt/assets/fonts`.

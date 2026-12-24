@@ -42,7 +42,7 @@ jobs:
         run: |
           name="takt-${{ matrix.name }}"
           mkdir "$name"
-          cp README.md CHANGELOG.md "$name/"
+          cp README.md CHANGELOG.md LICENSE "$name/"
           # The fonts inside takt ask for their licence to come along.
           mkdir "$name/licenses"
           cp crates/takt/assets/fonts/OFL.txt "$name/licenses/Geist-LICENSE.txt"
