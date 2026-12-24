@@ -180,8 +180,8 @@ impl MainView {
     }
 }
 
-/// "Plan" and "Tracked" over each day of the compare view.
-pub fn captions(columns: usize, t: &Tokens) -> Div {
+/// "Plan" and "Tracked" over each day of the compare view, when `named`.
+pub fn captions(columns: usize, named: bool, t: &Tokens) -> Div {
     let caption = |text: &'static str, share: f32| {
         div()
             .h_full()
@@ -191,7 +191,7 @@ pub fn captions(columns: usize, t: &Tokens) -> Div {
             .items_center()
             .micro()
             .text_color(t.text_tertiary)
-            .child(text)
+            .when(named, |d| d.child(text))
     };
     h_flex()
         .w_full()
