@@ -202,10 +202,9 @@ fn round_instant(t: DateTime<Utc>, minutes: u32, tz: Tz) -> DateTime<Utc> {
     let local = t.with_timezone(&tz).naive_local();
     let seconds = i64::from(local.time().num_seconds_from_midnight());
     let rounded = (seconds + step / 2) / step * step;
-    let naive = local.date().and_time(NaiveTime::MIN) + TimeDelta::seconds(rounded);
-    tz.from_local_datetime(&naive)
-        .earliest()
-        .map_or(t, |t| t.with_timezone(&Utc))
+    // The distance on the wall clock, applied to the instant itself: a time
+    // in the repeated hour of a clock going back stays in the pass it was in.
+    DateTime::from_timestamp(t.timestamp() + (rounded - seconds), 0).unwrap_or(t)
 }
 
 /// An entry's times as they go into a calendar: both moved to the nearest
