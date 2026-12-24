@@ -94,6 +94,16 @@ pub fn call_in_text(text: &str) -> Option<Call> {
     })
 }
 
+/// A location as it is shown in a list: one that is nothing but a call's
+/// address reads as the service.
+pub fn place(location: &str) -> &str {
+    let address = location.trim();
+    if !address.starts_with("https://") || address.contains(char::is_whitespace) {
+        return location;
+    }
+    call_in_text(address).map_or(location, |call| call.service.name())
+}
+
 /// Every `https://` address in `text`, in order. One that sits inside another
 /// (a redirect's target) is part of that one.
 fn candidates(text: &str) -> Vec<String> {
@@ -344,6 +354,23 @@ mod tests {
 
     fn call(raw: Value) -> Option<(Service, String)> {
         find_call(&raw).map(|call| (call.service, call.url))
+    }
+
+    #[test]
+    fn a_location_that_is_only_a_call_reads_as_the_service() {
+        assert_eq!(
+            place("https://teams.microsoft.com/l/meetup-join/19%3ax%40thread.v2/0"),
+            "Teams"
+        );
+        assert_eq!(place(" https://zoom.us/j/123456789 "), "Zoom");
+        for other in [
+            "Room 4",
+            "",
+            "Room 4, https://zoom.us/j/123456789",
+            "https://example.com/venue",
+        ] {
+            assert_eq!(place(other), other);
+        }
     }
 
     #[test]

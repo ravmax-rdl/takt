@@ -736,7 +736,8 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
                         .child(div().truncate().child(chip.time_label.clone()))
                         .when(room >= 75, |d| {
                             d.when_some(chip.location.clone(), |d, location| {
-                                d.child(div().truncate().child(location))
+                                let place = crate::calls::place(&location).to_owned();
+                                d.child(div().truncate().child(place))
                             })
                             .when_some(chip.account_badge.clone(), |d, badge| {
                                 d.child(div().truncate().child(badge))
