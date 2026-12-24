@@ -10,7 +10,7 @@
 //!   which blocks the whole of its days.
 //! - Overlapping and touching blocks merge.
 //!
-//! Free time is what is left of the working hours (`[plan]` in config.toml) of
+//! Free time is what is left of the working hours (`[work]` in config.toml) of
 //! each working day. All times are instants, and the hours are turned into
 //! instants in the display zone, so a day with a clock change has the right
 //! length: 09:00 to 17:30 is 8 hours 30 minutes whatever the zone does at

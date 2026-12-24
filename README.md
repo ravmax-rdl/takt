@@ -244,13 +244,13 @@ From the top:
 - The five titles with the most time. Click one to search for it in the palette.
 - A year of squares, one per day, shaded by busy hours, with the week on screen outlined. Click a day to go there; the arrows or `[` / `]` change the year.
 
-Time that several events share counts once, and is split evenly between their calendars. Declined events, events shown as free, all-day events (they are only counted: "days with all-day events") and calendars hidden in the sidebar are left out. The working hours are 09:00 to 17:30 on weekdays; to change them, in `config.toml`:
+Time that several events share counts once, and is split evenly between their calendars. Declined events, events shown as free, all-day events (they are only counted: "days with all-day events") and calendars hidden in the sidebar are left out. The working hours are 09:00 to 17:30 on weekdays, for the insights as for planning and sharing free time; to change them, in `config.toml`:
 
 ```toml
-[insights]
-work_start = "09:00"
-work_end = "17:30"
-work_days = ["mon", "tue", "wed", "thu", "fri"]
+[work]
+start = "09:00"
+end = "17:30"
+days = ["mon", "tue", "wed", "thu", "fri"]
 ```
 
 ### Planning and free time
@@ -275,13 +275,10 @@ Everything also works by keyboard: in plan, `Tab` walks the proposals, `Alt+↑`
 
 A task's time is written in its title or notes: `~45m`, `(1h)` or `1h30`. It shows as a small label in the panel and is left out of the event's title. A task with none takes 30 minutes. While plan or share is on, the calendar's own clicks and drags are off and the title bar says which mode it is.
 
-What counts as busy: a timed event you have not declined and have not marked as free. An all-day event blocks nothing, except out of office. Free time is within your working hours, from now on for today. These are the defaults, in `config.toml`:
+What counts as busy: a timed event you have not declined and have not marked as free. An all-day event blocks nothing, except out of office. Free time is within your working hours (`[work]`, see [Insights](#insights)), from now on for today. These are the defaults, in `config.toml`:
 
 ```toml
 [plan]
-work_start = "09:00"
-work_end = "17:30"
-work_days = ["mon", "tue", "wed", "thu", "fri"]
 block_minutes = 30   # a task with no estimate
 break_minutes = 5    # kept free around events and between planned blocks
 max_minutes = 120    # the longest single block; a longer task goes into parts

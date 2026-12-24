@@ -20,12 +20,14 @@
 use std::collections::HashMap;
 
 use chrono::{
-    DateTime, Datelike as _, Months, NaiveDate, NaiveTime, TimeDelta, TimeZone as _, Utc, Weekday,
+    DateTime, Datelike as _, Months, NaiveDate, NaiveTime, TimeDelta, TimeZone as _, Timelike as _,
+    Utc, Weekday,
 };
 use chrono_tz::Tz;
 use takt_store::{Occurrence, When, day_start_utc};
 
 use crate::entry::format_minutes;
+use crate::free::WorkHours;
 
 /// Titles listed under "Most time on".
 pub const TOP_TITLES: usize = 5;
@@ -37,7 +39,7 @@ pub const LONG_STRETCH: f64 = 90.;
 pub const USUAL_PERIODS: u32 = 4;
 
 /// When the working day is: 09:00 to 17:30 from Monday to Friday unless
-/// `[insights]` in config.toml says otherwise.
+/// `[work]` in config.toml says otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkWeek {
     /// Minutes after midnight.
@@ -53,6 +55,21 @@ impl Default for WorkWeek {
             start: 9 * 60,
             end: 17 * 60 + 30,
             days: [true, true, true, true, true, false, false],
+        }
+    }
+}
+
+impl From<&WorkHours> for WorkWeek {
+    fn from(hours: &WorkHours) -> Self {
+        let minutes = |time: chrono::NaiveTime| time.hour() * 60 + time.minute();
+        let mut days = [false; 7];
+        for day in &hours.days {
+            days[day.num_days_from_monday() as usize] = true;
+        }
+        Self {
+            start: minutes(hours.start),
+            end: minutes(hours.end),
+            days,
         }
     }
 }

@@ -19,7 +19,7 @@ Status: implemented on `feat/insights`, from `feat/interface`.
 |---|---|
 | Overlaps | Time with at least one event counts once. Events of different calendars share it evenly; two events of one calendar are that calendar's time, once. Calendars add up to the total. |
 | What is left out | Declined events, events marked free, all-day events (counted as "days with all-day events"), calendars hidden in the sidebar. |
-| Meetings and own time | An event with an attendee besides the user is a meeting, else own time. Within the working hours only (09:00 to 17:30 on weekdays, or `[insights]` in config.toml); time over both is a meeting. Free is what is left of the working hours. Time outside them is in the total only. |
+| Meetings and own time | An event with an attendee besides the user is a meeting, else own time. Within the working hours only (09:00 to 17:30 on weekdays, or `[work]` in config.toml); time over both is a meeting. Free is what is left of the working hours. Time outside them is in the total only. |
 | Focus | The working hours of a day minus its meetings. Own events do not break a stretch. A stretch is counted from 90 minutes. |
 | Titles | Capitals and edge spaces do not make a title. Each event's own length is added, overlaps not shared, cut to the period. |
 | Usual | The mean of the four periods before (a day is compared with the same weekday, in weeks), leaving out periods without a single event, since the cache may not reach back. |

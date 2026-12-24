@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{NaiveTime, Timelike as _, Weekday};
+use chrono::{NaiveTime, Weekday};
 use chrono_tz::Tz;
 use serde::Deserialize;
 use takt_google::OAuthClient;
@@ -99,17 +99,18 @@ struct ViewFile {
     #[serde(default)]
     view: ViewSection,
     #[serde(default)]
-    insights: InsightsSection,
+    work: WorkSection,
 }
 
-/// `[insights]`: `work_start = "09:00"`, `work_end = "17:30"` and
-/// `work_days = ["mon", "tue", "wed", "thu", "fri"]`.
+/// `[work]`, the working day that insights, planning and sharing free time go
+/// by: `start = "09:00"`, `end = "17:30"` and
+/// `days = ["mon", "tue", "wed", "thu", "fri"]`.
 #[derive(Deserialize, Default)]
-struct InsightsSection {
-    // Any value: a mistake here must not cost the `[view]` settings.
-    work_start: Option<toml::Value>,
-    work_end: Option<toml::Value>,
-    work_days: Option<toml::Value>,
+struct WorkSection {
+    // Any value: a mistake here must not cost the other settings.
+    start: Option<toml::Value>,
+    end: Option<toml::Value>,
+    days: Option<toml::Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -129,7 +130,7 @@ pub fn load_view_settings(path: &Path) -> ViewSettings {
     };
     match toml::from_str::<ViewFile>(&text) {
         Ok(file) => ViewSettings {
-            work: work_week(file.insights),
+            work: WorkWeek::from(&work_hours(&file.work)),
             ..view_settings(file.view)
         },
         Err(error) => {
@@ -139,44 +140,45 @@ pub fn load_view_settings(path: &Path) -> ViewSettings {
     }
 }
 
-fn work_week(section: InsightsSection) -> WorkWeek {
-    let mut work = WorkWeek::default();
-    let minutes = |key: &str, value: Option<toml::Value>| {
-        let value = value?;
-        let time = value
+fn work_hours(section: &WorkSection) -> WorkHours {
+    let usual = WorkHours::default();
+    let time = |key: &str, value: &Option<toml::Value>, usual: NaiveTime| {
+        let Some(value) = value else {
+            return usual;
+        };
+        value
             .as_str()
-            .and_then(|text| NaiveTime::parse_from_str(text.trim(), "%H:%M").ok());
-        if time.is_none() {
-            tracing::warn!(key, %value, "ignoring an unreadable [insights] setting");
-        }
-        time.map(|time| time.hour() * 60 + time.minute())
+            .and_then(crate::entry::parse_time)
+            .unwrap_or_else(|| {
+                tracing::warn!(key, %value, "ignoring an unreadable [work] time");
+                usual
+            })
     };
-    work.start = minutes("work_start", section.work_start).unwrap_or(work.start);
-    work.end = minutes("work_end", section.work_end).unwrap_or(work.end);
-    // Hours that end before they start would count no free time at all.
-    if work.end <= work.start {
-        tracing::warn!("ignoring [insights] work_start and work_end: the day ends first");
-        let usual = WorkWeek::default();
-        (work.start, work.end) = (usual.start, usual.end);
+    let mut start = time("start", &section.start, usual.start);
+    let mut end = time("end", &section.end, usual.end);
+    // Hours that end before they start would hold no time at all.
+    if end <= start {
+        tracing::warn!("ignoring [work] start and end: the day ends first");
+        (start, end) = (usual.start, usual.end);
     }
-    if let Some(names) = section.work_days {
+    let days = section.days.as_ref().and_then(|names| {
         let days: Option<Vec<Weekday>> = names.as_array().and_then(|names| {
             names
                 .iter()
                 .map(|name| parse_weekday(name.as_str()?))
                 .collect()
         });
-        match days {
-            Some(days) => {
-                work.days = [false; 7];
-                for day in days {
-                    work.days[day.num_days_from_monday() as usize] = true;
-                }
-            }
-            None => tracing::warn!("ignoring an unreadable [insights] work_days"),
+        let days = days.filter(|days| !days.is_empty());
+        if days.is_none() {
+            tracing::warn!(value = %names, "ignoring an unreadable [work] days");
         }
+        days
+    });
+    WorkHours {
+        start,
+        end,
+        days: days.unwrap_or(usual.days),
     }
-    work
 }
 
 fn view_settings(section: ViewSection) -> ViewSettings {
@@ -328,8 +330,8 @@ pub fn load_time_settings(path: &Path) -> TimeSettings {
     }
 }
 
-/// The optional `[plan]` section of config.toml: when there is time to plan
-/// tasks into, and how long they take.
+/// The optional `[plan]` section of config.toml, and `[work]`: when there is
+/// time to plan tasks into, and how long they take.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanSettings {
     pub hours: WorkHours,
@@ -356,19 +358,19 @@ impl Default for PlanSettings {
 struct PlanFile {
     #[serde(default)]
     plan: PlanSection,
+    #[serde(default)]
+    work: WorkSection,
 }
 
 #[derive(Deserialize, Default)]
 struct PlanSection {
-    work_start: Option<String>,
-    work_end: Option<String>,
-    work_days: Option<Vec<String>>,
-    block_minutes: Option<u32>,
-    break_minutes: Option<u32>,
-    max_minutes: Option<u32>,
+    // Any value: a mistake here must not cost the other settings.
+    block_minutes: Option<toml::Value>,
+    break_minutes: Option<toml::Value>,
+    max_minutes: Option<toml::Value>,
 }
 
-/// Reads `[plan]`. A missing file or section gives the defaults; a value
+/// Reads `[plan]` and `[work]`. A missing file or section gives the defaults; a value
 /// takt cannot read is logged and its default used, so a typo never blocks
 /// startup.
 pub fn load_plan_settings(path: &Path) -> PlanSettings {
@@ -376,7 +378,7 @@ pub fn load_plan_settings(path: &Path) -> PlanSettings {
         return PlanSettings::default();
     };
     match toml::from_str::<PlanFile>(&text) {
-        Ok(file) => plan_settings(file.plan),
+        Ok(file) => plan_settings(&file.plan, work_hours(&file.work)),
         Err(error) => {
             tracing::warn!(%error, "cannot read [plan] from config.toml");
             PlanSettings::default()
@@ -384,46 +386,27 @@ pub fn load_plan_settings(path: &Path) -> PlanSettings {
     }
 }
 
-fn plan_settings(section: PlanSection) -> PlanSettings {
-    let default = PlanSettings::default();
-    let time = |key: &str, value: Option<String>, fallback: chrono::NaiveTime| match value {
-        Some(text) => crate::entry::parse_time(&text).unwrap_or_else(|| {
-            tracing::warn!(key, text, "ignoring an unreadable [plan] time");
-            fallback
-        }),
-        None => fallback,
+fn plan_settings(section: &PlanSection, hours: WorkHours) -> PlanSettings {
+    let usual = PlanSettings::default();
+    let minutes = |key: &str, value: &Option<toml::Value>, usual: u32| {
+        let Some(value) = value else {
+            return usual;
+        };
+        value
+            .as_integer()
+            .and_then(|minutes| u32::try_from(minutes).ok())
+            .unwrap_or_else(|| {
+                tracing::warn!(key, %value, "ignoring an unreadable [plan] setting");
+                usual
+            })
     };
-    let mut start = time("work_start", section.work_start, default.hours.start);
-    let mut end = time("work_end", section.work_end, default.hours.end);
-    if end <= start {
-        tracing::warn!("[plan] work_end is not after work_start; using 09:00 to 17:30");
-        (start, end) = (default.hours.start, default.hours.end);
-    }
-    let days = section
-        .work_days
-        .map(|names| {
-            let days: Vec<Weekday> = names.iter().filter_map(|n| parse_weekday(n)).collect();
-            if days.is_empty() {
-                tracing::warn!("ignoring an unreadable [plan] work_days");
-                default.hours.days.clone()
-            } else {
-                days
-            }
-        })
-        .unwrap_or_else(|| default.hours.days.clone());
     PlanSettings {
-        hours: WorkHours { start, end, days },
-        block_minutes: section
-            .block_minutes
-            .unwrap_or(default.block_minutes)
+        hours,
+        block_minutes: minutes("block_minutes", &section.block_minutes, usual.block_minutes)
             .clamp(5, 8 * 60),
-        break_minutes: section
-            .break_minutes
-            .unwrap_or(default.break_minutes)
+        break_minutes: minutes("break_minutes", &section.break_minutes, usual.break_minutes)
             .min(60),
-        max_minutes: section
-            .max_minutes
-            .unwrap_or(default.max_minutes)
+        max_minutes: minutes("max_minutes", &section.max_minutes, usual.max_minutes)
             .clamp(25, 12 * 60),
     }
 }
@@ -537,38 +520,44 @@ week_start = \"sunday\"
 
     #[test]
     fn working_hours_are_read_and_a_typo_keeps_the_usual() {
-        let (_dir, path) = write(
-            "[insights]
-work_start = \"08:30\"
-work_end = \"16:00\"
-work_days = [\"mon\", \"tuesday\", \"sat\"]
-",
+        let both = |text: &str| {
+            let (_dir, path) = write(text);
+            let (view, plan) = (load_view_settings(&path), load_plan_settings(&path));
+            // One setting for the insights and the planner.
+            assert_eq!(view.work, WorkWeek::from(&plan.hours), "{text}");
+            (view, plan)
+        };
+        let usual = WorkWeek::default();
+        assert_eq!(usual, WorkWeek::from(&WorkHours::default()));
+
+        let (view, plan) = both(
+            "[work]\nstart = \"8:30\"\nend = \"16:00\"\ndays = [\"mon\", \"tuesday\", \"Sat\"]\n",
         );
-        let work = load_view_settings(&path).work;
-        assert_eq!((work.start, work.end), (8 * 60 + 30, 16 * 60));
-        assert_eq!(work.days, [true, true, false, false, false, true, false]);
-
-        let (_dir, path) = write(
-            "[insights]
-work_start = \"nine\"
-work_end = \"18:00\"
-work_days = [\"mon\", \"someday\"]
-",
+        assert_eq!((view.work.start, view.work.end), (8 * 60 + 30, 16 * 60));
+        assert_eq!(
+            view.work.days,
+            [true, true, false, false, false, true, false]
         );
-        let work = load_view_settings(&path).work;
-        assert_eq!((work.start, work.end), (9 * 60, 18 * 60));
-        assert_eq!(work.days, WorkWeek::default().days);
+        assert_eq!(plan.hours.days, [Weekday::Mon, Weekday::Tue, Weekday::Sat]);
 
-        // Other kinds of value are ignored as well, and keep the `[view]`.
-        let (_dir, path) =
-            write("[view]\ndefault = \"month\"\n[insights]\nwork_days = \"mon\"\nwork_start = 9\n");
-        let settings = load_view_settings(&path);
-        assert_eq!(settings.default_view, ViewKind::Month);
-        assert_eq!(settings.work, WorkWeek::default());
+        let (view, _) =
+            both("[work]\nstart = \"soon\"\nend = \"18:00\"\ndays = [\"mon\", \"someday\"]\n");
+        assert_eq!((view.work.start, view.work.end), (9 * 60, 18 * 60));
+        assert_eq!(view.work.days, usual.days);
 
-        // A day that ends before it starts is not a day.
-        let (_dir, path) = write("[insights]\nwork_start = \"18:00\"\nwork_end = \"09:00\"\n");
-        assert_eq!(load_view_settings(&path).work, WorkWeek::default());
+        // Other kinds of value are ignored as well, and cost nothing else.
+        let (view, plan) = both(
+            "[view]\ndefault = \"month\"\n[work]\ndays = \"mon\"\nstart = 9\n[plan]\nblock_minutes = 45\n",
+        );
+        assert_eq!(view.default_view, ViewKind::Month);
+        assert_eq!(view.work, usual);
+        assert_eq!(plan.block_minutes, 45);
+
+        // A day that ends before it starts is not a day, and a week without
+        // days is not a week.
+        for text in ["start = \"18:00\"\nend = \"09:00\"", "days = []"] {
+            assert_eq!(both(&format!("[work]\n{text}\n")).0.work, usual);
+        }
     }
 
     #[test]
@@ -665,16 +654,9 @@ week_start = \"monday\"
 
     #[test]
     fn plan_settings_are_read() {
-        let (_dir, path) = write(
-            "[plan]\nwork_start = \"8:30\"\nwork_end = \"16:00\"\nwork_days = [\"mon\", \"Wed\", \"fri\"]\nblock_minutes = 45\nbreak_minutes = 10\nmax_minutes = 90\n",
-        );
+        let (_dir, path) =
+            write("[plan]\nblock_minutes = 45\nbreak_minutes = 10\nmax_minutes = 90\n");
         let settings = load_plan_settings(&path);
-        assert_eq!(settings.hours.start.to_string(), "08:30:00");
-        assert_eq!(settings.hours.end.to_string(), "16:00:00");
-        assert_eq!(
-            settings.hours.days,
-            [Weekday::Mon, Weekday::Wed, Weekday::Fri]
-        );
         assert_eq!(
             (
                 settings.block_minutes,
@@ -687,17 +669,13 @@ week_start = \"monday\"
 
     #[test]
     fn unreadable_plan_settings_fall_back_one_by_one() {
-        let (_dir, path) = write(
-            "[plan]\nwork_start = \"soon\"\nwork_days = [\"funday\"]\nblock_minutes = 1\nmax_minutes = 99999\n",
-        );
+        let (_dir, path) =
+            write("[plan]\nblock_minutes = 1\nbreak_minutes = -5\nmax_minutes = 99999\n");
         let settings = load_plan_settings(&path);
         let default = PlanSettings::default();
-        assert_eq!(settings.hours, default.hours);
+        assert_eq!(settings.break_minutes, default.break_minutes);
         assert_eq!(settings.block_minutes, 5, "kept in range");
         assert_eq!(settings.max_minutes, 12 * 60);
-        // An end before the start gives the usual hours back.
-        let (_dir, path) = write("[plan]\nwork_start = \"18:00\"\nwork_end = \"09:00\"\n");
-        assert_eq!(load_plan_settings(&path).hours, default.hours);
         let (_dir, path) = write("[plan]\nblock_minutes = \"half an hour\"\n");
         assert_eq!(load_plan_settings(&path), default);
     }

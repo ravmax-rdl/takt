@@ -60,7 +60,7 @@ struct PlanConfig(PlanSettings);
 
 impl Global for PlanConfig {}
 
-/// Gives the planner the `[plan]` section of config.toml.
+/// Gives the planner the `[plan]` and `[work]` sections of config.toml.
 pub fn init(settings: PlanSettings, cx: &mut App) {
     cx.set_global(PlanConfig(settings));
 }
