@@ -549,3 +549,45 @@ fn a_late_answer_does_not_touch_a_newer_card(cx: &mut TestAppContext) {
     assert_eq!(rig.line(cx), "Fourth");
     assert_eq!(rig.selected(cx).as_deref(), Some("made"));
 }
+
+#[gpui_kit::test]
+fn a_picked_time_replaces_all_day(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Trip tomorrow all day", cx);
+    rig.press("alt-t", cx);
+    rig.press("1", cx);
+    assert_eq!(rig.line(cx), "Trip tomorrow 9am");
+    let card = rig.composer(cx).unwrap();
+    assert!(cx.read(|cx| !card.read(cx).reading().all_day));
+    let ghost = rig.ghost(cx).expect("a ghost");
+    assert!(
+        matches!(ghost, Preview::Timed { start, .. } if start.time().to_string() == "09:00:00")
+    );
+}
+
+#[gpui_kit::test]
+fn a_picked_length_replaces_the_end_of_a_range(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Call tomorrow 3-4pm", cx);
+    // 15, 30, 45 minutes, an hour: the second row is half an hour.
+    rig.press("alt-l", cx);
+    rig.press("2", cx);
+    assert_eq!(rig.line(cx), "Call tomorrow 3pm for 30m");
+    let ghost = rig.ghost(cx).expect("a ghost");
+    assert!(matches!(ghost, Preview::Timed { start, end }
+        if (end - start).num_minutes() == 30));
+}
+
+#[gpui_kit::test]
+fn a_picked_time_replaces_a_span_of_days(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Trip mon-wed", cx);
+    rig.press("alt-t", cx);
+    rig.press("1", cx);
+    let line = rig.line(cx);
+    assert!(line.ends_with("9am") && !line.contains("mon-wed"), "{line}");
+    assert!(matches!(rig.ghost(cx), Some(Preview::Timed { .. })));
+}

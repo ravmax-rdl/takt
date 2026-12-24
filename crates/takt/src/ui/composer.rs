@@ -29,7 +29,7 @@ use crate::keys::{
     ComposerLength, ComposerNext, ComposerPrevious, ComposerReminder, ComposerRepeat,
     ComposerSwitch, ComposerTime,
 };
-use crate::quick::{self, Clock, Kind, Mode, Off, Person, Quick};
+use crate::quick::{self, Clock, Day, Kind, Mode, Off, Person, Quick};
 use crate::quick_plan::{self, Defaults, Pick, PickWords};
 use crate::rule::{End, start_date};
 use crate::ui::controls::{
@@ -829,7 +829,28 @@ impl Composer {
             PickWords::Clear => self.clear(kind, window, cx),
             PickWords::Say(words) => {
                 self.forget(kind);
-                let line = self.replaced(&text, kind, &words);
+                let mut edits: Vec<(Kind, String)> = vec![(kind, words)];
+                // A time or a length is for a timed event: what says the
+                // line is not one has to go, or the pick does nothing.
+                if matches!(kind, Kind::Time | Kind::Length) {
+                    if self.quick.has(Kind::AllDay) {
+                        self.forget(Kind::AllDay);
+                        edits.push((Kind::AllDay, String::new()));
+                    }
+                    if let Some(Day::Span(first, _)) = self.quick.day {
+                        self.forget(Kind::Date);
+                        edits.push((Kind::Date, quick::day_words(first, self.today())));
+                    }
+                }
+                // A length of its own is not a range's: the range keeps
+                // its start.
+                if kind == Kind::Length
+                    && let Some(Clock::Between(start, _)) = self.quick.clock
+                {
+                    self.forget(Kind::Time);
+                    edits.push((Kind::Time, quick::time_words(start)));
+                }
+                let line = self.rewritten(&text, &edits);
                 let caret = line.len();
                 self.set_text(line, caret, window, cx);
             }
@@ -851,32 +872,44 @@ impl Composer {
 
     /// `text` with `words` where the line said `kind`, or after it.
     fn replaced(&self, text: &str, kind: Kind, words: &str) -> String {
-        let ranges: Vec<std::ops::Range<usize>> = self
-            .quick
-            .parts
-            .iter()
-            .filter(|part| part.kind == kind)
-            .map(|part| part.range.clone())
-            .collect();
-        let Some(first) = ranges.first() else {
-            return if words.is_empty() {
-                text.to_owned()
-            } else {
-                format!("{} {words}", text.trim_end())
-                    .trim_start()
-                    .to_owned()
-            };
-        };
-        // Later words of the kind go; the first is replaced. From the end,
-        // so that the ranges stay right.
-        let mut line = text.to_owned();
-        for range in ranges.iter().skip(1).rev() {
-            line = replace_range(&line, range, "");
+        self.rewritten(text, &[(kind, words.to_owned())])
+    }
+
+    /// `text` with each of `edits` made: the words put where the line said
+    /// that kind, or after it when it said nothing.
+    fn rewritten(&self, text: &str, edits: &[(Kind, String)]) -> String {
+        let mut changes: Vec<(std::ops::Range<usize>, &str)> = Vec::new();
+        let mut added: Vec<&str> = Vec::new();
+        for (kind, words) in edits {
+            let mut ranges = self
+                .quick
+                .parts
+                .iter()
+                .filter(|part| part.kind == *kind)
+                .map(|part| part.range.clone());
+            match ranges.next() {
+                // The first is replaced; later words of the kind go.
+                Some(first) => {
+                    changes.push((first, words));
+                    changes.extend(ranges.map(|range| (range, "")));
+                }
+                None if !words.is_empty() => added.push(words),
+                None => {}
+            }
         }
-        replace_range(&line, first, words)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
+        // From the end, so that the ranges stay right.
+        changes.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        let mut line = text.to_owned();
+        for (range, words) in &changes {
+            line = replace_range(&line, range, words);
+        }
+        if !changes.is_empty() {
+            line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        }
+        for words in added {
+            line = format!("{} {words}", line.trim_end());
+        }
+        line.trim_start().to_owned()
     }
 
     fn forget(&mut self, kind: Kind) {
