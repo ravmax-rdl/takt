@@ -1,0 +1,123 @@
+name: Bug report
+description: takt runs, but something in it is wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Leave out your OAuth client secret, email addresses and private event details, in the text and in screenshots.
+
+        If takt does not install, build or start, use the other form. If the bug is a security hole, don't describe it here: open an issue that only asks for a private contact.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. Screenshots can be dropped in here.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the week view
+        2. Drag an event to the next day
+        3. ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Part of takt
+      multiple: true
+      options:
+        - Calendar views (day, week, month, agenda)
+        - Creating or editing events
+        - Repeating events
+        - Tasks
+        - Quick add
+        - Sync or Google accounts
+        - Reminders and notifications
+        - Tray icon or closing the window
+        - Time tracking
+        - Planning, free time or insights
+        - Next up and joining calls
+        - Search and command palette
+        - Appearance and settings
+        - Something else
+    validations:
+      required: true
+
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      description: Pick every system where you have seen it.
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: system-version
+    attributes:
+      label: System version
+      description: |
+        Windows: run `winver`. macOS: Apple menu, About This Mac, with the chip. Linux: the distribution and its version.
+      placeholder: Windows 11 25H2, macOS 26.1 on M2, or Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: takt version
+      description: The release you downloaded, or the commit you built (`git rev-parse --short HEAD`).
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: linux-desktop
+    attributes:
+      label: "Linux only: desktop and display server"
+      description: Run `echo "$XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE"`. For sign-in problems, add your keyring (GNOME Keyring, KWallet).
+      placeholder: GNOME wayland, GNOME Keyring
+
+  - type: input
+    id: display
+    attributes:
+      label: Graphics card and display scaling
+      description: Only for drawing problems, such as blur, flicker, wrong sizes or a blank window.
+      placeholder: Intel Iris Xe, two monitors at 100% and 150%
+
+  - type: dropdown
+    id: demo
+    attributes:
+      label: Does it happen in the demo?
+      description: "The demo needs no account, but it does need the source: `cargo run -p takt --example demo`."
+      options:
+        - I have not tried
+        - "Yes"
+        - "No, only with my account"
+      default: 0
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        The lines from around the time it happened, from the newest `takt.log` file in:
+
+        - Windows: `%LOCALAPPDATA%\takt\data\logs`
+        - macOS: `~/Library/Application Support/takt/logs`
+        - Linux: `~/.local/share/takt/logs`, or `$XDG_DATA_HOME/takt/logs`
+
+        **Read them before you paste.** They can hold account and calendar addresses, and the titles of events you were reminded of. Starting takt with `TAKT_LOG=debug` logs more.
+      render: text

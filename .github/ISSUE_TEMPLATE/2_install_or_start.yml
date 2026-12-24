@@ -1,0 +1,109 @@
+name: Install, build or start problem
+description: takt does not install, build, open or get through the first sign-in.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Leave out your OAuth client secret and email addresses.
+
+        Known so far:
+
+        - The builds are not signed, so Windows and macOS warn before the first start.
+        - The macOS build is for Apple silicon only, and has not been tried on a Mac yet. Reports are welcome, also when it works.
+        - Linux builds from source need [some system packages](https://github.com/ravmax-rdl/takt#building).
+        - Signing in needs [your own OAuth client](https://github.com/ravmax-rdl/takt#setting-up-google-access).
+
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where does it stop?
+      options:
+        - Downloading or unpacking
+        - The system blocks it
+        - Building from source
+        - It does not open, or closes at once
+        - The window is blank or drawn wrong
+        - Setting up Google access or signing in
+    validations:
+      required: true
+
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options:
+        - Windows (x64)
+        - Windows (ARM)
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Linux (x64)
+        - Linux (ARM)
+    validations:
+      required: true
+
+  - type: input
+    id: system-version
+    attributes:
+      label: System version
+      description: |
+        Windows: run `winver`. macOS: Apple menu, About This Mac. Linux: the distribution and its version.
+      placeholder: Windows 11 25H2, macOS 26.1, or Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: How did you get takt?
+      options:
+        - Archive from the releases page
+        - Built from source
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: takt version
+      description: The release you downloaded, or the commit you built (`git rev-parse --short HEAD`).
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What did you do, and what happened?
+      description: Include the exact words of any message. Screenshots can be dropped in here.
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Terminal output or log
+      description: |
+        For a build, the first error and what follows it. For a start, the end of the newest `takt.log` file in the folder below. On macOS and Linux, also run takt from a terminal and add what it prints.
+
+        - Windows: `%LOCALAPPDATA%\takt\data\logs`
+        - macOS: `~/Library/Application Support/takt/logs`
+        - Linux: `~/.local/share/takt/logs`, or `$XDG_DATA_HOME/takt/logs`
+
+        **Read it before you paste.** Logs can hold account and calendar addresses and event titles.
+      render: text
+
+  - type: input
+    id: toolchain
+    attributes:
+      label: "Building only: Rust version"
+      description: Run `rustc --version`.
+      placeholder: rustc 1.97.0
+
+  - type: input
+    id: linux-desktop
+    attributes:
+      label: "Linux only: desktop, display server and graphics"
+      description: |
+        Run `echo "$XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE"`, and add your graphics card and driver. For sign-in problems, add your keyring (GNOME Keyring, KWallet).
+      placeholder: KDE wayland, AMD RX 6600 with Mesa 25.2, KWallet
