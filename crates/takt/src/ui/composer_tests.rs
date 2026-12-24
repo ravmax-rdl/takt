@@ -12,6 +12,7 @@ use crate::quick::{Kind, Mode};
 use crate::ui::composer::Composer;
 use crate::ui::editing::Preview;
 use crate::ui::editing_tests::{Rig, lunch};
+use crate::ui::look;
 use crate::view::ViewKind;
 
 impl Rig {
@@ -460,4 +461,175 @@ fn the_new_event_button_and_the_palette_open_the_card(cx: &mut TestAppContext) {
     // The keys of the main view work again.
     rig.press("m", cx);
     assert_eq!(rig.shown_view(cx), ViewKind::Month);
+}
+
+#[gpui_kit::test]
+fn enter_creates_once_a_known_person_is_typed_after_with(cx: &mut TestAppContext) {
+    let today = clock::now().date_naive();
+    let mut met = lunch(today - TimeDelta::days(3));
+    met["id"] = "met".into();
+    met["attendees"] = json!([
+        {"email": "me@example.com", "self": true, "responseStatus": "accepted"},
+        {"email": "sam@example.com", "displayName": "Sam Lee", "responseStatus": "accepted"}
+    ]);
+    let rig = Rig::open(ViewKind::Week, &[met], cx);
+    rig.press("c", cx);
+    rig.input("Lunch with Sa", cx);
+    let card = rig.composer(cx).unwrap();
+    assert_eq!(cx.read(|cx| card.read(cx).completions()), ["Sam"]);
+    rig.press("enter", cx);
+    rig.no_write();
+    assert_eq!(rig.line(cx), "Lunch with Sam ");
+    assert!(cx.read(|cx| card.read(cx).completions()).is_empty());
+    rig.press("enter", cx);
+    let _ = rig.write();
+}
+
+#[gpui_kit::test]
+fn the_bar_button_without_the_sidebar_opens_the_card(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    cx.update(|cx| look::update(cx, |look| look.sidebar = false));
+    cx.run_until_parked();
+    rig.click("bar-new-event", cx);
+    assert!(rig.composer(cx).is_some());
+    assert!(rig.editor(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn nothing_is_sent_twice_or_opened_elsewhere_while_a_create_is_on_its_way(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Dentist friday", cx);
+    rig.press("enter", cx);
+    let _ = rig.write();
+    // Another kind, another Enter: still one create.
+    rig.press("ctrl-tab", cx);
+    assert_eq!(rig.mode(cx), Mode::Event);
+    rig.press("enter", cx);
+    rig.no_write();
+    // Nor the editor.
+    rig.press("ctrl-e", cx);
+    assert!(rig.composer(cx).is_some());
+    assert!(rig.editor(cx).is_none());
+    rig.no_write();
+    // Escape still closes the card.
+    rig.press("escape", cx);
+    assert!(rig.composer(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_touch_a_newer_card(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("First", cx);
+    rig.press("enter", cx);
+    let first = rig.write();
+    rig.press("escape", cx);
+    rig.press("c", cx);
+    rig.input("Second", cx);
+    // A failure is not the second card's.
+    rig.answer(first.id, None, Err(WriteError::Offline), cx);
+    let card = rig.composer(cx).expect("the second card stays");
+    assert_eq!(rig.line(cx), "Second");
+    assert!(cx.read(|cx| card.read(cx).failure().is_none()));
+
+    // Nor is a success: the card stays, and the event is shown.
+    rig.press("escape", cx);
+    rig.press("c", cx);
+    rig.input("Third", cx);
+    rig.press("enter", cx);
+    let third = rig.write();
+    rig.press("escape", cx);
+    rig.press("c", cx);
+    rig.input("Fourth", cx);
+    let mut made = lunch(rig.today);
+    made["id"] = "made".into();
+    rig.accept(third.id, made, cx);
+    assert!(rig.composer(cx).is_some());
+    assert_eq!(rig.line(cx), "Fourth");
+    assert_eq!(rig.selected(cx).as_deref(), Some("made"));
+}
+
+#[gpui_kit::test]
+fn a_picked_time_replaces_all_day(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Trip tomorrow all day", cx);
+    rig.press("alt-t", cx);
+    rig.press("1", cx);
+    assert_eq!(rig.line(cx), "Trip tomorrow 9am");
+    let card = rig.composer(cx).unwrap();
+    assert!(cx.read(|cx| !card.read(cx).reading().all_day));
+    let ghost = rig.ghost(cx).expect("a ghost");
+    assert!(
+        matches!(ghost, Preview::Timed { start, .. } if start.time().to_string() == "09:00:00")
+    );
+}
+
+#[gpui_kit::test]
+fn a_picked_length_replaces_the_end_of_a_range(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Call tomorrow 3-4pm", cx);
+    // 15, 30, 45 minutes, an hour: the second row is half an hour.
+    rig.press("alt-l", cx);
+    rig.press("2", cx);
+    assert_eq!(rig.line(cx), "Call tomorrow 3pm for 30m");
+    let ghost = rig.ghost(cx).expect("a ghost");
+    assert!(matches!(ghost, Preview::Timed { start, end }
+        if (end - start).num_minutes() == 30));
+}
+
+#[gpui_kit::test]
+fn a_picked_time_replaces_a_span_of_days(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Trip mon-wed", cx);
+    rig.press("alt-t", cx);
+    rig.press("1", cx);
+    let line = rig.line(cx);
+    assert!(line.ends_with("9am") && !line.contains("mon-wed"), "{line}");
+    assert!(matches!(rig.ghost(cx), Some(Preview::Timed { .. })));
+}
+
+/// A second account whose calendar is also called "Work", next to one of
+/// the first account's.
+fn with_two_works(rig: &Rig, cx: &mut TestAppContext) {
+    {
+        let mut store = takt_store::Store::open(&rig.db).unwrap();
+        store.upsert_account("acc2", "you@example.com").unwrap();
+        let work = |id: &str| {
+            Item::from_value(json!({"id": id, "summary": "Work", "selected": true,
+                   "accessRole": "owner"}))
+            .unwrap()
+        };
+        store
+            .apply_calendar_list_page("acc", &[work("w1")], None)
+            .ok();
+        store
+            .apply_calendar_list_page("acc2", &[work("w2")], None)
+            .unwrap();
+    }
+    let model = cx.read(|cx| rig.view.read(cx).model().clone());
+    model.update(cx, |model, cx| model.reload(cx));
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn same_named_calendars_of_two_accounts_are_told_apart(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    with_two_works(&rig, cx);
+    rig.press("c", cx);
+    rig.input("Standup", cx);
+    rig.press("alt-c", cx);
+    // Me, Work of the first account, Work of the second: 1, 2, 3.
+    rig.press("3", cx);
+    let card = rig.composer(cx).unwrap();
+    assert!(
+        cx.read(|cx| card.read(cx).reading().has(Kind::Calendar)),
+        "{}",
+        rig.line(cx)
+    );
+    rig.press("enter", cx);
+    assert_eq!(rig.write().account_id, "acc2");
 }

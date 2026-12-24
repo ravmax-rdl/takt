@@ -581,7 +581,6 @@ impl History {
                         };
                         starts_like(shown, typed) || starts_like(&person.email, typed)
                     })
-                    .take(MAX)
                     .map(|(ix, (person, _))| {
                         let first = &firsts[ix];
                         let unique = !first.is_empty()
@@ -599,19 +598,27 @@ impl History {
                         } else {
                             person.name.clone()
                         };
-                        Choice {
-                            label: if person.name.is_empty() {
-                                person.email.clone()
-                            } else {
-                                person.name.clone()
-                            },
-                            detail: if person.name.is_empty() {
-                                String::new()
-                            } else {
-                                person.email.clone()
-                            },
-                            insert,
-                        }
+                        (person, insert)
+                    })
+                    // Typed in full, it needs no finishing.
+                    .filter(|(person, insert)| {
+                        ![insert, &person.name, &person.email]
+                            .iter()
+                            .any(|full| !full.is_empty() && full.eq_ignore_ascii_case(typed))
+                    })
+                    .take(MAX)
+                    .map(|(person, insert)| Choice {
+                        label: if person.name.is_empty() {
+                            person.email.clone()
+                        } else {
+                            person.name.clone()
+                        },
+                        detail: if person.name.is_empty() {
+                            String::new()
+                        } else {
+                            person.email.clone()
+                        },
+                        insert,
                     })
                     .collect()
             }

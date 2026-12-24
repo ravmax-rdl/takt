@@ -29,7 +29,7 @@ use crate::keys::{
     ComposerLength, ComposerNext, ComposerPrevious, ComposerReminder, ComposerRepeat,
     ComposerSwitch, ComposerTime,
 };
-use crate::quick::{self, Clock, Kind, Mode, Off, Person, Quick};
+use crate::quick::{self, Clock, Day, Kind, Mode, Off, Person, Quick};
 use crate::quick_plan::{self, Defaults, Pick, PickWords};
 use crate::rule::{End, start_date};
 use crate::ui::controls::{
@@ -340,12 +340,37 @@ impl Composer {
 
     fn names(&self) -> Vec<String> {
         match self.mode {
-            Mode::Event => self
-                .setup
-                .calendars
-                .iter()
-                .map(|c| short_name(&c.label))
-                .collect(),
+            Mode::Event => {
+                let shorts: Vec<String> = self
+                    .setup
+                    .calendars
+                    .iter()
+                    .map(|c| short_name(&c.label))
+                    .collect();
+                let normal = |name: &str| -> String {
+                    name.to_lowercase()
+                        .chars()
+                        .filter(|c| c.is_alphanumeric())
+                        .collect()
+                };
+                // The account tells two of one name apart.
+                self.setup
+                    .calendars
+                    .iter()
+                    .zip(&shorts)
+                    .map(|(c, short)| {
+                        let twins = shorts
+                            .iter()
+                            .filter(|other| normal(other) == normal(short))
+                            .count();
+                        if twins > 1 {
+                            c.label.clone()
+                        } else {
+                            short.clone()
+                        }
+                    })
+                    .collect()
+            }
             Mode::Task => self.setup.lists.iter().map(|l| l.title.clone()).collect(),
         }
     }
@@ -523,7 +548,7 @@ impl Composer {
     fn on_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.text(cx);
         // A line that starts with "task " is a task.
-        if self.mode == Mode::Event {
+        if self.mode == Mode::Event && self.phase != Phase::Saving {
             let lower = text.to_lowercase();
             if let Some(rest) = ["task ", "todo "]
                 .iter()
@@ -543,7 +568,9 @@ impl Composer {
 
     /// Event or task, keeping the line.
     pub fn switch_to(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == mode {
+        // A create on its way is for this kind; changing it would let the
+        // same line go out again.
+        if self.mode == mode || self.phase == Phase::Saving {
             return;
         }
         self.mode = mode;
@@ -673,6 +700,7 @@ impl Composer {
         let today = self.today();
         let names = self.names();
         let target = self.target();
+        let mut origins: Vec<usize> = Vec::new();
         let (picks, colors): (Vec<Pick>, Vec<Option<u32>>) = match kind {
             PickKind::Date => (quick_plan::day_picks(today), Vec::new()),
             PickKind::Time => (quick_plan::time_picks(self.setup.use_24h), Vec::new()),
@@ -680,21 +708,30 @@ impl Composer {
             PickKind::Repeat => (quick_plan::repeat_picks(), Vec::new()),
             PickKind::Reminder => (quick_plan::reminder_picks(), Vec::new()),
             PickKind::Calendar => {
-                let picks = names
+                // A row is left out when it has no word; the colours and the
+                // chosen one follow the rows that are left.
+                let (kept, picks): (Vec<usize>, Vec<Pick>) = names
                     .iter()
                     .enumerate()
                     .filter_map(|(ix, name)| {
-                        Some(Pick {
-                            label: name.clone(),
-                            hint: String::new(),
-                            words: PickWords::Say(quick::calendar_word(&names, ix)?),
-                        })
+                        Some((
+                            ix,
+                            Pick {
+                                label: name.clone(),
+                                hint: String::new(),
+                                words: PickWords::Say(quick::calendar_word(&names, ix)?),
+                            },
+                        ))
                     })
-                    .collect();
+                    .unzip();
                 let colors = match self.mode {
-                    Mode::Event => self.setup.calendars.iter().map(|c| Some(c.color)).collect(),
+                    Mode::Event => kept
+                        .iter()
+                        .map(|ix| self.setup.calendars.get(*ix).map(|c| c.color))
+                        .collect(),
                     Mode::Task => Vec::new(),
                 };
+                origins = kept;
                 (picks, colors)
             }
         };
@@ -712,7 +749,7 @@ impl Composer {
             .enumerate()
             .map(|(ix, pick)| {
                 let chosen = match (kind, &pick.words) {
-                    (PickKind::Calendar, _) => target == Some(ix),
+                    (PickKind::Calendar, _) => target == origins.get(ix).copied(),
                     (PickKind::Time, PickWords::AllDay) => draft.time.is_all_day(),
                     (_, PickWords::Clear) => !self.quick.has(kind.kind()),
                     (_, PickWords::Say(words)) => {
@@ -827,7 +864,28 @@ impl Composer {
             PickWords::Clear => self.clear(kind, window, cx),
             PickWords::Say(words) => {
                 self.forget(kind);
-                let line = self.replaced(&text, kind, &words);
+                let mut edits: Vec<(Kind, String)> = vec![(kind, words)];
+                // A time or a length is for a timed event: what says the
+                // line is not one has to go, or the pick does nothing.
+                if matches!(kind, Kind::Time | Kind::Length) {
+                    if self.quick.has(Kind::AllDay) {
+                        self.forget(Kind::AllDay);
+                        edits.push((Kind::AllDay, String::new()));
+                    }
+                    if let Some(Day::Span(first, _)) = self.quick.day {
+                        self.forget(Kind::Date);
+                        edits.push((Kind::Date, quick::day_words(first, self.today())));
+                    }
+                }
+                // A length of its own is not a range's: the range keeps
+                // its start.
+                if kind == Kind::Length
+                    && let Some(Clock::Between(start, _)) = self.quick.clock
+                {
+                    self.forget(Kind::Time);
+                    edits.push((Kind::Time, quick::time_words(start)));
+                }
+                let line = self.rewritten(&text, &edits);
                 let caret = line.len();
                 self.set_text(line, caret, window, cx);
             }
@@ -849,32 +907,44 @@ impl Composer {
 
     /// `text` with `words` where the line said `kind`, or after it.
     fn replaced(&self, text: &str, kind: Kind, words: &str) -> String {
-        let ranges: Vec<std::ops::Range<usize>> = self
-            .quick
-            .parts
-            .iter()
-            .filter(|part| part.kind == kind)
-            .map(|part| part.range.clone())
-            .collect();
-        let Some(first) = ranges.first() else {
-            return if words.is_empty() {
-                text.to_owned()
-            } else {
-                format!("{} {words}", text.trim_end())
-                    .trim_start()
-                    .to_owned()
-            };
-        };
-        // Later words of the kind go; the first is replaced. From the end,
-        // so that the ranges stay right.
-        let mut line = text.to_owned();
-        for range in ranges.iter().skip(1).rev() {
-            line = replace_range(&line, range, "");
+        self.rewritten(text, &[(kind, words.to_owned())])
+    }
+
+    /// `text` with each of `edits` made: the words put where the line said
+    /// that kind, or after it when it said nothing.
+    fn rewritten(&self, text: &str, edits: &[(Kind, String)]) -> String {
+        let mut changes: Vec<(std::ops::Range<usize>, &str)> = Vec::new();
+        let mut added: Vec<&str> = Vec::new();
+        for (kind, words) in edits {
+            let mut ranges = self
+                .quick
+                .parts
+                .iter()
+                .filter(|part| part.kind == *kind)
+                .map(|part| part.range.clone());
+            match ranges.next() {
+                // The first is replaced; later words of the kind go.
+                Some(first) => {
+                    changes.push((first, words));
+                    changes.extend(ranges.map(|range| (range, "")));
+                }
+                None if !words.is_empty() => added.push(words),
+                None => {}
+            }
         }
-        replace_range(&line, first, words)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
+        // From the end, so that the ranges stay right.
+        changes.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        let mut line = text.to_owned();
+        for (range, words) in &changes {
+            line = replace_range(&line, range, words);
+        }
+        if !changes.is_empty() {
+            line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        }
+        for words in added {
+            line = format!("{} {words}", line.trim_end());
+        }
+        line.trim_start().to_owned()
     }
 
     fn forget(&mut self, kind: Kind) {
@@ -978,6 +1048,10 @@ impl Composer {
     }
 
     fn expand(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        // The create on its way would make a second copy.
+        if self.phase == Phase::Saving {
+            return;
+        }
         let expand = match self.mode {
             Mode::Event => {
                 let draft = quick_plan::plan_event(&self.quick, &self.defaults());

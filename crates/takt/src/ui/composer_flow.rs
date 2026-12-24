@@ -138,6 +138,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let card = self.composer().map(|card| card.entity_id());
         match request {
             Request::Event {
                 account_id,
@@ -155,6 +156,7 @@ impl MainView {
                         account_id,
                         day: Some(day),
                         task: false,
+                        card,
                     },
                 );
             }
@@ -172,6 +174,7 @@ impl MainView {
                         account_id: account_id.clone(),
                         day: due,
                         task: true,
+                        card,
                     },
                 );
                 let write = TaskWriteRequest {
@@ -211,16 +214,23 @@ impl MainView {
         account_id: String,
         day: Option<chrono::NaiveDate>,
         task: bool,
+        card: Option<EntityId>,
         result: &Result<WriteOutcome, WriteError>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let what = if task { "task" } else { "event" };
+        // Only the card that sent it takes the answer; a newer one is not its.
+        let asker = self
+            .composer()
+            .filter(|open| Some(open.entity_id()) == card);
         match result {
             Ok(outcome) => {
                 // Made: the view stays where the event is.
-                self.composer_origin = None;
-                if self.composer().is_some() {
+                if asker.is_some() || self.composer().is_none() {
+                    self.composer_origin = None;
+                }
+                if asker.is_some() {
                     self.close_overlay(window, cx);
                 }
                 if task {
@@ -247,7 +257,7 @@ impl MainView {
                     }
                 }
             }
-            Err(error) => match self.composer() {
+            Err(error) => match asker {
                 Some(card) => {
                     let why = error.to_string();
                     card.update(cx, |card, cx| card.answered(Some(why), cx));
