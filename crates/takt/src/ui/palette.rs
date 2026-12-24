@@ -16,6 +16,7 @@ use crate::appearance::Mode;
 use crate::clock;
 use crate::entry::parse_date;
 use crate::model::CalendarModel;
+use crate::quick::Mode as ComposeMode;
 use crate::search::{FoundEvent, find_events, matches_words};
 use crate::ui::controls::{floating_card, icon, key_hint};
 use crate::ui::look;
@@ -206,13 +207,29 @@ fn open_event(event: &FoundEvent) -> Run {
 /// Every command that makes sense right now.
 fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
     let shown = main.model().read(cx).view();
-    let mut entries = vec![Entry::new(
-        IconName::Plus,
-        "New event",
-        "create add",
-        "C",
-        |main, window, cx| main.new_event(None, window, cx),
-    )];
+    let mut entries = vec![
+        Entry::new(
+            IconName::Plus,
+            "New event",
+            "create add quick",
+            "C",
+            |main, window, cx| main.open_composer(ComposeMode::Event, window, cx),
+        ),
+        Entry::new(
+            IconName::ListTodo,
+            "New task",
+            "create add todo quick",
+            None,
+            |main, window, cx| main.open_composer(ComposeMode::Task, window, cx),
+        ),
+        Entry::new(
+            IconName::Pencil,
+            "New event in the editor",
+            "create add full form",
+            "Shift C",
+            |main, window, cx| main.new_event(None, window, cx),
+        ),
+    ];
     entries.push(Entry::new(
         IconName::Video,
         "Join next call",

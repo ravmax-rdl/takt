@@ -51,7 +51,19 @@ gpui_kit::actions!(
         UpNextClose,
         UpNextNext,
         UpNextPrevious,
-        UpNextOpen
+        UpNextOpen,
+        NewEventInEditor,
+        ComposerAccept,
+        ComposerNext,
+        ComposerPrevious,
+        ComposerSwitch,
+        ComposerExpand,
+        ComposerDate,
+        ComposerTime,
+        ComposerLength,
+        ComposerRepeat,
+        ComposerCalendar,
+        ComposerReminder
     ]
 );
 
@@ -68,6 +80,9 @@ pub const SCOPE_CONTEXT: &str = "ScopePrompt";
 
 /// Key context of the "up next" card under the title bar's pill.
 pub const UP_NEXT_CONTEXT: &str = "UpNext";
+
+/// Key context of the quick-add card (`C`), which covers the main view.
+pub const COMPOSER_CONTEXT: &str = "Composer";
 
 /// Key context of the settings, which cover the main view.
 pub const SETTINGS_CONTEXT: &str = "Settings";
@@ -92,7 +107,8 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
     (
         "Events",
         &[
-            ("C", "New event"),
+            ("C", "New event, written as a line"),
+            ("Shift C", "New event in the editor"),
             ("E", "Edit"),
             ("O", "Join the call"),
             ("I", "Today at a glance"),
@@ -101,6 +117,21 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl C", "Copy as text"),
             ("Del", "Delete"),
             ("Ctrl Enter", "Save in the editor"),
+        ],
+    ),
+    (
+        "Quick add",
+        &[
+            ("Enter", "Create"),
+            ("Tab", "Take the first suggestion, or finish a word"),
+            ("Ctrl Tab", "Event or task"),
+            ("Ctrl E", "Open the full editor"),
+            ("Alt D", "Day"),
+            ("Alt T", "Time"),
+            ("Alt L", "Length"),
+            ("Alt R", "Repeat"),
+            ("Alt C", "Calendar or list"),
+            ("Alt M", "Reminder"),
         ],
     ),
     (
@@ -154,6 +185,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("a", ShowAgenda, Some(CONTEXT)),
         KeyBinding::new("4", ShowAgenda, Some(CONTEXT)),
         KeyBinding::new("c", NewEvent, Some(CONTEXT)),
+        KeyBinding::new("shift-c", NewEventInEditor, Some(CONTEXT)),
         KeyBinding::new("e", EditEvent, Some(CONTEXT)),
         KeyBinding::new("o", JoinCall, Some(CONTEXT)),
         KeyBinding::new("i", OpenUpNext, Some(CONTEXT)),
@@ -186,6 +218,18 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", CancelEdit, Some(EDITOR_CONTEXT)),
         KeyBinding::new("secondary-enter", SaveEdit, Some(EDITOR_CONTEXT)),
         KeyBinding::new("secondary-s", SaveEdit, Some(EDITOR_CONTEXT)),
+        // The quick-add card. Its input has its own Tab, Up and Down.
+        KeyBinding::new("tab", ComposerAccept, Some("Composer > Input")),
+        KeyBinding::new("down", ComposerNext, Some("Composer > Input")),
+        KeyBinding::new("up", ComposerPrevious, Some("Composer > Input")),
+        KeyBinding::new("ctrl-tab", ComposerSwitch, Some(COMPOSER_CONTEXT)),
+        KeyBinding::new("secondary-e", ComposerExpand, Some(COMPOSER_CONTEXT)),
+        KeyBinding::new("alt-d", ComposerDate, Some(COMPOSER_CONTEXT)),
+        KeyBinding::new("alt-t", ComposerTime, Some(COMPOSER_CONTEXT)),
+        KeyBinding::new("alt-l", ComposerLength, Some(COMPOSER_CONTEXT)),
+        KeyBinding::new("alt-r", ComposerRepeat, Some(COMPOSER_CONTEXT)),
+        KeyBinding::new("alt-c", ComposerCalendar, Some(COMPOSER_CONTEXT)),
+        KeyBinding::new("alt-m", ComposerReminder, Some(COMPOSER_CONTEXT)),
         // The scope prompt. The digits always mean the same scope, whether
         // or not all three are listed.
         KeyBinding::new("1", ScopeThis, Some(SCOPE_CONTEXT)),

@@ -2,15 +2,19 @@
 //! (Ctrl+,) and the shortcuts (?). One at a time, over everything but the window's own buttons.
 
 use gpui_kit::component::h_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::keys::{OpenPalette, OpenSettings, OpenShortcuts, ToggleSidebar};
+use crate::quick::Mode;
+use crate::ui::composer::Composer;
 use crate::ui::controls::BAR_HEIGHT;
 use crate::ui::look;
 use crate::ui::main_view::MainView;
 use crate::ui::palette::Palette;
 use crate::ui::settings_panel::SettingsPanel;
 use crate::ui::shortcuts::Shortcuts;
+use crate::ui::theme::tokens;
 
 /// Room left for the window's buttons, which must work with an overlay open:
 /// three as wide as gpui-kit's title bar is high, or macOS' traffic lights.
@@ -24,6 +28,7 @@ pub(super) struct Overlay {
 }
 
 enum Shown {
+    Composer(Entity<Composer>),
     Palette(Entity<Palette>),
     Settings(Entity<SettingsPanel>),
     Shortcuts(Entity<Shortcuts>),
@@ -57,6 +62,51 @@ impl MainView {
         if let Some(Shown::Palette(palette)) = self.overlay.as_ref().map(|o| &o.shown) {
             let palette = palette.clone();
             palette.update(cx, |palette, cx| palette.start_with(query, window, cx));
+        }
+    }
+
+    /// Opens the quick-add card, on an event or on a task.
+    pub(crate) fn open_composer(
+        &mut self,
+        mode: Mode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // One at a time; the card is for what is typed in it.
+        if let Some(Shown::Composer(card)) = self.overlay.as_ref().map(|o| &o.shown) {
+            let card = card.clone();
+            card.update(cx, |card, cx| card.switch_to(mode, window, cx));
+            return;
+        }
+        let setup = self.composer_setup(cx);
+        let return_to = self.focus_to_restore(window, cx);
+        let card = cx.new(|cx| Composer::new(setup, mode, window, cx));
+        let _closed = cx.subscribe_in(&card, window, |this, _, _: &DismissEvent, window, cx| {
+            this.close_overlay(window, cx)
+        });
+        let _events = cx.subscribe_in(
+            &card,
+            window,
+            |this, _, event: &crate::ui::composer::ComposerEvent, window, cx| {
+                this.on_composer_event(event, window, cx)
+            },
+        );
+        self.composer_events = Some(_events);
+        self.overlay = Some(Overlay {
+            shown: Shown::Composer(card.clone()),
+            return_to,
+            _closed,
+        });
+        // The event it would make is drawn from the start.
+        card.update(cx, |card, cx| card.announce(cx));
+        cx.notify();
+    }
+
+    /// The quick-add card, while it is open.
+    pub(super) fn composer(&self) -> Option<Entity<Composer>> {
+        match self.overlay.as_ref().map(|overlay| &overlay.shown) {
+            Some(Shown::Composer(card)) => Some(card.clone()),
+            _ => None,
         }
     }
 
@@ -103,9 +153,14 @@ impl MainView {
     }
 
     /// One overlay opened from the other returns to what was before both.
-    fn focus_to_restore(&mut self, window: &Window, cx: &App) -> Option<FocusHandle> {
+    fn focus_to_restore(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<FocusHandle> {
         match self.overlay.take() {
-            Some(overlay) => overlay.return_to,
+            Some(overlay) => {
+                if matches!(overlay.shown, Shown::Composer(_)) {
+                    self.leave_composer(cx);
+                }
+                overlay.return_to
+            }
             None => window.focused(cx),
         }
     }
@@ -115,6 +170,9 @@ impl MainView {
         let Some(overlay) = self.overlay.take() else {
             return;
         };
+        if matches!(overlay.shown, Shown::Composer(_)) {
+            self.leave_composer(cx);
+        }
         match overlay.return_to {
             Some(focus) => focus.focus(window, cx),
             None => self.focus_view(window, cx),
@@ -176,19 +234,41 @@ impl MainView {
         let overlay = self.overlay.as_ref()?;
         let height = f32::from(window.viewport_size().height);
         let (card, top): (AnyView, f32) = match &overlay.shown {
+            Shown::Composer(card) => {
+                // Under the days' names; for a whole-day event, which is
+                // drawn up there, lower down.
+                let low = card.read(cx).is_all_day();
+                // A short window has no room to spare above the hours.
+                let top = if low {
+                    height * 0.4
+                } else if height < 640. {
+                    BAR_HEIGHT + 8.
+                } else {
+                    BAR_HEIGHT + 36.
+                };
+                (card.clone().into(), top.max(BAR_HEIGHT + 8.))
+            }
             Shown::Palette(palette) => (palette.clone().into(), (height * 0.14).max(BAR_HEIGHT)),
             Shown::Settings(panel) => (panel.clone().into(), BAR_HEIGHT + 8.),
             Shown::Shortcuts(sheet) => (sheet.clone().into(), BAR_HEIGHT + 8.),
         };
+        // The card for a new event is over the calendar it draws on, so what
+        // is behind it is only dimmed a little.
+        let dim = matches!(overlay.shown, Shown::Composer(_));
+        let scrim = if tokens(cx).dark { 0.28 } else { 0.12 };
         // Takes every click beside the card, and closes on one.
         let backdrop = || {
-            div().absolute().occlude().on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close_overlay(window, cx);
-                }),
-            )
+            div()
+                .absolute()
+                .occlude()
+                .when(dim, |d| d.bg(black().opacity(scrim)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_overlay(window, cx);
+                    }),
+                )
         };
         let bar = backdrop().top_0().h(px(BAR_HEIGHT));
         let bar = if cfg!(target_os = "macos") {

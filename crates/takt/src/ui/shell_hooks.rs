@@ -36,9 +36,9 @@ impl MainView {
         cx.set_global(ActiveMainView(weak));
     }
 
-    /// Opens the editor on a new event.
+    /// Opens the quick-add card on a new event.
     pub fn start_new_event(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_event(None, window, cx);
+        self.open_composer(crate::quick::Mode::Event, window, cx);
     }
 
     /// Asks sync to run now.

@@ -1,6 +1,10 @@
 mod agenda_list;
 mod app_view;
 pub mod color;
+mod composer;
+mod composer_flow;
+#[cfg(test)]
+mod composer_tests;
 pub mod controls;
 mod detail_panel;
 mod detail_place;

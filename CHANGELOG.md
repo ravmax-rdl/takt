@@ -26,6 +26,7 @@ Everything so far; no version has been released yet.
 - A pill in the title bar for the event on now or next, with a Join button for its video call; `o` joins from anywhere, `i` shows today at a glance, the tray and reminders name the next call, and `Ctrl+Z` undoes the last change.
 - A command palette (`Ctrl+K`) that finds events by title, jumps to a date and runs any command.
 - Continuous integration on Windows and Ubuntu, and release archives built from a tag.
+- Quick add (`c`): one line of plain language becomes an event or a task. takt reads days, times, lengths, repeats, places, guests, calendars, reminders and Meet links as you type, shows them as pills and as a ghost on the calendar, suggests the usual calendar, time, length, place and guests from your past events, and finishes `/calendar`, `with name` and `at place` words. `Shift+C` still opens the full editor.
 - Insights (`Shift+I`): where the week, day or month went, worked out from the local cache. Hours by day and by calendar, meetings against own time against free working time, the longest focus stretch, the titles with the most time, each against the average of the four periods before, and a year of busy days.
 - A demo with made-up events that needs no account: `cargo run -p takt --example demo`.
 

@@ -269,7 +269,7 @@ fn set_repeat(rig: &Rig, repeat: Repeat, custom: bool, cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn a_new_event_can_repeat(cx: &mut TestAppContext) {
     let (rig, _) = open(&[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     rig.input("Standup", cx);
     set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
     rig.press("enter", cx);
@@ -287,7 +287,7 @@ fn a_new_event_can_repeat(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_custom_rows_are_read_into_the_rule(cx: &mut TestAppContext) {
     let (rig, _) = open(&[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     rig.input("Review", cx);
     let custom = Repeat::Simple(Rule {
         freq: Freq::Weekly,
@@ -322,7 +322,7 @@ fn the_custom_rows_are_read_into_the_rule(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_preset_follows_the_start_date(cx: &mut TestAppContext) {
     let (rig, today) = open(&[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
     let editor = rig.editor(cx).unwrap();
     let label = |cx: &mut TestAppContext| cx.read(|cx| editor.read(cx).repeat_label(cx));
@@ -439,7 +439,7 @@ fn escape_in_the_prompt_keeps_the_editor_and_what_was_typed(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn a_custom_rule_carries_the_weeks_first_day_for_days_and_weeks_only(cx: &mut TestAppContext) {
     let (rig, _) = open(&[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     rig.input("Review", cx);
     set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
     let editor = rig.editor(cx).unwrap();

@@ -75,7 +75,8 @@ takt opens in the week view. The title bar switches between day, week, month and
 | `Tab` / `Shift+Tab` | Next / previous event in the view |
 | `Enter` | Open the selected event's details; with no event selected, open the selected day |
 | `Esc` | Close details; pressed again, clear the selection |
-| `c` | New event |
+| `c` | New event or task, written as one line (see [Quick add](#quick-add)) |
+| `Shift+C` | New event in the full editor |
 | `e` | Edit the selected event |
 | `o` | Join the call of the selected event, else of the one on now or next |
 | `i` | Today at a glance ("Up next") |
@@ -129,9 +130,30 @@ To try notifications and the tray with no account: `cargo run -p takt --example 
 
 Set `TAKT_LOG=debug` for more detailed logs.
 
+### Quick add
+
+`c` (or the New event button, or Ctrl+K, New event) opens a card with one line to type in. takt reads what it understands as you type and fills the pills under it; the rest is the title. The words it took are marked in the line, and a line under it says what the title will be. The event is drawn on the calendar as you type, and the view moves to its day; Esc puts the view back.
+
+```text
+Lunch with Sam tomorrow at 12:30 for 1h at Café Nero /work !10m gmeet
+Standup every weekday 9:30 for 15m
+Trip 24-27 dec
+task Buy milk friday /groceries
+```
+
+- Days: `today`, `tmr`, `fri`, `next fri`, `24 dec`, `dec 24`, `24/12`, `2027-01-05`, `in 3 days`, `next week`, and ranges: `24-27 dec`, `mon-wed`.
+- Times: `3pm`, `15:00`, `at 3` (1 to 7 mean the afternoon), `noon`, `3-4pm`, `9 to 5`, `from 14:00 to 15:30`, `tomorrow morning`, `tonight`, `in 2 hours`. A time that has passed today means tomorrow.
+- Lengths: `for 45m`, `for 1h30`, `for 2 hours`, `30min`. Repeats: `daily`, `every 2 weeks`, `every mon and wed`, `every weekday`, with `until 1 mar` or `for 10 times`.
+- `at Café Nero` or `@ Office` is the place, an email address a guest, `with Sam` a guest when Sam was invited before. `/work` or `#work` picks a calendar (or, in a task, a list) by the start of its name. `!10m` or `remind me 1h before` is a reminder; `gmeet`, `meet link` or `video call` adds a Meet link; `all day` makes it all day. Text in "quotes" is always title.
+- `task ` or `todo ` at the start, or `Ctrl+Tab`, makes it a task. A task takes a day and a list only.
+
+`Enter` creates it. `Ctrl+E` opens the full editor with everything carried over. `Alt+D`, `Alt+T`, `Alt+L`, `Alt+R`, `Alt+C` and `Alt+M` open the menus of the day, time, length, repeat, calendar and reminder pills, with number keys; a menu writes its words into the line. The cross on a pill leaves what it read out of the event: the words go back into the title.
+
+Suggestions come from your own past events in the local cache (nothing is sent anywhere): typing `gym` offers `Gym · 07:00 · 1h · Personal`, and `Tab` takes it. After `/`, `with ` or `at ` and a letter, a list finishes the word from your calendars, past guests and past places.
+
 ### Changing events
 
-`c` opens the editor on a new event; `e` or a double click opens it on an existing one. In the editor, `Enter` in the title or `Ctrl+Enter` anywhere saves and `Esc` cancels. Dates and times are typed: `20 Oct`, `fri`, `tomorrow`, `+3`; `9`, `930`, `9:30pm`, `noon`.
+`Shift+C` opens the editor on a new event; `e` or a double click opens it on an existing one. In the editor, `Enter` in the title or `Ctrl+Enter` anywhere saves and `Esc` cancels. Dates and times are typed: `20 Oct`, `fri`, `tomorrow`, `+3`; `9`, `930`, `9:30pm`, `noon`.
 
 With the mouse, in the day and week views: drag an event to move it, drag its bottom edge to change its end, drag on empty space to draw a new event, double-click empty space for an hour-long one. In the month and in the all-day strip, drag an event to another day.
 
@@ -299,4 +321,5 @@ The capture keeps only an allowlist of event fields (`id`, `status`, `summary`, 
 - Focus time, out of office and working location events need a Google Workspace account and its primary calendar; elsewhere Google refuses them.
 - A description that contains HTML is edited as HTML.
 - Tasks are reordered with buttons and keys, not by dragging. The agenda shows tasks without a checkbox. Task writes, like event writes, have been tested against a fake Google only.
+- Quick add reads English only. It does not know a time zone typed in the line (the event is in the calendar's time zone), and the ghost of an event that spans days marks only its first day.
 - Logs rotate daily and only the last 14 days are kept.

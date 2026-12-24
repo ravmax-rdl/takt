@@ -127,6 +127,13 @@ pub(super) enum Pending {
     },
     /// A write that takes a change back.
     Undo(Box<Entry>),
+    /// Made by the quick-add card.
+    Compose {
+        account_id: String,
+        /// The day it was put on, to show it there.
+        day: Option<NaiveDate>,
+        task: bool,
+    },
 }
 
 /// Where a dragged event should go.
@@ -189,6 +196,27 @@ pub struct Drag {
     /// the view has been read again, so the event does not jump back first.
     pub settling: bool,
     answered: bool,
+}
+
+impl Drag {
+    /// Where the quick-add card would put an event, drawn like a drag that
+    /// is not in progress. `event` gives it a title and a colour.
+    pub(super) fn ghost(preview: Preview, event: EventRef) -> Drag {
+        let anchor = match preview {
+            Preview::Timed { start, .. } => start,
+            Preview::Day(day) => day.and_time(NaiveTime::MIN),
+        };
+        Drag {
+            event: Some(event),
+            mode: DragMode::Move,
+            anchor,
+            initial: preview,
+            preview,
+            moved: true,
+            settling: true,
+            answered: false,
+        }
+    }
 }
 
 fn snap(time: NaiveDateTime) -> NaiveDateTime {
@@ -592,7 +620,7 @@ impl MainView {
     }
 
     /// False, with a notice, while an editor holds typed changes.
-    fn editor_is_free(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn editor_is_free(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let busy = self.editor.as_ref().is_some_and(|editor| {
             let editor = editor.read(cx);
             editor.saving || editor.is_dirty(cx)
@@ -1021,6 +1049,11 @@ impl MainView {
                     }
                 }
             }
+            Pending::Compose {
+                account_id,
+                day,
+                task,
+            } => self.composer_write_done(account_id, day, task, result, window, cx),
             Pending::Quick {
                 failed,
                 closes_editor,
