@@ -614,6 +614,20 @@ fn the_minimum_length_hides_short_gaps(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_stretch_drawn_by_hand_is_copied_even_when_shorter_than_the_minimum(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.set_clock(at(monday(), 8, 30), cx);
+    rig.press("f", cx);
+    let day = monday();
+    // Outside working hours, so no free slot touches it.
+    let span = crate::free::Span::new(at(day, 19, 0), at(day, 19, 45));
+    rig.view.update(cx, |view, _| view.draw_stretch(span));
+    rig.click("share-min-60", cx);
+    let text = rig.share_text(cx);
+    assert!(text.contains("19:00–19:45"), "{text}");
+}
+
+#[gpui_kit::test]
 fn dragging_on_empty_time_adds_a_stretch_and_a_click_takes_it_away(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     rig.set_clock(at(monday(), 8, 30), cx);

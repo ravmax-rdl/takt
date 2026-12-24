@@ -1186,14 +1186,19 @@ impl MainView {
             return String::new();
         };
         let model = self.model.read(cx);
-        let picked: Vec<Span> = mode
-            .slots
-            .iter()
-            .filter(|slot| slot.picked)
-            .map(|slot| slot.span)
-            .collect();
+        let picked = |custom: bool| -> Vec<Span> {
+            mode.slots
+                .iter()
+                .filter(|slot| slot.picked && slot.custom == custom)
+                .map(|slot| slot.span)
+                .collect()
+        };
+        // The minimum hides short gaps of free time; a stretch the person
+        // drew is theirs, however short.
+        let mut spans = share::clean(&picked(false), mode.min_minutes);
+        spans.extend(picked(true));
         share::text(
-            &share::clean(&picked, mode.min_minutes),
+            &share::clean(&spans, 0),
             &Format {
                 tz: model.tz,
                 second: mode.second,
@@ -1286,6 +1291,18 @@ impl MainView {
             return true;
         }
         false
+    }
+
+    /// A stretch drawn by hand, as a drag would leave it.
+    #[cfg(test)]
+    pub(super) fn draw_stretch(&mut self, span: Span) {
+        if let Some(mode) = self.share_mode_mut() {
+            mode.slots.push(ShareSlot {
+                span,
+                picked: true,
+                custom: true,
+            });
+        }
     }
 
     /// The day of the week, for tests and labels.
