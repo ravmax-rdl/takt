@@ -175,6 +175,9 @@ pub(super) struct Adding {
     failed: Vec<(plan::Placement, String)>,
 }
 
+/// A proposal that began this long ago is still added.
+const JUST_BEGUN: TimeDelta = TimeDelta::minutes(5);
+
 impl PlanMode {
     fn new(reach: Reach, days: (NaiveDate, NaiveDate), first: NaiveDate) -> Self {
         Self {
@@ -381,10 +384,11 @@ impl MainView {
         }
         let days = mode.days;
         self.read_busy(days, window, cx, |view, busy, _, cx| {
-            if let Some(mode) = view.plan_mode_mut() {
-                mode.busy = Some(busy);
-            }
-            view.replan(cx);
+            let Some(mode) = view.plan_mode_mut() else {
+                return;
+            };
+            mode.busy = Some(busy);
+            view.replan_unless_moving(cx);
         });
     }
 
@@ -394,6 +398,15 @@ impl MainView {
             .plan_mode()
             .is_some_and(|mode| mode.adding.is_none() && mode.ready())
         {
+            self.replan_unless_moving(cx);
+        }
+    }
+
+    /// For news from outside. A proposal in the person's hand is known by its
+    /// place in the plan, so the plan holds still until it is let go, which
+    /// works it out again.
+    fn replan_unless_moving(&mut self, cx: &mut Context<Self>) {
+        if self.plan_mode().is_some_and(|mode| mode.moving.is_none()) {
             self.replan(cx);
         }
     }
@@ -508,6 +521,10 @@ impl MainView {
         let Some(busy) = &mode.busy else {
             return;
         };
+        let at_cursor = mode
+            .cursor
+            .and_then(|cursor| mode.plan.placements.get(cursor))
+            .map(|placement| (placement.task.clone(), placement.part));
         mode.plan = plan::plan(&PlanInput {
             candidates: &candidates,
             busy,
@@ -521,8 +538,17 @@ impl MainView {
             pins: &mode.pins,
             dropped: &mode.dropped,
         });
-        let count = mode.plan.placements.len();
-        mode.cursor = mode.cursor.filter(|cursor| *cursor < count);
+        // The cursor stays on its task. When that one is gone, it is on the
+        // one that took its place.
+        let placements = &mode.plan.placements;
+        mode.cursor = at_cursor
+            .and_then(|(task, part)| {
+                placements
+                    .iter()
+                    .position(|p| p.task == task && p.part == part)
+                    .or_else(|| placements.iter().position(|p| p.task == task))
+            })
+            .or(mode.cursor.filter(|cursor| *cursor < placements.len()));
         cx.notify();
     }
 
@@ -586,7 +612,7 @@ impl MainView {
         });
     }
 
-    fn plan_move_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(super) fn plan_move_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let at = self.time_at(position, cx);
         let Some(mode) = self.plan_mode_mut() else {
             return;
@@ -602,7 +628,7 @@ impl MainView {
         }
     }
 
-    fn plan_move_end(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn plan_move_end(&mut self, cx: &mut Context<Self>) {
         let Some(mode) = self.plan_mode_mut() else {
             return;
         };
@@ -610,8 +636,7 @@ impl MainView {
             return;
         };
         if !moving.moved {
-            cx.notify();
-            return;
+            return self.replan(cx);
         }
         self.pin_to(moving.index, moving.start, cx);
     }
@@ -656,8 +681,9 @@ impl MainView {
         }
         let placements = mode.plan.placements.clone();
         let tz = self.model.read(cx).tz;
-        // A time that has gone by is no place for an event.
-        let now = self.planner.now();
+        // A time that has gone by is no place for an event. One that has only
+        // just begun is: the person looked at the plan for a moment.
+        let now = self.planner.now() - JUST_BEGUN;
         if placements
             .iter()
             .any(|placement| placement.span.start < now)
@@ -1316,6 +1342,7 @@ impl MainView {
             // Let go somewhere unseen: what was moved stays where it was.
             if let Some(mode) = self.plan_mode_mut() {
                 mode.moving = None;
+                self.replan(cx);
             }
             if let Some(mode) = self.share_mode_mut() {
                 mode.drawing = None;

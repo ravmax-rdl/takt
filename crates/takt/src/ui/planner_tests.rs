@@ -2,9 +2,11 @@
 //! through a headless window. The planner's clock is set to a Monday morning
 //! of the shown week, so the results do not depend on when the tests run.
 
+use std::cell::Cell;
+
 use chrono::{DateTime, Datelike as _, NaiveDate, TimeDelta, TimeZone as _, Utc};
-use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{Point, TestAppContext};
 use serde_json::{Value, json};
 use takt_google::model::{Item, TaskFields, TaskListFields};
 use takt_sync::{WriteError, WriteOp};
@@ -454,6 +456,70 @@ fn a_replan_keeps_what_was_pinned_and_dropped(cx: &mut TestAppContext) {
     assert_eq!(before.len(), 1, "{before:?}");
     rig.sync_in(event("far", "Elsewhere", (16, 0), (17, 0)), cx);
     assert_eq!(rig.plan(cx), before, "the dropped task stays out");
+}
+
+#[gpui_kit::test]
+fn a_reload_while_a_proposal_is_dragged_moves_no_other_task(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    seed_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    let titles = |rig: &Rig, cx: &mut TestAppContext| -> Vec<String> {
+        rig.plan(cx).into_iter().map(|(title, _)| title).collect()
+    };
+    assert_eq!(titles(&rig, cx), ["Reply to Priya", "Quarterly report"]);
+
+    // The report is picked up and carried to two o'clock ...
+    let from = Cell::new(Point::default());
+    let to = Cell::new(Point::default());
+    let day = monday();
+    rig.act(cx, |window, _| {
+        from.set(window.find(slot_of(day, 10)).bounds().center());
+        to.set(window.find(slot_of(day, 14)).bounds().center());
+    });
+    rig.view.update(cx, |view, cx| {
+        view.plan_press(1, from.get(), cx);
+        view.plan_move_to(to.get(), cx);
+    });
+    // ... when the first task turns out to be done elsewhere.
+    let mut done = task("a", "Reply to Priya ~30m", Some(day));
+    done["status"] = "completed".into();
+    done["completed"] = at(day, 8, 40).to_rfc3339().into();
+    {
+        let mut store = takt_store::Store::open(&rig.db).unwrap();
+        let done: Item<TaskFields> = Item::from_value(done).unwrap();
+        store.apply_tasks_page("acc", "L", &[done], None).unwrap();
+    }
+    rig.reload_tasks(cx);
+    rig.sync_in(event("new", "Elsewhere", (16, 0), (17, 0)), cx);
+    rig.view.update(cx, |view, cx| view.plan_move_end(cx));
+    cx.run_until_parked();
+
+    // Where it was dropped, less where in the block it was held.
+    assert_eq!(
+        rig.plan(cx),
+        [("Quarterly report".into(), "Mon 13:30-14:30".into())]
+    );
+}
+
+#[gpui_kit::test]
+fn the_cursor_stays_on_its_task_when_the_plan_changes(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    seed_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    rig.press("tab", cx);
+    rig.press("tab", cx);
+    // The report is second, until the task before it is done elsewhere.
+    let mut done = task("a", "Reply to Priya ~30m", Some(monday()));
+    done["status"] = "completed".into();
+    done["completed"] = at(monday(), 8, 40).to_rfc3339().into();
+    {
+        let mut store = takt_store::Store::open(&rig.db).unwrap();
+        let done: Item<TaskFields> = Item::from_value(done).unwrap();
+        store.apply_tasks_page("acc", "L", &[done], None).unwrap();
+    }
+    rig.reload_tasks(cx);
+    let cursor = cx.read(|cx| rig.view.read(cx).plan_mode().unwrap().cursor);
+    assert_eq!(cursor, Some(0), "on the report, which is first now");
 }
 
 /// Meetings leave a half hour at 09:00 and an hour at 11:00, for "a", "b"
