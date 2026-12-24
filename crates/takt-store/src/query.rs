@@ -221,6 +221,7 @@ pub(crate) fn occurrence(
         guests: fields.guests(),
         free: fields.is_free(),
         recurrence_error,
+        out_of_office: fields.event_type.as_deref() == Some("outOfOffice"),
     }
 }
 

@@ -92,6 +92,9 @@ takt opens in the week view. The title bar switches between day, week, month and
 | `y` | Day and week: put the plan beside the tracked time |
 | `Shift+I` | Show or hide the insights panel |
 | `[` / `]` | With insights open: the year before / after in its year of squares |
+| `Shift+P` | Plan my day: propose where open tasks go; `Enter` adds them, `Esc` leaves |
+| `f` | Share free time: pick free slots and copy them as text |
+| `b` (task selected) | Block time: put the task into the next free slot |
 | `Ctrl+K` | Command palette: find an event, jump to a date, run a command |
 | `Ctrl+B` | Show or hide the sidebar |
 | `Ctrl+=`, `Ctrl+-`, `Ctrl+0` | Day and week: taller hours, shorter hours, the usual height. `Ctrl` with the wheel does the same around the pointer |
@@ -250,6 +253,40 @@ work_end = "17:30"
 work_days = ["mon", "tue", "wed", "thu", "fri"]
 ```
 
+### Planning and free time
+
+| | |
+|---|---|
+| ![Plan my day, dark](docs/images/plan-dark.png) | ![Share free time, light](docs/images/share-light.png) |
+
+Three things work from the same idea: what is free in your working day.
+
+- **Drag a task onto the hours.** In the day or week view, press on a task in the panel (or on a task chip above the hours) and drag. A block the length of its estimate follows the pointer, snapping to 15 minutes. Dropping it creates an event with the task's title in your main calendar (the one the last block went to, once there is one). The event remembers its task, so the panel shows where the task is, for example `Thu 14:00`; click that to go there. Completing the task leaves the event. `b` on a selected task puts it into the next free slot that holds it and says where.
+- **Plan my day** (`Shift+P`, the sparkles button in the tasks panel, or Ctrl+K). takt proposes blocks for your open tasks, drawn dashed on the grid: overdue first, then what is due on that day, then by date, with `Undated` to include tasks with no date. Drag a proposal to move it (the others flow around it), or press its × to leave the task out. **Again tomorrow** (**Again Monday** on a Friday) and **This week** change the range. When today's working hours are over, the first plan is for the next working day. Nothing is sent until **Add** (`Enter`); then every proposal becomes an event, and one that fails is named and kept. `Esc` leaves.
+- **Share free time** (`f`, or Ctrl+K). The free slots of the shown days light up. Click one to take it or leave it, drag on empty time to add your own. The card shows the text that `Enter` or **Copy** puts on the clipboard, with a minimum length (30m or 1h), plain or bullet style and an optional second time zone.
+
+```
+Thu 24 Dec  10:00–11:30, 14:00–16:00
+Mon 28 Dec  09:00–12:00
+(times in GMT+5:30)
+```
+
+Everything also works by keyboard: in plan, `Tab` walks the proposals, `Alt+↑` / `Alt+↓` moves one by 15 minutes and `Delete` drops it; in share, `Tab` walks the free slots, `Space` takes or leaves one and `Delete` leaves it. A stretch drawn by hand is removed with `Delete`.
+
+A task's time is written in its title or notes: `~45m`, `(1h)` or `1h30`. It shows as a small label in the panel and is left out of the event's title. A task with none takes 30 minutes. While plan or share is on, the calendar's own clicks and drags are off and the title bar says which mode it is.
+
+What counts as busy: a timed event you have not declined and have not marked as free. An all-day event blocks nothing, except out of office. Free time is within your working hours, from now on for today. These are the defaults, in `config.toml`:
+
+```toml
+[plan]
+work_start = "09:00"
+work_end = "17:30"
+work_days = ["mon", "tue", "wed", "thu", "fri"]
+block_minutes = 30   # a task with no estimate
+break_minutes = 5    # kept free around events and between planned blocks
+max_minutes = 120    # the longest single block; a longer task goes into parts
+```
+
 ### View settings
 
 Optional, in the same `config.toml`:
@@ -351,6 +388,7 @@ The capture keeps only an allowlist of event fields (`id`, `status`, `summary`, 
 - A description that contains HTML is edited as HTML.
 - Tasks are reordered with buttons and keys, not by dragging. The agenda shows tasks without a checkbox. Task writes, like event writes, have been tested against a fake Google only.
 - Quick add reads English only. It does not know a time zone typed in the line (the event is in the calendar's time zone), and the ghost of an event that spans days marks only its first day.
+- Planning counts every calendar shown in takt as busy time, and puts blocks into the account's main calendar (or the one the last block went to). The blocks are written like any other event, so they have been tested against a fake Google only. A task already planned is left out of new plans until its event is gone.
 - Logs rotate daily and only the last 14 days are kept.
 - Tracked time lives only in `time.sqlite3`. takt does not back it up or sync it between computers.
 - Idle detection works on Windows only. Setting an event's end, like other event writes, notifies no guests, and a repeating event's occurrence is changed on its own.

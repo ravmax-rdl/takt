@@ -465,6 +465,7 @@ mod tests {
             guests: 0,
             free: false,
             recurrence_error: false,
+            out_of_office: false,
         }
     }
 

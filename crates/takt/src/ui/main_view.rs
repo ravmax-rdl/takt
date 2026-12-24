@@ -19,8 +19,8 @@ use crate::grid::Chip;
 use crate::keys::{
     CONTEXT, CloseDetail, DeleteEvent, EditEvent, GRID_CONTEXT, GridDown, GridUp, InsightsNextYear,
     InsightsPreviousYear, JumpToToday, NewEvent, NewEventInEditor, NextDay, NextEvent, NextPeriod,
-    OpenSelected, PreviousDay, PreviousEvent, PreviousPeriod, PreviousRow, ShowAgenda, ShowDay,
-    ShowMonth, ShowWeek, SyncNow, ToggleInsights, ZoomIn, ZoomOut, ZoomReset,
+    OpenSelected, PlanDay, PreviousDay, PreviousEvent, PreviousPeriod, PreviousRow, ShareFree,
+    ShowAgenda, ShowDay, ShowMonth, ShowWeek, SyncNow, ToggleInsights, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::model::{CalendarModel, ModelEvent, ModelOptions, Snapshot};
 use crate::ui::agenda_list::AgendaDelegate;
@@ -119,6 +119,8 @@ pub struct MainView {
     pub(super) up_next: UpNext,
     /// The changes that can be taken back.
     pub(super) undo: UndoState,
+    /// Plan and share modes, and a task being carried to the hours.
+    pub(super) planner: crate::ui::planner::Planner,
     /// What each part of the window is drawn by; see [`Pane`].
     bar: Entity<Pane>,
     sidebar: Entity<Pane>,
@@ -229,7 +231,9 @@ impl MainView {
                     ModelEvent::WriteDone { id, result } => {
                         if *id >= TIME_WRITE_BASE {
                             this.on_time_write_done(*id, result, window, cx);
-                        } else if !this.on_task_write_done(*id, result, window, cx) {
+                        } else if !this.on_task_write_done(*id, result, window, cx)
+                            && !this.on_block_done(*id, result, window, cx)
+                        {
                             this.on_write_done(*id, result, window, cx)
                         }
                     }
@@ -328,6 +332,7 @@ impl MainView {
             menu: None,
             up_next: UpNext::new(cx),
             undo: UndoState::default(),
+            planner: Default::default(),
             bar,
             sidebar,
             calendar,
@@ -363,6 +368,7 @@ impl MainView {
     fn on_reloaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh_list(window, cx);
         self.settle_drag();
+        self.planner_after_reload(window, cx);
         let snapshot = &self.model.read(cx).snapshot;
         // An event that left the grid is no longer selected.
         if snapshot.view != ViewKind::Agenda
@@ -541,7 +547,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.take_suppressed_click() {
+        if self.take_suppressed_click() || self.in_mode() {
             return;
         }
         self.selected = Some(key.clone());
@@ -882,7 +888,11 @@ impl MainView {
         v_flex()
             .size_full()
             .track_focus(&self.grid_focus)
-            .key_context(GRID_CONTEXT)
+            .key_context(if self.in_mode() {
+                crate::ui::planner::GRID_IN_MODE
+            } else {
+                GRID_CONTEXT
+            })
             .children(heads)
             .child(
                 div()
@@ -1018,6 +1028,7 @@ impl MainView {
             time_area: &self.time_area,
             day_area: &self.day_area,
             tracked: None,
+            planner: self.paint_planner(cx),
         }
     }
 
@@ -1132,6 +1143,7 @@ impl Render for MainView {
             .overflow_hidden()
             .child(div().flex_1().min_h_0().w_full().child(self.calendar(cx)))
             .children(self.details(window, cx))
+            .children(self.render_mode(window, cx))
             // At the bottom: notifications cover the top right corner.
             .children(unfinished_bar)
             .children(self.away_card(cx));
@@ -1142,7 +1154,25 @@ impl Render for MainView {
             .min_w_0()
             .h_full()
             .items_stretch()
-            .key_context(CONTEXT)
+            .key_context(if self.in_mode() {
+                crate::ui::planner::MAIN_IN_MODE
+            } else {
+                CONTEXT
+            })
+            .on_action(cx.listener(Self::on_planner_cancel))
+            .on_action(cx.listener(Self::on_planner_confirm))
+            .on_action(cx.listener(Self::on_planner_next))
+            .on_action(cx.listener(Self::on_planner_previous))
+            .on_action(cx.listener(Self::on_planner_toggle))
+            .on_action(cx.listener(Self::on_planner_remove))
+            .on_action(cx.listener(Self::on_planner_earlier))
+            .on_action(cx.listener(Self::on_planner_later))
+            .on_action(cx.listener(|this, _: &PlanDay, window, cx| {
+                this.start_plan(crate::plan::Reach::Day, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShareFree, window, cx| {
+                this.start_share(crate::ui::planner::Preset::Shown, window, cx)
+            }))
             .on_action(cx.listener(Self::on_new_event))
             .on_action(cx.listener(Self::on_new_event_in_editor))
             .on_action(cx.listener(Self::on_edit_event))
@@ -1247,6 +1277,7 @@ impl Render for MainView {
             .children(self.render_overlay(window, cx))
             .children(self.render_glance(window, cx))
             .children(self.render_menu())
+            .children(self.render_carried(cx))
     }
 }
 

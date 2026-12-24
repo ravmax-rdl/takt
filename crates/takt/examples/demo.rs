@@ -493,17 +493,17 @@ fn seed_tasks(db: &std::path::Path) {
                 json!({"id": "trip", "title": "Plan the weekend trip", "status": "needsAction",
                     "due": due(2), "position": position(1),
                     "notes": "Check train times first."}),
-                json!({"id": "trip-hotel", "title": "Book the hotel", "status": "needsAction",
+                json!({"id": "trip-hotel", "title": "Book the hotel ~30m", "status": "needsAction",
                     "parent": "trip", "due": due(1), "position": position(1)}),
-                json!({"id": "trip-train", "title": "Buy train tickets", "status": "needsAction",
+                json!({"id": "trip-train", "title": "Buy train tickets (20m)", "status": "needsAction",
                     "parent": "trip", "position": position(2)}),
                 json!({"id": "trip-pack", "title": "Pack", "status": "needsAction",
                     "parent": "trip", "position": position(3)}),
-                json!({"id": "rent", "title": "Pay rent", "status": "needsAction",
+                json!({"id": "rent", "title": "Pay rent ~10m", "status": "needsAction",
                     "due": due(-3), "position": position(2)}),
                 json!({"id": "passport", "title": "Renew passport", "status": "needsAction",
-                    "position": position(3), "notes": "Photos at the chemist.\nForm is on the desk."}),
-                json!({"id": "tax", "title": "File the tax return", "status": "needsAction",
+                    "position": position(3), "notes": "Photos at the chemist.\nForm is on the desk.\n~45m"}),
+                json!({"id": "tax", "title": "File the tax return 3h", "status": "needsAction",
                     "due": due(12), "position": position(4)}),
                 json!({"id": "dentist", "title": "Book the dentist", "status": "completed",
                     "completed": format!("{}T09:00:00.000Z", today - TimeDelta::days(2)),
@@ -520,11 +520,11 @@ fn seed_tasks(db: &std::path::Path) {
             "home",
             "groceries",
             &tasks(vec![
-                json!({"id": "milk", "title": "Milk and eggs", "status": "needsAction",
+                json!({"id": "milk", "title": "Milk and eggs ~15m", "status": "needsAction",
                     "due": due(0), "position": position(1)}),
                 json!({"id": "bread", "title": "Sourdough", "status": "needsAction",
                     "position": position(2)}),
-                json!({"id": "coffee", "title": "Coffee beans", "status": "needsAction",
+                json!({"id": "coffee", "title": "Coffee beans ~10m", "status": "needsAction",
                     "due": due(0), "position": position(3)}),
             ]),
             None,
@@ -537,12 +537,87 @@ fn seed_tasks(db: &std::path::Path) {
             &tasks(vec![
                 json!({"id": "report", "title": "Send the quarterly report", "status": "needsAction",
                     "due": due(1), "position": position(1)}),
-                json!({"id": "report-numbers", "title": "Check the numbers", "status": "needsAction",
-                    "parent": "report", "position": position(1)}),
-                json!({"id": "slides", "title": "Update the slides", "status": "needsAction",
+                json!({"id": "report-numbers", "title": "Check the numbers ~1h", "status": "needsAction",
+                    "parent": "report", "due": due(1), "position": position(1)}),
+                json!({"id": "slides", "title": "Update the slides ~1h30", "status": "needsAction",
                     "due": due(4), "position": position(2)}),
-                json!({"id": "expenses", "title": "Submit expenses", "status": "needsAction",
+                json!({"id": "expenses", "title": "Submit expenses ~20m", "status": "needsAction",
                     "position": position(3)}),
+                json!({"id": "deck", "title": "Prepare the board deck ~2h", "status": "needsAction",
+                    "due": due(0), "position": position(4)}),
+                json!({"id": "priya", "title": "Reply to Priya (25m)", "status": "needsAction",
+                    "due": due(0), "position": position(5)}),
+                json!({"id": "review", "title": "Write the annual review ~6h", "status": "needsAction",
+                    "due": due(0), "position": position(6)}),
+            ]),
+            None,
+        )
+        .unwrap();
+}
+
+/// Busy hours around now, in the zone the window shows, so a plan has
+/// something to flow around whatever the day is.
+fn seed_planner(db: &std::path::Path) {
+    use chrono::TimeZone as _;
+    let mut store = Store::open(db).unwrap();
+    // The zone the demo's window is in.
+    let tz = chrono_tz::UTC;
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let at = |day: i64, start: (u32, u32), minutes: i64| -> (String, String, String) {
+        let from = tz
+            .from_local_datetime(
+                &(today + TimeDelta::days(day))
+                    .and_hms_opt(start.0, start.1, 0)
+                    .unwrap(),
+            )
+            .earliest()
+            .unwrap();
+        let to = from + TimeDelta::minutes(minutes);
+        (from.to_rfc3339(), to.to_rfc3339(), tz.name().to_owned())
+    };
+    let event = |id: &str, title: &str, day: i64, start: (u32, u32), minutes: i64| -> Value {
+        let (from, to, zone) = at(day, start, minutes);
+        json!({"id": id, "summary": title,
+            "start": {"dateTime": from, "timeZone": zone},
+            "end": {"dateTime": to, "timeZone": zone}})
+    };
+    let items = |values: Vec<Value>| -> Vec<Item<EventFields>> {
+        values
+            .into_iter()
+            .map(|v| Item::from_value(v).unwrap())
+            .collect()
+    };
+    let mut focus = event("pl-focus", "Focus (marked free)", 0, (15, 0), 60);
+    focus["transparency"] = json!("transparent");
+    let mut away = all_day("pl-away", "Away", today + TimeDelta::days(9), 1);
+    away["eventType"] = json!("outOfOffice");
+    store
+        .apply_events_page(
+            "work",
+            "work",
+            &items(vec![
+                event("pl-crit", "Design crit", 0, (10, 30), 60),
+                event("pl-sync", "Team sync", 0, (13, 30), 30),
+                focus,
+                event("pl-review", "Quarterly review", 1, (10, 0), 120),
+                event("pl-one", "1:1 with Maya", 1, (15, 30), 30),
+                event("pl-prep", "Offsite prep", 2, (11, 0), 90),
+                event("pl-workshop", "Workshop", 3, (13, 30), 150),
+                event("pl-planning", "Planning", 4, (10, 0), 60),
+                event("pl-demo", "Demo day", 7, (14, 0), 60),
+                away,
+            ]),
+            None,
+        )
+        .unwrap();
+    store
+        .apply_events_page(
+            "home",
+            "personal",
+            &items(vec![
+                event("pl-lunch", "Lunch with Sam", 0, (12, 30), 60),
+                event("pl-gym", "Gym", 2, (7, 30), 60),
+                event("pl-doctor", "Doctor", 4, (15, 0), 45),
             ]),
             None,
         )
@@ -913,6 +988,7 @@ fn main() {
     // `away` pretends takt was closed for 20 minutes with the timer running.
     let closed_for = has("away").then(|| TimeDelta::minutes(20));
     takt::time_demo::seed(&db, Utc::now(), closed_for);
+    seed_planner(&db);
     let data_dir = dir.path().to_path_buf();
     takt::ui::icons::application().run(move |cx| {
         gpui_kit::init(cx);

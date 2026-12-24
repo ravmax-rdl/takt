@@ -66,7 +66,17 @@ gpui_kit::actions!(
         ComposerReminder,
         ToggleTimer,
         ToggleCompare,
-        ToggleTimesheet
+        ToggleTimesheet,
+        PlanDay,
+        ShareFree,
+        PlannerConfirm,
+        PlannerCancel,
+        PlannerNext,
+        PlannerPrevious,
+        PlannerToggle,
+        PlannerRemove,
+        PlannerEarlier,
+        PlannerLater
     ]
 );
 
@@ -144,6 +154,19 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Plan",
+        &[
+            ("Shift P", "Plan my day"),
+            ("F", "Share free time"),
+            ("Enter", "Add the plan, or copy the text"),
+            ("Tab", "Next proposal or free slot"),
+            ("Space", "Take or leave a free slot"),
+            ("Alt ↑ ↓", "Move a proposal by 15 minutes"),
+            ("Del", "Drop a proposal"),
+            ("Esc", "Leave plan or share"),
+        ],
+    ),
+    (
         "takt",
         &[
             ("Ctrl K", "Search and commands"),
@@ -178,6 +201,7 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
             ("Alt ↑ ↓", "Move up, down"),
             ("Tab", "Make a subtask"),
             ("Del", "Delete, pressed twice"),
+            ("B", "Block time for the task"),
         ],
     ),
 ];
@@ -275,6 +299,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", ScopeConfirm, Some(SCOPE_CONTEXT)),
         KeyBinding::new("down", ScopeNext, Some(SCOPE_CONTEXT)),
         KeyBinding::new("up", ScopePrevious, Some(SCOPE_CONTEXT)),
+        KeyBinding::new("shift-p", PlanDay, Some(CONTEXT)),
+        KeyBinding::new("f", ShareFree, Some(CONTEXT)),
         KeyBinding::new("n", NextPeriod, Some(CONTEXT)),
         KeyBinding::new("p", PreviousPeriod, Some(CONTEXT)),
         // The agenda list. `k` goes through the main view so it can load
@@ -297,5 +323,27 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("tab", NextEvent, grid),
         KeyBinding::new("shift-tab", PreviousEvent, grid),
         KeyBinding::new("enter", OpenSelected, grid),
+        // While plan or share is on: after the keys above, so they win.
+        KeyBinding::new(
+            "escape",
+            PlannerCancel,
+            Some(crate::ui::planner::MODE_CONTEXT),
+        ),
+        KeyBinding::new(
+            "enter",
+            PlannerConfirm,
+            Some(crate::ui::planner::MODE_CONTEXT),
+        ),
+    ]);
+    // Moving through what plan and share show, by key.
+    let mode = Some(crate::ui::planner::MODE_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("tab", PlannerNext, mode),
+        KeyBinding::new("shift-tab", PlannerPrevious, mode),
+        KeyBinding::new("space", PlannerToggle, mode),
+        KeyBinding::new("delete", PlannerRemove, mode),
+        KeyBinding::new("backspace", PlannerRemove, mode),
+        KeyBinding::new("alt-up", PlannerEarlier, mode),
+        KeyBinding::new("alt-down", PlannerLater, mode),
     ]);
 }

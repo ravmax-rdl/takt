@@ -71,6 +71,10 @@ pub(super) fn bar_room(main: &MainView, window: &Window, cx: &App) -> BarRoom {
     if running {
         room -= if narrow { 90. } else { 120. };
     }
+    if main.in_mode() {
+        // The mode's name, beside the dates.
+        room -= 125.;
+    }
     let next = if up_next::has_pill(main) { 190. } else { 0. };
     let title = Some((room - next).min(180.)).filter(|title| running && *title >= 70.);
     BarRoom {
@@ -215,7 +219,8 @@ pub fn render(
                             .text_color(t.text_tertiary)
                             .child(subtitle),
                     )
-                }),
+                })
+                .children(crate::ui::planner_view::mode_badge(main, narrow, cx)),
         )
         .child(
             h_flex()

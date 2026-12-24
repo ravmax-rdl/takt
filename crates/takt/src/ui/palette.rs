@@ -331,6 +331,22 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
             main.set_compare(on, window, cx)
         },
     ));
+    entries.extend([
+        Entry::new(
+            IconName::Sparkles,
+            "Plan my day",
+            "tasks time block schedule fill",
+            "Shift P",
+            |main, window, cx| main.start_plan(crate::plan::Reach::Day, window, cx),
+        ),
+        Entry::new(
+            IconName::Share,
+            "Share free time",
+            "availability copy text slots send",
+            "F",
+            |main, window, cx| main.start_share(crate::ui::planner::Preset::Shown, window, cx),
+        ),
+    ]);
     let period = match shown {
         ViewKind::Day => "day",
         ViewKind::Week => "week",

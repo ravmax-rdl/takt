@@ -91,6 +91,8 @@ pub struct EventFields {
     pub location: Option<String>,
     pub color_id: Option<String>,
     pub event_type: Option<String>,
+    /// `transparent` marks the time as free: the event does not block it.
+    pub transparency: Option<String>,
     pub start: Option<EventDateTime>,
     pub end: Option<EventDateTime>,
     #[serde(default)]
@@ -100,8 +102,6 @@ pub struct EventFields {
     pub updated: Option<DateTime<Utc>>,
     #[serde(default)]
     pub attendees: Vec<Attendee>,
-    /// "transparent" for an event that leaves the time free.
-    pub transparency: Option<String>,
 }
 
 impl EventFields {

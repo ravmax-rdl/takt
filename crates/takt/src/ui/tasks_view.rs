@@ -66,6 +66,19 @@ impl MainView {
             TasksEvent::StartTimer(task, title) => {
                 self.start_timer_for_task(task, title, window, cx)
             }
+            TasksEvent::Block(task) => self.block_time(task.clone(), window, cx),
+            TasksEvent::Plan => self.start_plan(crate::plan::Reach::Day, window, cx),
+            TasksEvent::ShowPlanned(at) => {
+                let tz = self.model.read(cx).tz;
+                let key = RowKey::Event {
+                    account_id: at.account_id.clone(),
+                    calendar_id: at.calendar_id.clone(),
+                    event_id: at.event_id.clone(),
+                    instance_id: at.event_id.clone(),
+                };
+                let date = at.start.with_timezone(&tz).date_naive();
+                self.reveal_event(key, date, window, cx);
+            }
         }
     }
 

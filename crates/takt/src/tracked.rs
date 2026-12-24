@@ -179,6 +179,7 @@ mod tests {
             recurrence_error: false,
             guests: 0,
             free: false,
+            out_of_office: false,
         }
     }
 

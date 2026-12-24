@@ -152,9 +152,11 @@ pub struct Occurrence {
     pub self_response: Option<String>,
     /// Attendees besides the signed-in user: more than none makes a meeting.
     pub guests: u32,
-    /// The event leaves the time free ("show as available").
-    pub free: bool,
     pub recurrence_error: bool,
+    /// Marked "free" (`transparency: transparent`): it does not block time.
+    pub free: bool,
+    /// An out-of-office event, which blocks even when it is all day.
+    pub out_of_office: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

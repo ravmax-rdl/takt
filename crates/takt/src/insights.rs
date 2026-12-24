@@ -1179,6 +1179,7 @@ mod tests {
             self_response: None,
             guests: 2,
             free: false,
+            out_of_office: false,
             recurrence_error: false,
         };
         let kept = Event::from_occurrence(&occurrence, 3, true).unwrap();

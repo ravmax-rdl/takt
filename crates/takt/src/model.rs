@@ -247,6 +247,11 @@ impl CalendarModel {
         self.week_start
     }
 
+    /// The second zone of the hour labels, when one is set.
+    pub fn secondary_tz(&self) -> Option<Tz> {
+        self.secondary_tz
+    }
+
     /// Re-reads the loaded range. A newer reload replaces (cancels) an older one.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;

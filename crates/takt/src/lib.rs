@@ -8,6 +8,7 @@ pub mod config;
 pub mod detail;
 pub mod draft;
 pub mod entry;
+pub mod free;
 pub mod grid;
 pub mod habits;
 pub mod idle;
@@ -18,12 +19,14 @@ pub mod layout;
 pub mod logging;
 pub mod model;
 pub mod next_up;
+pub mod plan;
 pub mod quick;
 pub mod quick_plan;
 pub mod reminders;
 pub mod rule;
 pub mod search;
 pub mod series;
+pub mod share;
 pub mod shell;
 pub mod single_instance;
 pub mod tasks;
@@ -79,6 +82,7 @@ pub fn run() {
             Some(paths.config_file.with_file_name("appearance.toml")),
             cx,
         );
+        ui::planner::init(config::load_plan_settings(&paths.config_file), cx);
         keys::bind(cx);
         cx.set_global(time_settings);
         let options = WindowOptions {

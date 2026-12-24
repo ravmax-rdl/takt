@@ -365,7 +365,8 @@ pub fn chips_by_day(
             title: if t.title.trim().is_empty() {
                 "(No title)".into()
             } else {
-                t.title.clone()
+                // The estimate has a label of its own in the panel.
+                crate::plan::strip_estimate(&t.title)
             },
             list_title: t.list_title.clone(),
             done: t.completed,
@@ -656,6 +657,13 @@ mod tests {
         assert!(on_20[0].overdue && on_20[0].title == "late");
         assert!(!on_20[1].overdue, "a completed task is never overdue");
         assert_eq!(on_20[1].title, "(No title)");
+    }
+
+    #[test]
+    fn an_estimate_in_a_title_is_not_drawn_on_the_grid() {
+        let tasks = [item("1", "Tax return ~45m", 24, false)];
+        let days = chips_by_day(&tasks, d(23), d(19), d(26));
+        assert_eq!(days[&d(24)][0].title, "Tax return");
     }
 
     #[test]

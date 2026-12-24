@@ -604,6 +604,14 @@ fn day_column(
             });
         })
         .children(named_hours(date, state.hour))
+        .children(
+            state
+                .planner
+                .as_ref()
+                .map(|paint| crate::ui::planner_view::lights(paint, date, state, t))
+                .into_iter()
+                .flatten(),
+        )
         .when_some(now, |column, minute| {
             column.child(
                 div()
@@ -649,6 +657,14 @@ fn day_column(
         }))
         .children(state.drag.and_then(|drag| ghost(drag, date, state, t)))
         .children(time_lane::column_layers(date, seen, state, t))
+        .children(
+            state
+                .planner
+                .as_ref()
+                .map(|paint| crate::ui::planner_view::ghosts(paint, date, state, t))
+                .into_iter()
+                .flatten(),
+        )
         .into_any_element()
 }
 

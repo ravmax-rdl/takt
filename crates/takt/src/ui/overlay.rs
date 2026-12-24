@@ -85,6 +85,8 @@ impl MainView {
             card.update(cx, |card, cx| card.switch_to(mode, window, cx));
             return;
         }
+        // Like the editor: a plan or free time being picked has its own Enter.
+        self.leave_mode(window, cx);
         let setup = self.composer_setup(cx);
         let return_to = self.focus_to_restore(window, cx);
         let card = cx.new(|cx| Composer::new(setup, mode, window, cx));

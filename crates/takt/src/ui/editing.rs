@@ -778,6 +778,8 @@ impl MainView {
     }
 
     fn open_editor(&mut self, setup: EditorSetup, window: &mut Window, cx: &mut Context<Self>) {
+        // One thing at a time: the editor ends plan and share.
+        self.leave_mode(window, cx);
         let editor = cx.new(|cx| EventEditor::new(setup, window, cx));
         self.editor_events = Some(cx.subscribe_in(
             &editor,
@@ -1501,7 +1503,7 @@ impl MainView {
     // ---- Dragging ----
 
     /// The wall-clock time under `position` in the time grid.
-    fn time_at(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDateTime> {
+    pub(super) fn time_at(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDateTime> {
         let bounds = self.time_area.get()?;
         let days = &self.model.read(cx).snapshot.grid.days;
         let width = f32::from(bounds.size.width);
@@ -1566,6 +1568,10 @@ impl MainView {
         if std::mem::replace(&mut self.press_claimed, true) {
             return;
         }
+        // Plan and share take the hours' presses for themselves.
+        if self.mode_press(position, cx) {
+            return;
+        }
         match (clicks, event) {
             (2, Some(event)) => self.edit_event(event, window, cx),
             (2, None) => {
@@ -1595,7 +1601,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if std::mem::replace(&mut self.press_claimed, true) || clicks != 2 {
+        if std::mem::replace(&mut self.press_claimed, true) || clicks != 2 || self.in_mode() {
             return;
         }
         self.new_event(
@@ -1675,6 +1681,9 @@ impl MainView {
         pressed: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.mode_drag_to(position, pressed, cx) {
+            return;
+        }
         let Some(drag) = &self.drag else {
             return;
         };
@@ -1731,6 +1740,9 @@ impl MainView {
     /// The button came up: a drag that went somewhere is carried out.
     pub(super) fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.press_claimed = false;
+        if self.mode_drag_end(window, cx) {
+            return;
+        }
         let Some(drag) = &mut self.drag else {
             return;
         };

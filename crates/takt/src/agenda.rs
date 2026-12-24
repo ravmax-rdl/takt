@@ -200,7 +200,7 @@ pub fn build_agenda(input: &AgendaInput) -> Vec<DaySection> {
             title: if t.title.trim().is_empty() {
                 "(No title)".into()
             } else {
-                t.title.clone()
+                crate::plan::strip_estimate(&t.title)
             },
             location: Some(t.list_title.clone()),
             color: TASK_COLOR,
@@ -358,6 +358,7 @@ mod tests {
             guests: 0,
             free: false,
             recurrence_error: false,
+            out_of_office: false,
         }
     }
 

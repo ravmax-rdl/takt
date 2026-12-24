@@ -41,6 +41,8 @@ pub struct GridState<'a> {
     pub day_area: &'a Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Tracked time on the hours of the day and week views.
     pub tracked: Option<&'a crate::ui::time_lane::TrackedLayer>,
+    /// Proposals and free time of the plan and share modes.
+    pub planner: Option<crate::ui::planner_view::Paint>,
 }
 
 impl GridState<'_> {
