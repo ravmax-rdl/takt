@@ -202,10 +202,9 @@ fn round_instant(t: DateTime<Utc>, minutes: u32, tz: Tz) -> DateTime<Utc> {
     let local = t.with_timezone(&tz).naive_local();
     let seconds = i64::from(local.time().num_seconds_from_midnight());
     let rounded = (seconds + step / 2) / step * step;
-    let naive = local.date().and_time(NaiveTime::MIN) + TimeDelta::seconds(rounded);
-    tz.from_local_datetime(&naive)
-        .earliest()
-        .map_or(t, |t| t.with_timezone(&Utc))
+    // The distance on the wall clock, applied to the instant itself: a time
+    // in the repeated hour of a clock going back stays in the pass it was in.
+    DateTime::from_timestamp(t.timestamp() + (rounded - seconds), 0).unwrap_or(t)
 }
 
 /// An entry's times as they go into a calendar: both moved to the nearest
@@ -356,8 +355,10 @@ pub fn stale_since(
     now: DateTime<Utc>,
     grace: TimeDelta,
 ) -> Option<DateTime<Utc>> {
-    let seen = last_seen?;
-    (now - seen > grace && seen > running.start).then_some(seen)
+    // Not seen since it began, or never: the start is the last moment it is
+    // known to have run.
+    let seen = last_seen.map_or(running.start, |seen| seen.max(running.start));
+    (now - seen > grace).then_some(seen)
 }
 
 #[cfg(test)]
@@ -644,11 +645,16 @@ mod tests {
             stale_since(&e, Some(utc(21, 12, 0)), utc(21, 14, 0), grace),
             Some(utc(21, 12, 0))
         );
-        assert_eq!(stale_since(&e, None, utc(21, 14, 0), grace), None);
-        // Seen before it began: nothing to trim back to.
+        // Never seen, or last seen before it began: it is known to have run
+        // since its start, and not after.
         assert_eq!(
-            stale_since(&e, Some(utc(21, 8, 0)), utc(21, 14, 0), grace),
-            None
+            stale_since(&e, None, utc(21, 14, 0), grace),
+            Some(utc(21, 9, 0))
         );
+        assert_eq!(
+            stale_since(&e, Some(utc(20, 8, 0)), utc(21, 19, 0), grace),
+            Some(utc(21, 9, 0))
+        );
+        assert_eq!(stale_since(&e, None, utc(21, 9, 2), grace), None);
     }
 }

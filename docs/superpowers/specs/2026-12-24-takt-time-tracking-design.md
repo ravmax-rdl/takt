@@ -11,7 +11,7 @@ Status: implemented on `feat/time-tracking`, from `feat/interface`.
 
 - **Own file.** `time.sqlite3` is beside the cache but not in it: the cache can be deleted and read again from Google, tracked time cannot. `takt-time` has no GPUI and no Google types, so its tests are plain.
 - **One running entry** is a unique index on rows with no end, so two cannot exist even through a bug. Starting stops the running one at that instant; an entry that lasted no whole second is dropped rather than left as a row of nothing.
-- **Last seen.** While a timer runs the main view notes the time once a minute. On the next start, a timer not seen for three minutes is offered "keep, take it off, stop when last seen". The same card answers the idle question; both end in `TimeStore::take_out` or `stop`.
+- **Last seen.** While a timer runs the main view notes the time once a minute. Starting a timer notes the time too, and a timer never seen since it began counts from its start. On the next start, a timer not seen for three minutes is offered "keep, take it off, stop when last seen". The same card answers the idle question; both end in `TimeStore::take_out` or `stop`.
 - **Days are the display zone's**, and lengths are real elapsed time clipped to each day's start and end, so a 23-hour day totals 23 hours. The grid places blocks by wall-clock minutes, like events. Rounding is done on the wall clock, so +5:30 and +5:45 zones land on :00 and :15.
 - **The pill ticks alone.** `TimerPill` is a view with its own 1 s task, running only while a timer runs and the window is showing (not in the tray, not minimised). GPUI marks a view's ancestors dirty when it notifies, so the bar and the main view build again each second, which is cheap; the cached calendar, sidebar and day heads are replayed. The tracked lanes grow with the existing 15 s tick.
 - **Writes use their own IDs** (from `1 << 41`), as the tasks panel does with `1 << 40`, and go out as ordinary `Command::Write`. Add to calendar is a create; set the end is an update by instance ID with the etag. Both are marked on the entry only once sync answers. A failure puts its reason in a notice and leaves the entry unchanged.
@@ -25,7 +25,8 @@ Status: implemented on `feat/time-tracking`, from `feat/interface`.
 ## Limits
 
 - Tracked time is not synced or backed up; it is one file.
-- Idle detection is Windows only (`GetLastInputInfo`). A machine that sleeps is found out when input returns, as a gap.
+- Totals count overlapping entries twice, as time trackers do: two entries that run at once are two hours of work in an hour.
+- Idle detection is Windows only (`GetLastInputInfo`). A machine that sleeps is found out when input returns, as a gap, also when the input that woke it is the first thing the watch sees. The question belongs to the timer it was asked about: starting another one withdraws it.
 - An entry over midnight counts on both days but is listed under the day it began, and cannot be set to end on another day from its card.
 - Setting an event's end sends no guest notifications, and does not ask when the event has guests.
 - Writes for tracked time are not sent through `send_write`: they have their own ID range and answer handler (`time_writes.rs`), so the editor's pending-write bookkeeping stays untouched.

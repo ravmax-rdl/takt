@@ -2,7 +2,7 @@
 //! entry becomes in a calendar, and which events lack tracked time. Pure: no
 //! GPUI types.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use serde_json::{Value, json};
 use takt_store::{Occurrence, When};
@@ -54,6 +54,14 @@ pub fn create_body(
     draft.summary = entry.title.clone();
     draft.description = entry.note.clone();
     let mut body = draft.insert_body("");
+    // The instants themselves, with their offsets: a wall-clock time in the
+    // hour a clock repeats would name the first pass, whichever was meant.
+    for (key, instant) in [("start", start), ("end", end)] {
+        body[key] = json!({
+            "dateTime": instant.with_timezone(&tz).to_rfc3339_opts(SecondsFormat::Secs, true),
+            "timeZone": tz.name(),
+        });
+    }
     body["extendedProperties"] = json!({"private": {TRACKED_PROPERTY: TRACKED_VALUE}});
     (body, start, end)
 }
@@ -253,6 +261,32 @@ mod tests {
         assert_eq!(body["extendedProperties"]["private"]["takt"], "tracked");
         assert!(is_tracked_event(&body));
         assert!(!is_tracked_event(&json!({"summary": "x"})));
+    }
+
+    #[test]
+    fn the_second_pass_of_a_repeated_hour_stays_the_second_pass() {
+        // Berlin on 2026-10-25: 02:00-03:00 happens twice. This is 02:10 to
+        // 02:40 in the second pass, 01:10Z to 01:40Z.
+        let berlin = chrono_tz::Europe::Berlin;
+        let start = Utc.with_ymd_and_hms(2026, 10, 25, 1, 10, 0).unwrap();
+        let entry = entry(start, 30);
+        let (body, rounded_start, rounded_end) = create_body(&entry, start, 5, berlin);
+        assert_eq!(
+            (rounded_start, rounded_end),
+            (start, start + TimeDelta::minutes(30))
+        );
+        let sent = |key: &str| {
+            DateTime::parse_from_rfc3339(body[key]["dateTime"].as_str().unwrap())
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        assert_eq!(sent("start"), start);
+        assert_eq!(sent("end"), start + TimeDelta::minutes(30));
+        assert_eq!(body["start"]["timeZone"], "Europe/Berlin");
+        // From the first pass into the second: 90 minutes, not 30.
+        let first = Utc.with_ymd_and_hms(2026, 10, 25, 0, 10, 0).unwrap();
+        let (_, from, to) = create_body(&self::entry(first, 90), first, 5, berlin);
+        assert_eq!(to - from, TimeDelta::minutes(90));
     }
 
     #[test]

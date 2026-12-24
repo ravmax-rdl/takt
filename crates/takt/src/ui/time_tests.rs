@@ -905,3 +905,180 @@ fn a_timer_seen_a_moment_ago_is_not_asked_about(cx: &mut TestAppContext) {
     assert!(!exists(&rig, "away-card", cx));
     assert!(exists(&rig, "timer-pill", cx));
 }
+
+#[gpui_kit::test]
+fn a_question_about_one_timer_is_not_put_to_the_next_one(cx: &mut TestAppContext) {
+    let rig = Rig::open_with(
+        ViewKind::Week,
+        &[],
+        |db| {
+            let mut store = TimeStore::open(&db.with_file_name(takt_time::FILE_NAME)).unwrap();
+            store
+                .start_at(
+                    NewEntry::titled("Left on"),
+                    clock::now() - TimeDelta::hours(5),
+                    clock::now(),
+                )
+                .unwrap();
+            store
+                .touch_seen(clock::now() - TimeDelta::hours(2))
+                .unwrap();
+        },
+        cx,
+    );
+    assert!(exists(&rig, "away-card", cx));
+    // Without an answer, another timer starts and stops the old one.
+    with_view(&rig, cx, |view, window, cx| {
+        view.start_timer(NewEntry::titled("Fresh"), window, cx)
+    });
+    cx.run_until_parked();
+    rig.frame(cx);
+    assert!(
+        !exists(&rig, "away-card", cx),
+        "the question was about the old timer"
+    );
+    with_view(&rig, cx, |view, window, cx| {
+        view.resolve_away(crate::ui::timing::AwayAnswer::Stop, window, cx)
+    });
+    assert_eq!(running(&rig, cx).map(|e| e.title), Some("Fresh".into()));
+}
+
+#[gpui_kit::test]
+fn a_timer_closed_within_its_first_minute_is_asked_about_on_the_next_start(
+    cx: &mut TestAppContext,
+) {
+    let rig = Rig::open_with(
+        ViewKind::Week,
+        &[],
+        |db| {
+            let mut store = TimeStore::open(&db.with_file_name(takt_time::FILE_NAME)).unwrap();
+            // The last session saw takt a day before this timer began.
+            store.touch_seen(clock::now() - TimeDelta::days(1)).unwrap();
+            store
+                .start_at(
+                    NewEntry::titled("Left on"),
+                    clock::now() - TimeDelta::hours(10),
+                    clock::now(),
+                )
+                .unwrap();
+        },
+        cx,
+    );
+    assert!(exists(&rig, "away-card", cx));
+}
+
+#[gpui_kit::test]
+fn starting_a_timer_notes_that_takt_is_there(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    with_view(&rig, cx, |view, window, cx| {
+        view.start_timer(NewEntry::titled("Now"), window, cx)
+    });
+    let tracker = tracker(&rig, cx);
+    let seen = cx.read(|cx| tracker.read(cx).last_seen());
+    assert!(seen.is_some_and(|seen| seconds_apart(seen, clock::now()) <= 1));
+}
+
+/// What the card's form makes of a day and a start typed into it.
+fn form_entry(
+    rig: &Rig,
+    entry: &Entry,
+    day: NaiveDate,
+    start: &str,
+    cx: &mut TestAppContext,
+) -> Result<Entry, String> {
+    rig.click(
+        format!("lane-{}-{}", entry.id, entry.start.date_naive()),
+        cx,
+    );
+    let card = cx.read(|cx| rig.view.read(cx).entry_card().expect("the card is open"));
+    let mut parsed = Err(String::new());
+    rig.act(cx, |window, cx| {
+        card.update(cx, |card, cx| {
+            let day = crate::entry::format_date(day);
+            card.form
+                .date
+                .update(cx, |input, cx| input.set_value(day, window, cx));
+            card.form.start.update(cx, |input, cx| {
+                input.set_value(start.to_owned(), window, cx)
+            });
+            parsed = card.form.parse(clock::now(), cx);
+        });
+    });
+    parsed
+}
+
+#[gpui_kit::test]
+fn moving_an_entry_to_another_day_keeps_its_length(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    let entry = finished(&rig, "Write", at(rig.today, 9, 0), 60, cx);
+    // A day later and half an hour earlier in the day.
+    let later = form_entry(&rig, &entry, rig.today.succ_opt().unwrap(), "08:30", cx).unwrap();
+    assert_eq!(later.end.unwrap() - later.start, TimeDelta::hours(1));
+    assert_eq!(later.start, at(rig.today.succ_opt().unwrap(), 8, 30));
+}
+
+#[gpui_kit::test]
+fn moving_an_entry_to_an_earlier_day_keeps_its_length(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    let day = rig.today.succ_opt().unwrap();
+    let entry = finished(&rig, "Write", at(day, 9, 0), 60, cx);
+    let earlier = form_entry(&rig, &entry, rig.today, "09:30", cx).unwrap();
+    assert_eq!(earlier.end.unwrap() - earlier.start, TimeDelta::hours(1));
+}
+
+#[gpui_kit::test]
+fn the_card_of_an_entry_from_an_event_sets_its_end_and_adds_no_second_event(
+    cx: &mut TestAppContext,
+) {
+    let today = clock::now().date_naive();
+    let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
+    let new = NewEntry {
+        account_id: Some("acc".into()),
+        calendar_id: Some("cal".into()),
+        from: Origin::Event {
+            account_id: "acc".into(),
+            calendar_id: "cal".into(),
+            event_id: "lunch".into(),
+            instance_id: "lunch".into(),
+        },
+        ..NewEntry::titled("Lunch")
+    };
+    let entry = finished_new(&rig, new, at(today, 12, 1), 84, cx);
+    rig.click(format!("lane-{}-{}", entry.id, today), cx);
+    assert!(exists(&rig, "entry-add", cx));
+    rig.click("entry-add", cx);
+    cx.run_until_parked();
+    let request = rig.write();
+    assert!(
+        !matches!(request.op, WriteOp::Create { .. }),
+        "a second event was made: {request:?}"
+    );
+    let (event_id, _, _) = crate::ui::editing_tests::patch_of(&request);
+    assert_eq!(event_id, "lunch");
+}
+
+#[gpui_kit::test]
+fn the_calendar_keeps_its_keys_when_the_timesheet_takes_the_place_of_the_tasks(
+    cx: &mut TestAppContext,
+) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("g", cx);
+    rig.press("shift-t", cx);
+    assert!(exists(&rig, "timesheet", cx));
+    rig.press("m", cx);
+    assert_eq!(rig.shown_view(cx), ViewKind::Month);
+}
+
+#[gpui_kit::test]
+fn delete_in_the_agenda_is_about_the_event_not_a_block_selected_before(cx: &mut TestAppContext) {
+    let today = clock::now().date_naive();
+    let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
+    let entry = finished(&rig, "Lunch", at(rig.today, 9, 0), 60, cx);
+    rig.press("y", cx);
+    rig.click(format!("tracked-{}-{}", entry.id, rig.today), cx);
+    rig.press("a", cx);
+    rig.press("j", cx);
+    rig.press("delete", cx);
+    rig.press("delete", cx);
+    assert!(get(&rig, entry.id, cx).is_some(), "the entry stays");
+}

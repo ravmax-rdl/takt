@@ -86,7 +86,8 @@ pub(super) struct TimeUi {
     /// A press on the block that was selected before asks to delete it.
     pub confirm_delete: Option<i64>,
     pub drag: Option<crate::ui::time_drag::EntryDrag>,
-    pub away: Option<AwayPrompt>,
+    /// The question, and the id of the entry it is about.
+    pub away: Option<(i64, AwayPrompt)>,
     pub writes: HashMap<u64, TimeWrite>,
     pub next_write: u64,
     idle: IdleWatch,
@@ -122,6 +123,7 @@ impl TimeUi {
                 clock::now(),
                 LEFT_BEHIND,
             )
+            .map(|since| (running.id, since))
         });
         Self {
             tracker,
@@ -132,7 +134,7 @@ impl TimeUi {
             selected: None,
             confirm_delete: None,
             drag: None,
-            away: away.map(|since| AwayPrompt::Closed { since }),
+            away: away.map(|(id, since)| (id, AwayPrompt::Closed { since })),
             writes: HashMap::new(),
             next_write: TIME_WRITE_BASE,
             idle: IdleWatch::new(options.idle_minutes),
@@ -488,6 +490,8 @@ impl MainView {
             self.time
                 .sheet
                 .update(cx, |sheet, cx| sheet.opened(window, cx));
+            // The tasks list may have held the keyboard, and is gone now.
+            self.focus_view(window, cx);
         } else {
             self.focus_view(window, cx);
         }
@@ -536,9 +540,10 @@ impl MainView {
             // A different timer, or none: a gap before is not about it.
             self.time.idle.reset();
             self.time.watched = id;
-            if id.is_none() {
-                self.time.away = None;
-            }
+        }
+        // A question is about the entry that was running when it was asked.
+        if self.time.away.is_some_and(|(about, _)| Some(about) != id) {
+            self.time.away = None;
         }
         if let Some(selected) = self.time.selected
             && self.time.tracker.read(cx).get(selected).is_none()
@@ -602,8 +607,10 @@ impl MainView {
         let Some(away) = self.time.idle.sample(now, idle) else {
             return;
         };
-        if self.time.away.is_none() {
-            self.time.away = Some(AwayPrompt::Idle(away));
+        if self.time.away.is_none()
+            && let Some(running) = self.running_entry(cx)
+        {
+            self.time.away = Some((running.id, AwayPrompt::Idle(away)));
             cx.notify();
         }
     }
@@ -632,8 +639,8 @@ impl MainView {
 
     /// What the card says, and the three things it offers.
     pub(super) fn away_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let away = self.time.away?;
-        let running = self.running_entry(cx)?;
+        let (about, away) = self.time.away?;
+        let running = self.running_entry(cx).filter(|r| r.id == about)?;
         let tz = self.model.read(cx).tz;
         let use_24h = self.model.read(cx).snapshot.use_24h;
         let clock =
@@ -727,14 +734,14 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(away) = self.time.away.take() else {
+        let Some((about, away)) = self.time.away.take() else {
             return;
         };
         let (from, to) = match away {
             AwayPrompt::Idle(a) => (a.from, a.to),
             AwayPrompt::Closed { since } => (since, clock::now()),
         };
-        if let Some(running) = self.running_entry(cx) {
+        if let Some(running) = self.running_entry(cx).filter(|r| r.id == about) {
             let done = match answer {
                 AwayAnswer::Keep => Ok(()),
                 AwayAnswer::TakeOff => self
