@@ -61,6 +61,7 @@ impl MainView {
         match event {
             TasksEvent::Close => self.set_tasks_open(false, window, cx),
             TasksEvent::Block(task) => self.block_time(task.clone(), window, cx),
+            TasksEvent::Loaded => self.planner_after_tasks(cx),
             TasksEvent::Plan => self.start_plan(crate::plan::Reach::Day, window, cx),
             TasksEvent::ShowPlanned(at) => {
                 let tz = self.model.read(cx).tz;

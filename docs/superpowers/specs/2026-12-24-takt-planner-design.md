@@ -28,3 +28,4 @@ Three features that share one piece of logic: the free time of a working day.
 - Share mode lights only the shown days. "Next 5 working days" may include days outside the shown week: they are in the text but cannot be toggled.
 - The calendar is not scrolled while dragging near its edge. Drawing your own stretch in share mode has no key.
 - The planner reads the clock only when it starts a plan and when a plan is worked out again.
+- While a plan is open, a reload (an event that syncs in, a task changed elsewhere) reads busy time again and works the plan out again, keeping pins and dropped tasks. After a partly failed Add the events just made count as busy. Add never sends a start that has passed: it works the plan out again and says so.
