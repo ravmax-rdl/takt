@@ -509,14 +509,21 @@ mod tests {
             (made.label.as_str(), made.event_id.as_str()),
             ("Created", "new01")
         );
-        assert_eq!(made.step, Step::Remove { notify_guests: false });
+        assert_eq!(
+            made.step,
+            Step::Remove {
+                notify_guests: false
+            }
+        );
         assert!(made.has_guests);
         assert_eq!(
             undone_text(&made),
             "Removed the new event. Guests are not emailed."
         );
         let told = Entry {
-            step: Step::Remove { notify_guests: true },
+            step: Step::Remove {
+                notify_guests: true,
+            },
             ..made
         };
         assert_eq!(
