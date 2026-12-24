@@ -356,6 +356,17 @@ impl MainView {
         cx.notify();
     }
 
+    /// Selects a row of the agenda.
+    pub(super) fn select_row(
+        &mut self,
+        ix: IndexPath,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.list
+            .update(cx, |list, cx| list.set_selected_index(Some(ix), window, cx));
+    }
+
     /// Copies new sections into the list and keeps the same row, on the same
     /// day, selected.
     fn refresh_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
