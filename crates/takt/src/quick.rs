@@ -460,8 +460,11 @@ fn resolve_range(a: Tm, b: Tm) -> Option<(NaiveTime, NaiveTime)> {
             if end > start {
                 Some((start, end))
             } else {
-                // 22:00-02:00 runs past midnight.
-                (said(a) && said(b) && end != start).then_some((start, end))
+                // 22:00-02:00 runs past midnight, but not for most of a day:
+                // "5pm-3pm" is a slip, not a 22-hour event.
+                let length = TimeDelta::hours(24) - (start - end);
+                let over_midnight = said(a) && said(b) && end != start;
+                (over_midnight && length <= TimeDelta::hours(12)).then_some((start, end))
             }
         }
     }
@@ -1207,13 +1210,33 @@ impl<'a> Reader<'a> {
             && let Some((left, right)) = self.toks[j].lower.split_once('-')
             && let (Some(a), Some(b)) = (tm_of(left, false), tm_of(right, false))
         {
+            // "10-11 pm": the suffix is a word of its own.
+            let (b, tail) = match (b.pm, self.lower(j + 1)) {
+                (None, "pm" | "p.m") if (1..=12).contains(&b.hour) => (
+                    Tm {
+                        pm: Some(true),
+                        explicit: true,
+                        ..b
+                    },
+                    1,
+                ),
+                (None, "am" | "a.m") if (1..=12).contains(&b.hour) => (
+                    Tm {
+                        pm: Some(false),
+                        explicit: true,
+                        ..b
+                    },
+                    1,
+                ),
+                _ => (b, 0),
+            };
             let said = prefixed || a.explicit || b.explicit;
             if (said || (!self.guarded(j) && !self.is_month(j + 1)))
                 && !self.is_month(j + 1)
                 && let Some((start, end)) = resolve_range(a, b)
             {
                 return hit(
-                    lead + 1,
+                    lead + 1 + tail,
                     Kind::Time,
                     Set::Clock(RawClock::Range(start, end)),
                 );
@@ -1634,8 +1657,13 @@ impl<'a> Reader<'a> {
                 // To the nearest five minutes, as a person would say it.
                 let now = self.ctx.today.and_time(self.ctx.now) + TimeDelta::minutes(minutes);
                 let rounded = (now.time().hour() * 60 + now.time().minute() + 2) / 5 * 5;
-                let at =
+                let mut at =
                     now.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(i64::from(rounded));
+                // Rounding down must not land at or before now, or the plan
+                // would call it tomorrow.
+                if at <= self.ctx.today.and_time(self.ctx.now) {
+                    at += TimeDelta::minutes(5);
+                }
                 self.clock = Some(RawClock::At(Tm {
                     hour: at.time().hour(),
                     minute: at.time().minute(),

@@ -918,3 +918,47 @@ fn check(text: &str) -> Result<(), TestCaseError> {
     }
     Ok(())
 }
+
+#[test]
+fn a_space_before_the_suffix_of_a_one_word_range_is_read() {
+    assert_eq!(between("Party 10-11 pm"), (t(22, 0), t(23, 0)));
+    assert_eq!(title("Party 10-11 pm"), "Party");
+    assert_eq!(between("Lunch 1-2 pm"), (t(13, 0), t(14, 0)));
+    assert_eq!(title("Lunch 1-2 pm"), "Lunch");
+    assert_eq!(between("Run 6-7 am"), (t(6, 0), t(7, 0)));
+    assert_eq!(title("Run 6-7 am"), "Run");
+}
+
+#[test]
+fn a_time_from_now_is_never_rounded_back_to_the_past() {
+    // 19:20 now: one minute on rounds to 19:20, which is not ahead.
+    assert_eq!(at("Call in 1 minute"), t(19, 25));
+    assert_eq!(day("Call in 1 minute"), None);
+    let (calendars, people, places) = (calendars(), people(), places());
+    let ctx = Context {
+        calendars: &calendars,
+        people: &people,
+        places: &places,
+        ..Context::new(
+            Mode::Event,
+            today(),
+            NaiveTime::from_hms_opt(10, 0, 30).unwrap(),
+        )
+    };
+    let quick = read("Call in 2 minutes", &ctx);
+    assert_eq!(quick.clock, Some(Clock::At(t(10, 5))));
+    assert_eq!(quick.day, None);
+}
+
+#[test]
+fn an_end_long_before_the_start_is_not_a_range() {
+    assert_eq!(clock("Workshop 5pm-3pm"), None);
+    assert_eq!(title("Workshop 5pm-3pm"), "Workshop 5pm-3pm");
+    assert!(!matches!(
+        clock("Workshop 17:00 to 15:00"),
+        Some(Clock::Between(..))
+    ));
+    assert_eq!(between("Party 10pm-2am"), (t(22, 0), t(2, 0)));
+    // Exactly twelve hours still runs over midnight.
+    assert_eq!(between("Shift 9pm-9am"), (t(21, 0), t(9, 0)));
+}
