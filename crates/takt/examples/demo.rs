@@ -324,8 +324,10 @@ fn seed_history(db: &std::path::Path) {
         event["attendees"] = json!(people);
         event
     };
+    // They end where this week begins: `seed` fills that one.
+    let until = (monday - TimeDelta::days(1)).format("%Y%m%d");
     let series = |mut event: Value, rule: &str| {
-        event["recurrence"] = json!([rule]);
+        event["recurrence"] = json!([format!("{rule};UNTIL={until}T235959Z")]);
         event
     };
     // The same numbers every run.
@@ -374,9 +376,8 @@ fn seed_history(db: &std::path::Path) {
     ];
     let focus = ["Focus time", "Writing", "Code review"];
     let mut count = 0;
-    let end = monday + TimeDelta::days(7);
     let mut day = first;
-    while day < end {
+    while day < monday {
         let weekday = day.weekday().num_days_from_monday();
         // Some weeks are heavy, some light.
         let week = (day - first).num_days() / 7;
