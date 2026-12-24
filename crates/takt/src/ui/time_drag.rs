@@ -249,6 +249,12 @@ impl MainView {
         let Some(id) = self.time.selected else {
             return false;
         };
+        // A block that is not on screen is not what Delete is about.
+        if !self.model.read(cx).view().has_time_grid() {
+            self.time.selected = None;
+            self.time.confirm_delete = None;
+            return false;
+        }
         if !self.time.compare || self.selected.is_some() {
             return false;
         }

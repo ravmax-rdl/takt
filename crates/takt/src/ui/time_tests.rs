@@ -1068,3 +1068,17 @@ fn the_calendar_keeps_its_keys_when_the_timesheet_takes_the_place_of_the_tasks(
     rig.press("m", cx);
     assert_eq!(rig.shown_view(cx), ViewKind::Month);
 }
+
+#[gpui_kit::test]
+fn delete_in_the_agenda_is_about_the_event_not_a_block_selected_before(cx: &mut TestAppContext) {
+    let today = clock::now().date_naive();
+    let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
+    let entry = finished(&rig, "Lunch", at(rig.today, 9, 0), 60, cx);
+    rig.press("y", cx);
+    rig.click(format!("tracked-{}-{}", entry.id, rig.today), cx);
+    rig.press("a", cx);
+    rig.press("j", cx);
+    rig.press("delete", cx);
+    rig.press("delete", cx);
+    assert!(get(&rig, entry.id, cx).is_some(), "the entry stays");
+}

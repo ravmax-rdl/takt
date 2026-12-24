@@ -540,6 +540,11 @@ impl MainView {
         if view.has_time_grid() && !had_time_grid {
             self.scroll_pending = true;
         }
+        if !view.has_time_grid() {
+            // The tracked blocks are not on screen, and cannot stay selected.
+            self.time.selected = None;
+            self.time.confirm_delete = None;
+        }
         self.focus_view(window, cx);
         cx.notify();
     }
