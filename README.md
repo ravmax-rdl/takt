@@ -112,17 +112,19 @@ takt finds the call in the event's conference data, its Meet link, its location 
 
 `i`, or pointing at the pill, opens **today at a glance**: how many events are left, how long they take and when you are free, then each event with its time and Join button, the gaps between them, and today's tasks. When the day is over it shows tomorrow's first event. `↑` `↓` and `Enter` open a row, `o` joins it and `Esc` closes the card.
 
+![Today at a glance, dark](docs/images/up-next-dark.png)
+
 The tray icon's tooltip names the next event, and its menu starts with that event and a Join row. A reminder for an event with a call says where, and has a Join button where the system shows buttons.
 
 ### Undoing
 
-`Ctrl+Z` takes back the last change made in takt to a single event: creating, editing, moving, resizing, deleting or replying, up to 20 of them. After each change a notification offers **Undo** for 8 seconds. An edit is undone by sending the old values of the fields that were changed; if the event was changed in Google meanwhile, takt says it could not undo. Deleting an event is undone by creating it again, as a new event without guests' replies or its call; its guests are emailed only if the delete emailed them. Undoing a new event emails its guests the cancellation if they got the invitation. Deleting repeats, splitting a series and deleting an invitation someone else organised cannot be undone.
+`Ctrl+Z` takes back the last change made in takt to a single event: creating, editing, moving, resizing, deleting or replying, up to 20 of them. A plan added with `Shift+P` counts as one. After each change a notification offers **Undo** for 8 seconds. An edit is undone by sending the old values of the fields that were changed; if the event was changed in Google meanwhile, takt says it could not undo. Deleting an event is undone by creating it again, as a new event without guests' replies or its call; its guests are emailed only if the delete emailed them. Undoing a new event emails its guests the cancellation if they got the invitation. Deleting repeats, splitting a series and deleting an invitation someone else organised cannot be undone.
 
 ### Reminders and the tray
 
 takt shows your events' popup reminders as OS notifications (email reminders are Google's to send). Clicking one brings takt forward and selects the event. A reminder that came due while the computer slept is still shown if it is at most 15 minutes old; older ones are skipped.
 
-**Closing the window keeps takt running in the tray** (Windows and macOS), so reminders still arrive. Click the tray icon to reopen the window; its menu has the next event and its Join row (when there is a next event), Open takt, New event, Sync now and Quit. Quit is the only way to stop takt. On Linux there is no tray, and closing the window quits. Starting takt a second time shows the running window instead of starting another.
+**Closing the window keeps takt running in the tray** (Windows and macOS), so reminders still arrive. Click the tray icon to reopen the window; its menu has the next event and its Join row (when there is a next event), Open takt, New event, Start or Stop timer, Sync now and Quit. Quit is the only way to stop takt. On Linux there is no tray, and closing the window quits. Starting takt a second time shows the running window instead of starting another.
 
 Set what you want in `config.toml`; these are the defaults:
 
@@ -141,6 +143,8 @@ Set `TAKT_LOG=debug` for more detailed logs.
 ### Quick add
 
 `c` (or the New event button, or Ctrl+K, New event) opens a card with one line to type in. takt reads what it understands as you type and fills the pills under it; the rest is the title. The words it took are marked in the line, and a line under it says what the title will be. The event is drawn on the calendar as you type, and the view moves to its day; Esc puts the view back.
+
+![Quick add with its event drawn on the calendar, dark](docs/images/quick-add-dark.png)
 
 ```text
 Lunch with Sam tomorrow at 12:30 for 1h at Café Nero /work !10m gmeet
