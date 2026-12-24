@@ -12,7 +12,9 @@ use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::appearance::{Appearance, Mode, TextSize, ThemeSpec, WindowMaterial};
+use crate::appearance::{
+    Appearance, Mode, NAMED_HOUR_HEIGHTS, TextSize, ThemeSpec, WindowMaterial,
+};
 use crate::keys::{CloseSettings, SETTINGS_CONTEXT};
 use crate::ui::controls::{
     button, field, floating_card, ghost_button, icon, segment, segmented, small_icon_button,
@@ -532,6 +534,24 @@ impl Render for SettingsPanel {
                 }))
             }),
         );
+        let hours = segmented().children(NAMED_HOUR_HEIGHTS.map(|(name, height)| {
+            segment(
+                SharedString::from(format!("hours-{height}")),
+                name,
+                height == settings.hour_height,
+                cx,
+            )
+            .on_click(cx.listener(move |_, _, _, cx| {
+                look::update(cx, |look| look.hour_height = height);
+                cx.notify();
+            }))
+        }));
+        let calendar = section("Calendar").child(row(
+            "Hour height",
+            Some("In the day and week views. Ctrl with plus, minus or the wheel sets it finer."),
+            hours,
+            cx,
+        ));
         let heading = |text: &'static str| div().caption().text_color(t.text_tertiary).child(text);
         let light_cards = self.theme_cards(&settings, false, cx).into_any_element();
         let dark_cards = self.theme_cards(&settings, true, cx).into_any_element();
@@ -643,6 +663,7 @@ impl Render for SettingsPanel {
                             .py_4()
                             .gap_6()
                             .child(themes)
+                            .child(calendar)
                             .child(window_section)
                             .child(text)
                             .children(file),

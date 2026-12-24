@@ -91,6 +91,8 @@ pub struct EventFields {
     pub location: Option<String>,
     pub color_id: Option<String>,
     pub event_type: Option<String>,
+    /// `transparent` marks the time as free: the event does not block it.
+    pub transparency: Option<String>,
     pub start: Option<EventDateTime>,
     pub end: Option<EventDateTime>,
     #[serde(default)]
@@ -103,6 +105,16 @@ pub struct EventFields {
 }
 
 impl EventFields {
+    /// Whether the event leaves the time free ("show as available").
+    pub fn is_free(&self) -> bool {
+        self.transparency.as_deref() == Some("transparent")
+    }
+
+    /// How many attendees there are besides the signed-in user.
+    pub fn guests(&self) -> u32 {
+        self.attendees.iter().filter(|a| !a.is_self).count() as u32
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.status.as_deref() == Some("cancelled")
     }

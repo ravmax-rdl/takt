@@ -1,7 +1,7 @@
 //! The editing features driven through a headless window: keys, typing,
 //! clicks and drags in, the write sent to sync out.
 
-use chrono::{NaiveDate, TimeDelta, Utc};
+use chrono::{NaiveDate, TimeDelta};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, Point, SharedString, TestAppContext,
@@ -13,6 +13,7 @@ use takt_store::When;
 use takt_sync::{Command, InstanceOf, SyncEvent, WriteError, WriteOp, WriteOutcome, WriteRequest};
 
 use crate::agenda::RowKey;
+use crate::clock;
 use crate::config::ViewSettings;
 use crate::ui::editing::Preview;
 use crate::ui::editor::EventEditor;
@@ -54,9 +55,21 @@ impl Rig {
     /// Opens `view` in UTC over a writable calendar "cal", a read-only
     /// "feed", and `events` in "cal". The time grid is scrolled to 11:00.
     pub(super) fn open(view: ViewKind, events: &[Value], cx: &mut TestAppContext) -> Rig {
+        Rig::open_with(view, events, |_| {}, cx)
+    }
+
+    /// [`Rig::open`], with `before` given the cache's path once it holds the
+    /// events and before the window opens: for what else must already be
+    /// there.
+    pub(super) fn open_with(
+        view: ViewKind,
+        events: &[Value],
+        before: impl FnOnce(&std::path::Path),
+        cx: &mut TestAppContext,
+    ) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("takt.sqlite3");
-        let today = Utc::now().date_naive();
+        let today = clock::now().date_naive();
         {
             let mut store = takt_store::Store::open(&db).unwrap();
             store.upsert_account("acc", "me@example.com").unwrap();
@@ -74,6 +87,7 @@ impl Rig {
             let items: Vec<_> = events.iter().cloned().map(item).collect();
             store.apply_events_page("acc", "cal", &items, None).unwrap();
         }
+        before(&db);
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::ui::look::init(None, cx);
@@ -120,7 +134,7 @@ impl Rig {
         let main = rig.view.clone();
         cx.update_window(rig.window, |_, window, cx| {
             let scroll = main.read(cx).grid_scroll.clone();
-            scroll.set_offset(point(px(0.), px(-11. * crate::ui::time_grid::HOUR_HEIGHT)));
+            scroll.set_offset(point(px(0.), px(-11. * 52.)));
             window.refresh();
             window.render_frame(cx);
         })
@@ -228,6 +242,11 @@ impl Rig {
         }
     }
 
+    /// The next command sent to sync, whatever it is.
+    pub(super) fn next_command(&self) -> Command {
+        self.commands.try_recv().expect("a command was sent")
+    }
+
     pub(super) fn no_write(&self) {
         assert!(self.commands.try_recv().is_err(), "nothing is sent");
     }
@@ -291,10 +310,10 @@ pub(super) fn patch_of(request: &WriteRequest) -> (&str, Option<&str>, &Value) {
 // ---- The editor ----
 
 #[gpui_kit::test]
-fn c_opens_a_new_event_and_typing_does_not_trigger_view_keys(cx: &mut TestAppContext) {
+fn shift_c_opens_a_new_event_and_typing_does_not_trigger_view_keys(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
-    rig.press("c", cx);
-    let editor = rig.editor(cx).expect("c opens the editor");
+    rig.press("shift-c", cx);
+    let editor = rig.editor(cx).expect("Shift+C opens the editor");
     assert!(cx.read(|cx| editor.read(cx).is_new()));
 
     // d, w, m, a, t, c and e are all keys of the main view.
@@ -335,7 +354,7 @@ fn c_opens_a_new_event_and_typing_does_not_trigger_view_keys(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn e_edits_the_selected_event_and_sends_only_what_changed(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.press("tab", cx);
     assert_eq!(rig.selected(cx).as_deref(), Some("lunch"));
@@ -365,7 +384,7 @@ fn e_edits_the_selected_event_and_sends_only_what_changed(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn saving_an_untouched_event_sends_nothing(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     assert!(rig.editor(cx).is_some(), "a double click opens the editor");
@@ -376,7 +395,7 @@ fn saving_an_untouched_event_sends_nothing(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn moving_the_start_moves_the_end_and_times_are_sent_in_utc(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -401,7 +420,7 @@ fn moving_the_start_moves_the_end_and_times_are_sent_in_utc(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn a_time_takt_cannot_read_is_named_and_nothing_is_sent(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -422,7 +441,7 @@ fn a_time_takt_cannot_read_is_named_and_nothing_is_sent(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn escape_closes_a_clean_editor_and_asks_before_dropping_changes(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     rig.press("escape", cx);
@@ -439,21 +458,21 @@ fn escape_closes_a_clean_editor_and_asks_before_dropping_changes(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn a_second_edit_waits_for_the_first(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let first = rig.editor(cx).unwrap();
     rig.set(cx, |e| e.title.clone(), "Changed");
     // Back in the grid, with the editor still open.
     rig.click(rig.block("lunch"), cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     assert_eq!(rig.editor(cx), Some(first), "the typed changes are kept");
     assert!(rig.notice(cx).unwrap().contains("Save or cancel"));
 }
 
 #[gpui_kit::test]
 fn guests_reply_meet_and_reminders_are_sent_as_typed(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -506,7 +525,7 @@ fn guests_reply_meet_and_reminders_are_sent_as_typed(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn unticking_the_email_box_saves_quietly(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[with_guests(lunch(today), true)], cx);
     rig.double_click(rig.block("lunch"), cx);
     rig.set(cx, |e| e.title.clone(), "Late lunch");
@@ -517,7 +536,7 @@ fn unticking_the_email_box_saves_quietly(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_refused_write_keeps_the_editor_open_with_googles_reason(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -538,7 +557,7 @@ fn a_refused_write_keeps_the_editor_open_with_googles_reason(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn a_conflict_keeps_the_typed_values_and_the_next_save_goes_over_googles(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     let editor = rig.editor(cx).unwrap();
@@ -576,7 +595,7 @@ fn a_conflict_keeps_the_typed_values_and_the_next_save_goes_over_googles(cx: &mu
 
 #[gpui_kit::test]
 fn an_event_deleted_elsewhere_closes_the_editor(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.double_click(rig.block("lunch"), cx);
     rig.set(cx, |e| e.title.clone(), "Late lunch");
@@ -589,7 +608,7 @@ fn an_event_deleted_elsewhere_closes_the_editor(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn an_occurrence_is_edited_and_deleted_on_its_own(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let mut series = lunch(today);
     series["id"] = "weekly".into();
     series["recurrence"] = json!(["RRULE:FREQ=DAILY"]);
@@ -639,7 +658,7 @@ fn an_occurrence_is_edited_and_deleted_on_its_own(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn delete_asks_first(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.press("tab", cx);
     rig.press("delete", cx);
@@ -658,7 +677,7 @@ fn delete_asks_first(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn deleting_an_event_with_guests_offers_to_email_them(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[with_guests(lunch(today), true)], cx);
     rig.click(rig.block("lunch"), cx);
     rig.click("detail-delete", cx);
@@ -676,7 +695,7 @@ fn deleting_an_event_with_guests_offers_to_email_them(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_reply_changes_only_the_accounts_own_status(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let invitation = with_guests(lunch(today), false);
     let rig = Rig::open(ViewKind::Week, &[invitation], cx);
     rig.click(rig.block("lunch"), cx);
@@ -696,7 +715,7 @@ fn a_reply_changes_only_the_accounts_own_status(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_read_only_calendars_events_cannot_be_changed(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[], cx);
     takt_store::Store::open(&rig.db)
         .unwrap()
@@ -723,7 +742,7 @@ fn a_read_only_calendars_events_cannot_be_changed(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn dragging_a_block_moves_the_event_and_shows_it_there_until_saved(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     // From the middle of 12:00–13:00 to the middle of the 14:00 hour.
     rig.drag(rig.block("lunch"), rig.slot(14), cx);
@@ -759,7 +778,7 @@ fn dragging_a_block_moves_the_event_and_shows_it_there_until_saved(cx: &mut Test
 
 #[gpui_kit::test]
 fn a_failed_move_puts_the_event_back_and_says_why(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.drag(rig.block("lunch"), rig.slot(14), cx);
     let request = rig.write();
@@ -774,7 +793,7 @@ fn a_failed_move_puts_the_event_back_and_says_why(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn dragging_a_blocks_bottom_edge_changes_only_its_end(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
     rig.drag(format!("resize-acc-cal-lunch-{today}"), rig.slot(15), cx);
     let request = rig.write();
@@ -789,7 +808,7 @@ fn dragging_a_blocks_bottom_edge_changes_only_its_end(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn moving_an_event_with_guests_asks_about_the_email(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let rig = Rig::open(ViewKind::Week, &[with_guests(lunch(today), true)], cx);
     rig.drag(rig.block("lunch"), rig.slot(14), cx);
     rig.no_write();
@@ -841,7 +860,7 @@ fn a_double_click_on_empty_grid_starts_an_hour_long_event(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn in_the_month_a_bar_is_dragged_to_another_day(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let holiday = json!({
         "id": "holiday", "etag": "\"1\"", "summary": "Holiday",
         "start": {"date": today.to_string()},
@@ -879,7 +898,7 @@ fn in_the_month_a_bar_is_dragged_to_another_day(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn in_the_month_c_and_a_double_click_start_all_day_events(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Month, &[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     let editor = rig.editor(cx).unwrap();
     assert!(cx.read(|cx| editor.read(cx).all_day));
     rig.press("escape", cx);
@@ -898,4 +917,85 @@ fn in_the_month_c_and_a_double_click_start_all_day_events(cx: &mut TestAppContex
             crate::entry::format_date(first)
         );
     });
+}
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_close_a_newer_editor(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("shift-c", cx);
+    rig.set(cx, |e| e.title.clone(), "First");
+    rig.press("enter", cx);
+    let first = rig.write();
+    // The answer is slow; the editor is discarded and another one opened.
+    rig.click("editor-cancel", cx);
+    rig.click("ok", cx);
+    assert!(rig.editor(cx).is_none());
+    rig.press("shift-c", cx);
+    let second = rig.editor(cx).expect("shift-c opens a new editor");
+    rig.set(cx, |e| e.title.clone(), "Second");
+
+    let mut created = lunch(rig.today);
+    created["id"] = "new01".into();
+    rig.accept(first.id, created, cx);
+    assert_eq!(rig.editor(cx), Some(second), "the second editor stays");
+}
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_end_the_drag_of_another_event(cx: &mut TestAppContext) {
+    let today = clock::now().date_naive();
+    let mut tea = lunch(today);
+    tea["id"] = "tea".into();
+    tea["summary"] = "Tea".into();
+    tea["start"]["dateTime"] = format!("{today}T16:00:00Z").into();
+    tea["end"]["dateTime"] = format!("{today}T17:00:00Z").into();
+    let rig = Rig::open(ViewKind::Week, &[lunch(today), tea], cx);
+    rig.drag(rig.block("lunch"), rig.slot(14), cx);
+    let request = rig.write();
+
+    // While the first move waits, the pointer goes down on the second event
+    // and moves.
+    let view = rig.view.clone();
+    rig.act(cx, |window, cx| {
+        view.update(cx, |view, cx| {
+            let event = view
+                .find_event(
+                    &crate::agenda::RowKey::Event {
+                        account_id: "acc".into(),
+                        calendar_id: "cal".into(),
+                        event_id: "tea".into(),
+                        instance_id: "tea".into(),
+                    },
+                    cx,
+                )
+                .unwrap();
+            let area = view.time_area.get().unwrap();
+            let at = |hour: f32| point(area.origin.x + px(5.), area.origin.y + px(hour * 52.));
+            view.press(
+                Some(event),
+                crate::ui::editing::DragMode::Move,
+                at(16.5),
+                1,
+                window,
+                cx,
+            );
+            view.drag_to(at(18.5), true, cx);
+        })
+    });
+    let held = |cx: &mut TestAppContext| {
+        cx.read(|cx| {
+            rig.view
+                .read(cx)
+                .drag
+                .as_ref()
+                .is_some_and(|drag| drag.moved && !drag.settling)
+        })
+    };
+    assert!(held(cx), "the second drag is under way");
+
+    let mut moved = lunch(today);
+    moved["etag"] = "\"2\"".into();
+    moved["start"]["dateTime"] = format!("{today}T14:00:00Z").into();
+    moved["end"]["dateTime"] = format!("{today}T15:00:00Z").into();
+    rig.accept(request.id, moved, cx);
+    assert!(held(cx), "the first move's answer leaves it alone");
 }

@@ -71,7 +71,11 @@ impl TimeSpan {
     }
 
     pub fn overlaps(&self, start: DateTime<Utc>, end: DateTime<Utc>) -> bool {
-        self.start < end && self.end.is_none_or(|e| e > start)
+        // A zero-length span counts when it sits inside, as for `Range::overlaps`.
+        self.start < end
+            && self
+                .end
+                .is_none_or(|e| e > start || (e == self.start && e >= start))
     }
 }
 
@@ -146,7 +150,13 @@ pub struct Occurrence {
     pub location: Option<String>,
     pub color_id: Option<String>,
     pub self_response: Option<String>,
+    /// Attendees besides the signed-in user: more than none makes a meeting.
+    pub guests: u32,
     pub recurrence_error: bool,
+    /// Marked "free" (`transparency: transparent`): it does not block time.
+    pub free: bool,
+    /// An out-of-office event, which blocks even when it is all day.
+    pub out_of_office: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

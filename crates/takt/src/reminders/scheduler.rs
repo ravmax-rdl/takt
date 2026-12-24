@@ -6,6 +6,8 @@ use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use takt_store::{ReminderSource, When, display_instant};
 
+use crate::calls::Call;
+
 use super::ledger::Ledger;
 use super::popups::popup_minutes;
 
@@ -43,6 +45,8 @@ pub struct Reminder {
     pub title: Option<String>,
     pub location: Option<String>,
     pub event: EventRef,
+    /// The event's video call, found by the service from the event's JSON.
+    pub call: Option<Call>,
 }
 
 /// Every reminder the sources give rise to, soonest first.
@@ -83,6 +87,7 @@ pub fn plan(sources: &[ReminderSource], tz: Tz) -> Vec<Reminder> {
                 start_date: start.with_timezone(&tz).date_naive(),
                 title: occurrence.summary.clone(),
                 location: occurrence.location.clone(),
+                call: None,
                 event: EventRef {
                     account_id: occurrence.account_id.clone(),
                     calendar_id: occurrence.calendar_id.clone(),
@@ -129,10 +134,9 @@ impl Scheduler {
             if reminder.fire_at > now {
                 break; // sorted by fire_at
             }
-            if now - reminder.fire_at > self.grace
-                || reminder.end <= now
-                || self.ledger.contains(&reminder.key)
-            {
+            // An event with no length is never over; only the grace period ends it.
+            let over = reminder.end > reminder.start && reminder.end <= now;
+            if now - reminder.fire_at > self.grace || over || self.ledger.contains(&reminder.key) {
                 continue;
             }
             due.push(reminder.clone());
@@ -378,6 +382,18 @@ mod tests {
         );
         let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
         assert!(scheduler.take_due(utc(23, 10, 10)).is_empty());
+    }
+
+    #[test]
+    fn an_event_with_no_length_still_gets_its_reminder_at_the_start() {
+        let mut store = store();
+        put(
+            &mut store,
+            "a",
+            vec![timed("point", (23, 10, 0), 0, overrides(&[0]))],
+        );
+        let mut scheduler = scheduler(plan_of(&store, Tz::UTC));
+        assert_eq!(scheduler.take_due(utc(23, 10, 0)).len(), 1);
     }
 
     #[test]

@@ -42,7 +42,8 @@ impl ThemeSpec {
 /// The themes takt comes with. The first of each kind is the default.
 pub fn built_in_themes() -> Vec<ThemeSpec> {
     vec![
-        ThemeSpec::new("takt Dark", 0x0d0d0f, 0x5e6ad2),
+        ThemeSpec::new("takt Dark", 0x1b1b1d, 0x5e6ad2),
+        ThemeSpec::new("Black", 0x0d0d0f, 0x5e6ad2),
         ThemeSpec::new("Midnight", 0x0b1020, 0x6c8cff),
         ThemeSpec::new("Graphite", 0x1a1a1c, 0xa1a1aa),
         ThemeSpec::new("Nord", 0x2a303c, 0x88c0d0),
@@ -125,6 +126,17 @@ impl TextSize {
 pub const DEFAULT_FONT: &str = "Inter";
 pub const DEFAULT_MONO_FONT: &str = "Geist Mono";
 
+pub const DEFAULT_HOUR_HEIGHT: u32 = 52;
+/// The heights offered in the settings, by name.
+pub const NAMED_HOUR_HEIGHTS: [(&str, u32); 3] = [
+    ("Compact", 36),
+    ("Default", DEFAULT_HOUR_HEIGHT),
+    ("Tall", 80),
+];
+/// The heights zooming steps through. At the lowest a whole day fits a small
+/// window; at the highest five minutes can be told apart.
+const HOUR_HEIGHTS: [u32; 8] = [28, 36, 44, DEFAULT_HOUR_HEIGHT, 64, 80, 104, 140];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Appearance {
     pub mode: Mode,
@@ -138,6 +150,8 @@ pub struct Appearance {
     pub text_size: TextSize,
     /// The sidebar is shown.
     pub sidebar: bool,
+    /// Height of an hour in the day and week views, in pixels.
+    pub hour_height: u32,
     /// The user's own themes.
     pub themes: Vec<ThemeSpec>,
 }
@@ -153,6 +167,7 @@ impl Default for Appearance {
             mono_font: DEFAULT_MONO_FONT.into(),
             text_size: TextSize::Default,
             sidebar: true,
+            hour_height: DEFAULT_HOUR_HEIGHT,
             themes: Vec::new(),
         }
     }
@@ -183,6 +198,16 @@ impl Appearance {
                     .find(|theme| theme.is_dark() == dark)
                     .expect("there is a built-in theme of each kind")
             })
+    }
+
+    /// Makes the hours one step taller or shorter.
+    pub fn zoom(&mut self, taller: bool) {
+        let next = if taller {
+            HOUR_HEIGHTS.into_iter().find(|h| *h > self.hour_height)
+        } else {
+            HOUR_HEIGHTS.into_iter().rfind(|h| *h < self.hour_height)
+        };
+        self.hour_height = next.unwrap_or(self.hour_height);
     }
 
     pub fn set_theme(&mut self, dark: bool, name: &str) {
@@ -283,6 +308,7 @@ impl Appearance {
             ("mono_font", quoted(&self.mono_font)),
             ("text_size", quoted(self.text_size.key())),
             ("sidebar", self.sidebar.to_string()),
+            ("hour_height", self.hour_height.to_string()),
         ] {
             let _ = writeln!(out, "{key} = {value}");
         }
@@ -352,6 +378,13 @@ pub fn parse(text: &str) -> Loaded {
             "sidebar" => value
                 .as_bool()
                 .map(|shown| settings.sidebar = shown)
+                .is_some(),
+            "hour_height" => value
+                .as_integer()
+                .map(|height| {
+                    let (low, high) = (HOUR_HEIGHTS[0], HOUR_HEIGHTS[HOUR_HEIGHTS.len() - 1]);
+                    settings.hour_height = height.clamp(low.into(), high.into()) as u32;
+                })
                 .is_some(),
             "theme" => value.as_array().is_some_and(|themes| {
                 settings.themes = themes.iter().filter_map(read_theme).collect();
@@ -432,6 +465,25 @@ mod tests {
     }
 
     #[test]
+    fn zooming_steps_and_stops_at_the_ends() {
+        let mut settings = Appearance::default();
+        settings.zoom(true);
+        assert_eq!(settings.hour_height, 64);
+        for _ in 0..20 {
+            settings.zoom(true);
+        }
+        assert_eq!(settings.hour_height, 140);
+        for _ in 0..20 {
+            settings.zoom(false);
+        }
+        assert_eq!(settings.hour_height, 28);
+        // A height typed into the file is kept, within reason.
+        assert_eq!(parse("hour_height = 50").settings.hour_height, 50);
+        assert_eq!(parse("hour_height = 9000").settings.hour_height, 140);
+        assert_eq!(parse("hour_height = -3").settings.hour_height, 28);
+    }
+
+    #[test]
     fn settings_round_trip() {
         let settings = Appearance {
             mode: Mode::Dark,
@@ -442,6 +494,7 @@ mod tests {
             mono_font: "Consolas".into(),
             text_size: TextSize::Large,
             sidebar: false,
+            hour_height: 80,
             themes: vec![own("Say \"Plum\"", 0x17131c), own("Snow", 0xffffff)],
         };
         let loaded = parse(&settings.to_toml());

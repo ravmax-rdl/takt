@@ -49,7 +49,9 @@ impl Pane {
                     // A drag moves on every pointer event and shows only in
                     // the calendar. Its end notifies again.
                     let drag = main.read(cx).drag.as_ref();
-                    let dragging = drag.is_some_and(|drag| drag.moved && !drag.settling);
+                    let dragging = drag.is_some_and(|drag| drag.moved && !drag.settling)
+                        || main.read(cx).dragging_entry()
+                        || main.read(cx).pointer_is_dragging();
                     let follows = matches!(pane.kind, PaneKind::Calendar | PaneKind::DayHeads);
                     if follows || !dragging {
                         cx.notify();
@@ -83,7 +85,7 @@ impl Render for Pane {
             PaneKind::Sidebar => sidebar::render(main.read(cx), &self.main, cx),
             PaneKind::Calendar => main.update(cx, |main, cx| main.render_calendar(window, cx)),
             PaneKind::DayHeads => main.read(cx).render_day_heads(&self.main, window, cx),
-            PaneKind::Detail => detail_panel::render(main.read(cx), &self.main, cx),
+            PaneKind::Detail => detail_panel::render(main.read(cx), &self.main, window, cx),
         }
     }
 }

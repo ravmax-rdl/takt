@@ -9,8 +9,11 @@ use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
-use gpui_kit::{App, SystemNotification, Task};
+use gpui_kit::{App, SystemNotification, SystemNotificationAction, Task};
 use takt_store::{Range, Store};
+
+use crate::calls::{Call, find_call};
+use crate::clock;
 
 use super::Ledger;
 use super::scheduler::{EventRef, Reminder, Scheduler, plan};
@@ -30,7 +33,12 @@ pub struct Reveal {
     pub event: EventRef,
     /// The local day the event starts on.
     pub date: NaiveDate,
+    /// Where its call is, if it has one.
+    pub call: Option<Call>,
 }
+
+/// The id of the notification's button that joins the call.
+const JOIN_ACTION: &str = "join";
 
 /// Called when the user clicks a reminder.
 pub type ClickHandler = Box<dyn Fn(Reveal, &mut App)>;
@@ -87,10 +95,25 @@ fn compute_plan(db_file: &Path, now: DateTime<Utc>, tz: Tz, grace: TimeDelta) ->
             use_24h.insert(account.clone(), flag);
         }
     }
-    Some(Planned {
-        reminders: plan(&sources, tz),
-        use_24h,
-    })
+    let mut reminders = plan(&sources, tz);
+    // Which of the events have a call is in their JSON, read once for each.
+    let mut calls: HashMap<(String, String, String), Option<Call>> = HashMap::new();
+    for reminder in &mut reminders {
+        let event = &reminder.event;
+        let id = (
+            event.account_id.clone(),
+            event.calendar_id.clone(),
+            event.event_id.clone(),
+        );
+        reminder.call = calls
+            .entry(id)
+            .or_insert_with_key(|(account, calendar, event)| {
+                let raw = store.event_raw(account, calendar, event).ok().flatten();
+                raw.as_ref().and_then(find_call)
+            })
+            .clone();
+    }
+    Some(Planned { reminders, use_24h })
 }
 
 /// Starts the loop. It lives as long as the returned task.
@@ -107,9 +130,16 @@ pub fn start(cx: &mut App, options: ServiceOptions) -> Task<()> {
     let clicks = shown.clone();
     cx.on_system_notification_response(move |response, cx| {
         let reveal = clicks.borrow().get(response.tag.as_ref()).cloned();
-        if let Some(reveal) = reveal {
-            on_click(reveal, cx);
+        let Some(reveal) = reveal else { return };
+        // The "Join" button goes straight to the call; a click on the
+        // notification shows the event.
+        if response.action_id.as_deref() == Some(JOIN_ACTION)
+            && let Some(call) = &reveal.call
+        {
+            cx.open_url(&call.url);
+            return;
         }
+        on_click(reveal, cx);
     });
 
     cx.spawn(async move |cx| {
@@ -120,7 +150,7 @@ pub fn start(cx: &mut App, options: ServiceOptions) -> Task<()> {
         let mut last_version: Option<i64> = None;
         let mut last_plan: Option<DateTime<Utc>> = None;
         loop {
-            let now = Utc::now();
+            let now = clock::now();
             if watcher.is_none() {
                 watcher = Store::open_read_only(&db_file).ok();
             }
@@ -143,7 +173,7 @@ pub fn start(cx: &mut App, options: ServiceOptions) -> Task<()> {
                 }
             }
 
-            let due = scheduler.take_due(Utc::now());
+            let due = scheduler.take_due(clock::now());
             if !due.is_empty() {
                 // Remember before showing: a crash in between loses a
                 // notification rather than repeating it forever.
@@ -176,21 +206,31 @@ fn show(
     shown: &RefCell<HashMap<String, Reveal>>,
     cx: &mut App,
 ) {
-    let text = toast_text(reminder, Utc::now(), tz, use_24h);
+    let text = toast_text(reminder, clock::now(), tz, use_24h);
     let tag = reminder.key.clone();
     shown.borrow_mut().insert(
         tag.clone(),
         Reveal {
             event: reminder.event.clone(),
             date: reminder.start_date,
+            call: reminder.call.clone(),
         },
     );
     tracing::info!(title = %text.title, "showing a reminder");
+    // Where the system can draw buttons, an event with a call gets "Join".
+    let actions = reminder
+        .call
+        .iter()
+        .map(|_| SystemNotificationAction {
+            id: JOIN_ACTION.into(),
+            label: "Join".into(),
+        })
+        .collect();
     cx.show_system_notification(SystemNotification {
         tag: tag.into(),
         title: text.title.into(),
         body: text.body.into(),
-        actions: Vec::new(),
+        actions,
     });
 }
 
@@ -213,6 +253,7 @@ pub fn show_test_notification(now: DateTime<Utc>, cx: &mut App) {
             event_id: String::new(),
             instance_id: String::new(),
         },
+        call: None,
     };
     let text = toast_text(&reminder, now, crate::display_zone(), true);
     cx.show_system_notification(SystemNotification {
@@ -230,6 +271,61 @@ mod tests {
     use takt_google::model::{CalendarListEntry, EventFields, Item};
 
     use super::*;
+
+    #[test]
+    fn a_reminder_knows_the_call_of_its_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("takt.sqlite3");
+        let mut store = Store::open(&db).unwrap();
+        store.upsert_account("a", "a@x.test").unwrap();
+        let calendar: Item<CalendarListEntry> =
+            Item::from_value(json!({"id": "cal", "selected": true})).unwrap();
+        store
+            .apply_calendar_list_page("a", &[calendar], None)
+            .unwrap();
+        let event = |id: &str, extra: serde_json::Value| -> Item<EventFields> {
+            let mut raw = json!({
+                "id": id, "summary": id,
+                "start": {"dateTime": "2026-12-23T10:00:00Z"},
+                "end": {"dateTime": "2026-12-23T11:00:00Z"},
+                "reminders": {"useDefault": false, "overrides": [{"method": "popup", "minutes": 10}]}
+            });
+            raw.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            Item::from_value(raw).unwrap()
+        };
+        store
+            .apply_events_page(
+                "a",
+                "cal",
+                &[
+                    event(
+                        "meet",
+                        json!({"hangoutLink": "https://meet.google.com/abc-defg-hij"}),
+                    ),
+                    event("zoom", json!({"location": "https://zoom.us/j/123456789"})),
+                    event("none", json!({"location": "Room 3"})),
+                ],
+                None,
+            )
+            .unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 12, 23, 9, 0, 0).unwrap();
+        let planned = compute_plan(&db, now, Tz::UTC, TimeDelta::minutes(15)).unwrap();
+        let call = |title: &str| {
+            planned
+                .reminders
+                .iter()
+                .find(|r| r.title.as_deref() == Some(title))
+                .unwrap()
+                .call
+                .as_ref()
+                .map(|call| call.service.name())
+        };
+        assert_eq!(call("meet"), Some("Google Meet"));
+        assert_eq!(call("zoom"), Some("Zoom"));
+        assert_eq!(call("none"), None);
+    }
 
     #[test]
     fn the_plan_is_read_from_the_cache_file_with_each_accounts_clock() {

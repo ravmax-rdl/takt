@@ -63,10 +63,15 @@ pub fn find_events(
 /// Whether every word of `query` begins a word of `text`, ignoring case.
 pub fn matches_words(query: &str, text: &str) -> bool {
     let text = text.to_lowercase();
-    query.to_lowercase().split_whitespace().all(|typed| {
-        text.split(|c: char| !c.is_alphanumeric())
-            .any(|word| word.starts_with(typed))
-    })
+    // The query is cut into words the way the text is, so "to-do" finds "To-do".
+    query
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|typed| !typed.is_empty())
+        .all(|typed| {
+            text.split(|c: char| !c.is_alphanumeric())
+                .any(|word| word.starts_with(typed))
+        })
 }
 
 #[cfg(test)]
@@ -80,6 +85,9 @@ mod tests {
         assert!(matches_words("ROSÉ", "Theme: Rosé"));
         assert!(!matches_words("vent", "New event"));
         assert!(!matches_words("new task", "New event"));
+        // Punctuation in what was typed does not hide a match.
+        assert!(matches_words("to-do", "New to-do"));
+        assert!(matches_words("new, ev", "New event"));
     }
 
     #[test]

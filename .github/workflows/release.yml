@@ -42,7 +42,11 @@ jobs:
         run: |
           name="takt-${{ matrix.name }}"
           mkdir "$name"
-          cp README.md "$name/"
+          cp README.md CHANGELOG.md "$name/"
+          # The fonts inside takt ask for their licence to come along.
+          mkdir "$name/licenses"
+          cp crates/takt/assets/fonts/OFL.txt "$name/licenses/Geist-LICENSE.txt"
+          cp crates/takt/assets/fonts/Inter-LICENSE.txt "$name/licenses/"
           if [ "$RUNNER_OS" = Windows ]; then
             cp target/release/takt.exe "$name/"
             7z a "$name.zip" "$name"

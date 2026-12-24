@@ -2,24 +2,39 @@
 
 pub mod agenda;
 pub mod appearance;
+pub mod calls;
+pub mod clock;
 pub mod config;
 pub mod detail;
 pub mod draft;
 pub mod entry;
+pub mod free;
 pub mod grid;
+pub mod habits;
+pub mod idle;
+pub mod insights;
+pub mod insights_read;
 pub mod keys;
 pub mod layout;
 pub mod logging;
 pub mod model;
+pub mod next_up;
+pub mod plan;
+pub mod quick;
+pub mod quick_plan;
 pub mod reminders;
 pub mod rule;
 pub mod search;
 pub mod series;
+pub mod share;
 pub mod shell;
 pub mod single_instance;
 pub mod tasks;
+pub mod time_demo;
+pub mod tracked;
 pub mod tray;
 pub mod ui;
+pub mod undo;
 pub mod view;
 
 use gpui_kit::component::TitleBar;
@@ -39,6 +54,7 @@ pub fn run() {
     let _log_guard = logging::init(&paths.log_dir);
     let config = config::load(&paths.config_file);
     let reminder_settings = config::load_reminder_settings(&paths.config_file);
+    let time_settings = config::load_time_settings(&paths.config_file);
     // A second takt would start a second sync on the same cache: ask the
     // running one to show its window instead.
     let show_requests = match single_instance::acquire(&single_instance::name_for_user()) {
@@ -66,7 +82,9 @@ pub fn run() {
             Some(paths.config_file.with_file_name("appearance.toml")),
             cx,
         );
+        ui::planner::init(config::load_plan_settings(&paths.config_file), cx);
         keys::bind(cx);
+        cx.set_global(time_settings);
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
             window_min_size: Some(ui::MIN_WINDOW_SIZE),

@@ -94,12 +94,19 @@ pub fn acquire(name: &str) -> Instance {
 fn serve(listener: LocalSocketListener, shows: &Sender<()>) {
     for connection in listener.incoming() {
         let Ok(connection) = connection else { continue };
-        let mut line = String::new();
-        // At most 16 bytes: the only valid message is "show\n".
-        let mut reader = BufReader::new(connection).take(16);
-        if reader.read_line(&mut line).is_ok() && line.trim() == SHOW {
-            let _ = shows.try_send(());
-        }
+        // A client that connects and says nothing must not keep the next
+        // launch waiting, so each one is read on its own thread.
+        let shows = shows.clone();
+        let _ = std::thread::Builder::new()
+            .name("takt-single-instance-client".into())
+            .spawn(move || {
+                let mut line = String::new();
+                // At most 16 bytes: the only valid message is "show\n".
+                let mut reader = BufReader::new(connection).take(16);
+                if reader.read_line(&mut line).is_ok() && line.trim() == SHOW {
+                    let _ = shows.try_send(());
+                }
+            });
     }
 }
 
@@ -127,6 +134,26 @@ mod tests {
         };
         assert!(shows.try_recv().is_err());
         assert!(matches!(acquire(&name), Instance::Existing));
+        assert!(matches!(acquire(&name), Instance::Existing));
+        let received = (0..100).any(|_| {
+            if shows.try_recv().is_ok() {
+                true
+            } else {
+                std::thread::sleep(Duration::from_millis(20));
+                false
+            }
+        });
+        assert!(received, "the primary instance heard the second launch");
+    }
+
+    #[test]
+    fn a_connection_that_says_nothing_does_not_block_the_next_launch() {
+        let name = unique_name();
+        let Instance::Primary(shows) = acquire(&name) else {
+            panic!("the first launch must become the primary instance");
+        };
+        // Connects and then neither writes nor closes.
+        let _stuck = connect(&name).unwrap();
         assert!(matches!(acquire(&name), Instance::Existing));
         let received = (0..100).any(|_| {
             if shows.try_recv().is_ok() {

@@ -12,19 +12,23 @@ use gpui_kit::*;
 use crate::entry::format_time;
 use crate::grid::{DAY_MINUTES, GridDay, TimeGrid, TimedBlock};
 use crate::ui::editing::{Drag, DragMode, EventRef, Preview};
+use crate::ui::event_menu::Slot;
 use crate::ui::glass;
 use crate::ui::grid_common::{
-    BAR_HEIGHT, GridState, bar_element, bar_glow, chip_id, date_id, record_area, select_on_click,
-    title_text,
+    BAR_HEIGHT, GridState, bar_element, bar_glow, chip_id, date_id, menu_on_press, record_area,
+    select_on_click, title_text,
 };
 use crate::ui::task_chips::{self, TaskDays};
 use crate::ui::theme::{RADIUS_LG, RADIUS_SM, TextStyles as _, Tokens, tokens};
+use crate::ui::time_lane;
 
 /// Height of the strip at a block's bottom edge that resizes it.
 const RESIZE_HANDLE: f32 = 6.;
 
-/// Height of one hour.
-pub const HOUR_HEIGHT: f32 = 52.;
+/// The hour height the thresholds for an event's lines of text are for.
+const USUAL_HOUR: f32 = 52.;
+/// An event is drawn at least this tall, so its title can be read.
+const MIN_BLOCK: f32 = 13.;
 /// Width of one column of hour labels.
 const GUTTER_WIDTH: f32 = 56.;
 /// Height of the row of weekdays and day numbers.
@@ -36,8 +40,9 @@ const STACK_INDENT: f32 = 12.;
 /// Deeper stacks than this stop moving in, so the top one keeps some width.
 const MAX_INDENTS: usize = 5;
 
-fn y_of(minutes: u32) -> f32 {
-    minutes as f32 / 60. * HOUR_HEIGHT
+/// Where a minute of the day is, with hours `hour` pixels tall.
+fn y_of(minutes: u32, hour: f32) -> f32 {
+    minutes as f32 / 60. * hour
 }
 
 /// The days shown, one to a column.
@@ -53,9 +58,14 @@ fn lanes_height(grid: &TimeGrid) -> f32 {
 
 /// Height of [`day_heads`]. It is drawn as a cached view, which cannot be
 /// measured.
-pub fn day_heads_height(grid: &TimeGrid, tasks: &TaskDays) -> f32 {
+pub fn day_heads_height(grid: &TimeGrid, tasks: &TaskDays, compare: bool) -> f32 {
     let line = 1.;
     HEADER_HEIGHT
+        + if compare {
+            time_lane::CAPTIONS_HEIGHT
+        } else {
+            0.
+        }
         + lanes_height(grid).min(STRIP_LANES * BAR_HEIGHT + 4.)
         + task_chips::strip_height(tasks, &dates(grid))
         + line
@@ -86,6 +96,13 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
             .iter()
             .map(|day| day_header(day.date, week, state, &t)),
     );
+    // In the compare view, which half of a day is which. Days too narrow for
+    // the words go without: the filled blocks are the tracked ones.
+    let named = columns == 1 || !state.narrow_days;
+    let captions = state
+        .tracked
+        .filter(|tracked| tracked.compare)
+        .map(|_| time_lane::captions(columns, named, &t));
 
     // Tasks sit under the all-day events, in a row of their own.
     let dates = dates(grid);
@@ -100,7 +117,7 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
                 .absolute()
                 .size_full()
                 .child(weekend_tint(grid, px(0.), &t))
-                .child(grid_lines(columns, 0..0, &t)),
+                .child(grid_lines(columns, 0..0, 0., &t)),
         )
         .child(
             div()
@@ -145,6 +162,7 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
                 .flex_1()
                 .min_w_0()
                 .child(header)
+                .children(captions)
                 .child(strip)
                 .children(task_row.map(|row| {
                     div()
@@ -155,7 +173,7 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
                                 .absolute()
                                 .size_full()
                                 .child(weekend_tint(grid, px(0.), &t))
-                                .child(grid_lines(columns, 0..0, &t)),
+                                .child(grid_lines(columns, 0..0, 0., &t)),
                         )
                         .child(row)
                 })),
@@ -164,10 +182,12 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
 }
 
 /// The hours, which scroll. `now` is today's column and the minute of the day,
-/// when today is shown.
+/// when today is shown. `height` is the most that can be on screen: the scroll
+/// handle only knows the last frame, which a window that just grew has outdone.
 pub fn render(
     grid: &TimeGrid,
     scroll: &ScrollHandle,
+    height: f32,
     now: Option<(NaiveDate, u32)>,
     state: &GridState,
     cx: &App,
@@ -176,11 +196,10 @@ pub fn render(
     let columns = grid.days.len();
     let gutter_width = px(gutter_width(grid));
     let dates = dates(grid);
+    let hour_height = state.hour;
+    let y_of = |minutes| y_of(minutes, hour_height);
 
-    let seen = minutes_in_view(
-        -f32::from(scroll.offset().y),
-        f32::from(scroll.bounds().size.height),
-    );
+    let seen = minutes_in_view(-f32::from(scroll.offset().y), height, hour_height);
     // The current time is named in the gutter, in place of an hour too near.
     let now = now.filter(|(date, _)| dates.contains(date));
     let now_y = now.map(|(_, minute)| y_of(minute.min(DAY_MINUTES)));
@@ -189,7 +208,7 @@ pub fn render(
             .iter()
             .enumerate()
             .skip(1)
-            .map(|(hour, label)| (hour as f32 * HOUR_HEIGHT, label))
+            .map(|(hour, label)| (hour as f32 * hour_height, label))
             .filter(|(y, _)| now_y.is_none_or(|now| (now - y).abs() > 14.))
             .filter(|(y, _)| (y_of(seen.start)..y_of(seen.end)).contains(y))
             .map(|(y, label)| GutterLabel {
@@ -221,8 +240,24 @@ pub fn render(
         .child(
             h_flex()
                 .w_full()
-                .h(px(24. * HOUR_HEIGHT))
+                .h(px(24. * hour_height))
                 .items_start()
+                // Inside what scrolls, so it hears the wheel first.
+                .on_scroll_wheel({
+                    let this = state.this.clone();
+                    move |event, window, cx| {
+                        if !event.modifiers.secondary() {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        let up = f32::from(event.delta.pixel_delta(window.line_height()).y);
+                        if up != 0. {
+                            let _ = this.update(cx, |view, cx| {
+                                view.zoom(Some(up > 0.), Some(event.position), cx)
+                            });
+                        }
+                    }
+                })
                 .when_some(grid.secondary.as_ref(), |row, zone| {
                     row.child(gutter(hours(&zone.hours)))
                 })
@@ -234,7 +269,7 @@ pub fn render(
                         .min_w_0()
                         .h_full()
                         .items_start()
-                        .child(grid_lines(columns, 1..24, &t))
+                        .child(grid_lines(columns, 1..24, hour_height, &t))
                         .children(grid.days.iter().map(|day| {
                             let minute = now.filter(|(date, _)| *date == day.date).map(|(_, m)| m);
                             day_column(day, minute, &seen, state, &t)
@@ -263,14 +298,12 @@ pub fn render(
 
 /// The minutes of the day on screen when the grid is scrolled down by `top`,
 /// and an hour around them. Scrolling draws the grid again, so what is out of
-/// view does not have to be there.
-fn minutes_in_view(top: f32, height: f32) -> Range<u32> {
-    if height <= 0. {
-        // Not drawn yet.
-        return 0..DAY_MINUTES;
-    }
-    let minute = |y: f32| (y / HOUR_HEIGHT * 60.).clamp(0., DAY_MINUTES as f32) as u32;
-    minute(top - HOUR_HEIGHT)..minute(top + height + HOUR_HEIGHT)
+/// view does not have to be there. The grid may have been told to scroll past
+/// its end, where it stops by itself when it is laid out.
+fn minutes_in_view(top: f32, height: f32, hour: f32) -> Range<u32> {
+    let top = top.clamp(0., (24. * hour - height).max(0.));
+    let minute = |y: f32| (y / hour * 60.).clamp(0., DAY_MINUTES as f32) as u32;
+    minute(top - hour)..minute(top + height + hour)
 }
 
 /// A small label at the right of the gutter, centred on `y`.
@@ -381,7 +414,7 @@ fn weekend_tint(grid: &TimeGrid, corner: Pixels, t: &Tokens) -> impl IntoElement
 
 /// The lines between days, and between `hours` when they are given. Painted,
 /// not elements: 24 hours in 7 days would be 168 of them on every scroll step.
-fn grid_lines(columns: usize, hours: Range<u32>, t: &Tokens) -> impl IntoElement {
+fn grid_lines(columns: usize, hours: Range<u32>, hour_height: f32, t: &Tokens) -> impl IntoElement {
     let line = t.border_subtle;
     canvas(
         |_, _, _| (),
@@ -391,7 +424,7 @@ fn grid_lines(columns: usize, hours: Range<u32>, t: &Tokens) -> impl IntoElement
                 window.paint_quad(fill(bounds, line));
             };
             for hour in hours {
-                let y = area.top() + px(hour as f32 * HOUR_HEIGHT);
+                let y = area.top() + px(hour as f32 * hour_height);
                 paint(area.left(), y - px(1.), area.right(), y);
             }
             for column in 0..columns {
@@ -429,7 +462,7 @@ fn day_header(date: NaiveDate, week: bool, state: &GridState, t: &Tokens) -> Any
         .flex_1()
         .min_w_0()
         .h(px(HEADER_HEIGHT))
-        .gap(px(6.))
+        .gap(px(if week && state.tight_days { 2. } else { 6. }))
         .items_center()
         .justify_center()
         .when(week, |d| d.cursor_pointer())
@@ -448,7 +481,11 @@ fn day_header(date: NaiveDate, week: bool, state: &GridState, t: &Tokens) -> Any
                 } else {
                     t.text_tertiary
                 })
-                .child(date.format("%a").to_string()),
+                .child(if week && state.tight_days {
+                    date.format("%a").to_string()[..1].to_owned()
+                } else {
+                    date.format("%a").to_string()
+                }),
         )
         .child(number)
         .test_support()
@@ -486,8 +523,8 @@ fn ghost(drag: &Drag, date: NaiveDate, state: &GridState, t: &Tokens) -> Option<
     Some(
         div()
             .absolute()
-            .top(px(y_of(top)))
-            .h(px(y_of(bottom - top)))
+            .top(px(y_of(top, state.hour)))
+            .h(px(y_of(bottom - top, state.hour)))
             .left_0()
             .w_full()
             .pr(px(3.))
@@ -525,18 +562,22 @@ fn day_column(
     state: &GridState,
     t: &Tokens,
 ) -> AnyElement {
-    let this = state.this.clone();
+    let (this, menu) = (state.this.clone(), state.this.clone());
     let date = day.date;
     let is_selected = |block: &&TimedBlock| state.selected == Some(&block.chip.key);
     // One layer per level, the lowest first, so what lies on top is drawn on
     // top. The selected event comes last, in front of whatever covered it.
+    // Tracked time leaves room at the right for itself.
+    let inset = state
+        .tracked
+        .map_or_else(|| px(0.).into(), |tracked| tracked.plan_inset(date));
     let layer = |level: usize| {
         div()
             .absolute()
             .top_0()
             .bottom_0()
             .left(px(level.min(MAX_INDENTS) as f32 * STACK_INDENT))
-            .right_0()
+            .right(inset)
     };
     let in_view = |block: &&TimedBlock| block.top < seen.end && block.bottom > seen.start;
     let levels = day.blocks.iter().map(|b| b.slot.level + 1).max();
@@ -557,12 +598,27 @@ fn day_column(
                 )
             });
         })
-        .children(named_hours(date))
+        .on_mouse_down(MouseButton::Right, move |press, window, cx| {
+            // The grid would take the focus from the menu.
+            cx.stop_propagation();
+            let _ = menu.update(cx, |view, cx| {
+                view.open_slot_menu(Slot::Pointer, press.position, window, cx)
+            });
+        })
+        .children(named_hours(date, state.hour))
+        .children(
+            state
+                .planner
+                .as_ref()
+                .map(|paint| crate::ui::planner_view::lights(paint, date, state, t))
+                .into_iter()
+                .flatten(),
+        )
         .when_some(now, |column, minute| {
             column.child(
                 div()
                     .absolute()
-                    .top(px(y_of(minute.min(DAY_MINUTES)) - 1.))
+                    .top(px(y_of(minute.min(DAY_MINUTES), state.hour) - 1.))
                     .left_0()
                     .w_full()
                     .h(px(2.))
@@ -602,21 +658,30 @@ fn day_column(
                 .child(block_element(block, date, state, t))
         }))
         .children(state.drag.and_then(|drag| ghost(drag, date, state, t)))
+        .children(time_lane::column_layers(date, seen, state, t))
+        .children(
+            state
+                .planner
+                .as_ref()
+                .map(|paint| crate::ui::planner_view::ghosts(paint, date, state, t))
+                .into_iter()
+                .flatten(),
+        )
         .into_any_element()
 }
 
 /// Tests press and drag on hours by name. The app only paints them.
 #[cfg(test)]
-fn named_hours(date: NaiveDate) -> Vec<AnyElement> {
+fn named_hours(date: NaiveDate, hour_height: f32) -> Vec<AnyElement> {
     (0..24)
         .map(|hour| {
             div()
                 .id(SharedString::from(format!("slot-{date}-{hour:02}")))
                 .absolute()
-                .top(px(y_of(hour * 60)))
+                .top(px(y_of(hour * 60, hour_height)))
                 .left_0()
                 .w_full()
-                .h(px(HOUR_HEIGHT))
+                .h(px(hour_height))
                 .test_support()
                 .into_any_element()
         })
@@ -624,7 +689,7 @@ fn named_hours(date: NaiveDate) -> Vec<AnyElement> {
 }
 
 #[cfg(not(test))]
-fn named_hours(_: NaiveDate) -> Option<AnyElement> {
+fn named_hours(_: NaiveDate, _: f32) -> Option<AnyElement> {
     None
 }
 
@@ -638,12 +703,13 @@ fn block_glow(block: &TimedBlock) -> Option<u32> {
 fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Tokens) -> AnyElement {
     let chip = &block.chip;
     let selected = state.selected == Some(&chip.key);
-    let tint = t.event(chip.color);
+    let tint = state.tint(chip, t);
     let bar: Hsla = rgb(tint.bar).into();
     let outlined = chip.declined || chip.unanswered;
     let columns = block.slot.columns.max(1) as f32;
     let minutes = block.bottom - block.top;
     let title = title_text(chip);
+    let height = y_of(minutes, state.hour).max(MIN_BLOCK);
     let inner = v_flex()
         .relative()
         .size_full()
@@ -681,16 +747,19 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
                 .rounded_full()
                 .bg(bar),
         );
-    let inner = if minutes < 45 {
+    // Lines of text by the room there is, measured in the usual hours.
+    let as_usual = |minutes: u32| (minutes as f32 * state.hour / USUAL_HOUR) as u32;
+    let inner = if as_usual(minutes) < 45 {
         // Room for one line: the title, then the start.
         inner.justify_center().child(
             div()
                 .truncate()
+                .when(height < 16., |d| d.micro().line_height(px(height - 2.)))
                 .child(format!("{title}, {}", chip.start_label)),
         )
     } else {
         // Only lines that are not half under the next event.
-        let room = if selected { minutes } else { block.clear };
+        let room = as_usual(if selected { minutes } else { block.clear });
         inner
             .pt(px(2.))
             .child(div().truncate().child(title))
@@ -702,7 +771,8 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
                         .child(div().truncate().child(chip.time_label.clone()))
                         .when(room >= 75, |d| {
                             d.when_some(chip.location.clone(), |d, location| {
-                                d.child(div().truncate().child(location))
+                                let place = crate::calls::place(&location).to_owned();
+                                d.child(div().truncate().child(place))
                             })
                             .when_some(chip.account_badge.clone(), |d, badge| {
                                 d.child(div().truncate().child(badge))
@@ -733,8 +803,8 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
     div()
         .id(chip_id("block", chip, day))
         .absolute()
-        .top(px(y_of(block.top)))
-        .h(px(y_of(minutes)))
+        .top(px(y_of(block.top, state.hour)))
+        .h(px(height))
         .left(relative(block.slot.column as f32 / columns))
         .w(relative(block.slot.span as f32 / columns))
         .pl(px(1.))
@@ -744,6 +814,7 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
         .block_mouse_except_scroll()
         .when(state.is_dragged(chip), |d| d.opacity(0.4))
         .on_mouse_down(MouseButton::Left, press(DragMode::Move))
+        .on_mouse_down(MouseButton::Right, menu_on_press(&state.this, chip))
         .on_click(select_on_click(&state.this, chip))
         .child(inner)
         .child(
@@ -764,20 +835,30 @@ fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Toke
 
 #[cfg(test)]
 mod tests {
-    use super::{DAY_MINUTES, HOUR_HEIGHT, minutes_in_view};
+    use super::{DAY_MINUTES, minutes_in_view};
+
+    const HOUR_HEIGHT: f32 = 52.;
 
     #[test]
     fn only_the_hours_near_the_screen_are_drawn() {
-        // Before the first frame the height is unknown.
-        assert_eq!(minutes_in_view(0., 0.), 0..DAY_MINUTES);
         // Ten hours tall, from 08:00, and an hour on both sides.
         let (top, height) = (8. * HOUR_HEIGHT, 10. * HOUR_HEIGHT);
-        assert_eq!(minutes_in_view(top, height), 7 * 60..19 * 60);
+        assert_eq!(minutes_in_view(top, height, HOUR_HEIGHT), 7 * 60..19 * 60);
         // At the ends of the day there is nothing further to draw.
-        assert_eq!(minutes_in_view(0., height), 0..11 * 60);
+        assert_eq!(minutes_in_view(0., height, HOUR_HEIGHT), 0..11 * 60);
         assert_eq!(
-            minutes_in_view(14. * HOUR_HEIGHT, height),
+            minutes_in_view(14. * HOUR_HEIGHT, height, HOUR_HEIGHT),
             13 * 60..DAY_MINUTES
+        );
+        // Told to begin at 22:00, the grid stops at the end of the day.
+        assert_eq!(
+            minutes_in_view(22. * HOUR_HEIGHT, height, HOUR_HEIGHT),
+            13 * 60..DAY_MINUTES
+        );
+        // A window taller than the day shows all of it.
+        assert_eq!(
+            minutes_in_view(5. * HOUR_HEIGHT, 30. * HOUR_HEIGHT, HOUR_HEIGHT),
+            0..DAY_MINUTES
         );
     }
 }

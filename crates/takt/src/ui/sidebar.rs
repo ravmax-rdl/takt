@@ -3,7 +3,6 @@
 //! calendar: secondary text, and colour only where something needs a look.
 
 use async_channel::Sender;
-use chrono::Utc;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::button::ButtonVariant;
@@ -14,6 +13,7 @@ use takt_store::{AccountRow, AccountStatus, CalendarRow};
 use takt_sync::{Command, SyncState};
 
 use crate::agenda::{DEFAULT_COLOR, parse_hex};
+use crate::clock;
 use crate::model::CalendarModel;
 use crate::ui::controls::{ghost_button, icon, key_hint, primary_button, small_icon_button};
 use crate::ui::main_view::MainView;
@@ -94,7 +94,9 @@ fn new_event_row(this: &WeakEntity<MainView>, cx: &App) -> Div {
             .cursor_pointer()
             .hover(|s| s.bg(t.bg_selected))
             .on_click(move |_, window, cx| {
-                let _ = new.update(cx, |view, cx| view.new_event(None, window, cx));
+                let _ = new.update(cx, |view, cx| {
+                    view.open_composer(crate::quick::Mode::Event, window, cx)
+                });
             })
             .child(icon(IconName::Plus, t.text_tertiary))
             .child(div().flex_1().child("New event"))
@@ -127,7 +129,7 @@ fn footer(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(last_sync(model, Utc::now()).unwrap_or_default()),
+                .child(last_sync(model, clock::now()).unwrap_or_default()),
         )
         .when(!model.snapshot.accounts.is_empty(), |row| {
             row.child(
@@ -166,7 +168,7 @@ fn account_group(
     };
     let problem = state
         .filter(|state| !matches!(state, SyncState::Synced(_) | SyncState::Syncing))
-        .map(|state| status_text(state, Utc::now(), model.tz));
+        .map(|state| status_text(state, clock::now(), model.tz));
     let needs_sign_in = account.status == AccountStatus::NeedsReauth
         || matches!(state, Some(SyncState::NeedsReauth));
     let reauth = commands.clone();

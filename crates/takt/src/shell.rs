@@ -7,11 +7,12 @@
 use std::path::PathBuf;
 
 use async_channel::Receiver;
-use chrono::Utc;
 use gpui_kit::*;
 
 use crate::agenda::RowKey;
+use crate::clock;
 use crate::config::ReminderSettings;
+use crate::next_up::TrayNext;
 use crate::reminders::service::{self, ServiceOptions};
 use crate::tray::{self, Tray, TrayAction};
 use crate::ui::active_main_view;
@@ -51,6 +52,17 @@ struct Shell {
 }
 
 impl Global for Shell {}
+
+/// Shows the event that is next in the tray's tooltip and menu. Does nothing
+/// without a tray.
+pub fn set_next(cx: &App, next: Option<TrayNext>) {
+    if let Some(tray) = cx
+        .try_global::<Shell>()
+        .and_then(|shell| shell._tray.as_ref())
+    {
+        tray.show_next(next);
+    }
+}
 
 /// Whether closing the window keeps takt running: the user wants it, and a
 /// tray icon exists to bring the window back.
@@ -135,13 +147,34 @@ pub fn install(cx: &mut App, options: ShellOptions) {
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(2))
                 .await;
-            cx.update(|cx| service::show_test_notification(Utc::now(), cx));
+            cx.update(|cx| service::show_test_notification(clock::now(), cx));
         }));
     }
     cx.set_global(Shell {
         _tray: tray,
         _tasks: tasks,
     });
+    // The window was there first: tell the tray about a timer that runs.
+    if let Some(view) = active_main_view(cx) {
+        view.update(cx, |view, cx| view.update_tray_timer(cx));
+    }
+}
+
+/// Whether the window is on screen: not hidden in the tray and not
+/// minimised. What only matters while it can be seen waits while it cannot.
+pub fn window_showing(window: &Window) -> bool {
+    platform::showing(window)
+}
+
+/// Tells the tray what the timer is doing: its tooltip, and what its menu
+/// item offers. Nothing happens without a tray.
+pub fn set_tray_timer(cx: &App, tooltip: &str, running: bool) {
+    if let Some(tray) = cx
+        .try_global::<Shell>()
+        .and_then(|shell| shell._tray.as_ref())
+    {
+        tray.set_timer(tooltip, running);
+    }
 }
 
 /// Does what the tray menu, a second launch or a notification click asked.
@@ -159,9 +192,32 @@ fn do_action(action: TrayAction, window: AnyWindowHandle, cx: &mut App) {
                 });
             }
         }
+        TrayAction::ToggleTimer => {
+            let _ = window.update(cx, |_, window, cx| platform::show(window, cx));
+            if let Some(view) = active_main_view(cx) {
+                let _ = window.update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| view.tray_toggle_timer(window, cx));
+                });
+            }
+        }
         TrayAction::SyncNow => {
             if let Some(view) = active_main_view(cx) {
                 view.read(cx).request_sync();
+            }
+        }
+        TrayAction::OpenNext => {
+            let _ = window.update(cx, |_, window, cx| platform::show(window, cx));
+            if let Some(view) = active_main_view(cx) {
+                let _ = window.update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| view.open_up_next_event(window, cx));
+                });
+            }
+        }
+        TrayAction::JoinNext => {
+            if let Some(view) = active_main_view(cx) {
+                let _ = window.update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| view.join_next_call(window, cx));
+                });
             }
         }
     }
@@ -185,6 +241,7 @@ mod platform {
         unsafe extern "system" {
             fn ShowWindow(hwnd: *mut c_void, command: i32) -> i32;
             fn IsIconic(hwnd: *mut c_void) -> i32;
+            fn IsWindowVisible(hwnd: *mut c_void) -> i32;
         }
 
         fn hwnd(window: &gpui_kit::Window) -> Option<*mut c_void> {
@@ -203,6 +260,14 @@ mod platform {
             true
         }
 
+        pub fn showing(window: &gpui_kit::Window) -> bool {
+            let Some(hwnd) = hwnd(window) else {
+                return true;
+            };
+            // SAFETY: `hwnd` is this process's live window; both calls only read.
+            unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+        }
+
         pub fn show(window: &gpui_kit::Window) {
             let Some(hwnd) = hwnd(window) else { return };
             // SAFETY: as above. A minimized window is restored, a hidden one shown as it was.
@@ -214,6 +279,17 @@ mod platform {
                 };
                 ShowWindow(hwnd, command);
             }
+        }
+    }
+
+    /// Whether the window can be seen.
+    pub fn showing(window: &Window) -> bool {
+        #[cfg(windows)]
+        return win::showing(window);
+        #[cfg(not(windows))]
+        {
+            let _ = window;
+            true
         }
     }
 

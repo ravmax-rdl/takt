@@ -2,6 +2,7 @@
 //! of a custom rule under it.
 
 use chrono::{Datelike as _, NaiveDate, Weekday};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::{IndexPath, Sizable as _, v_flex};
@@ -10,9 +11,9 @@ use gpui_kit::*;
 
 use crate::entry::{format_date, parse_date};
 use crate::rule::{End, Freq, On, Repeat, Rule, is_last_in_month, nth_in_month, presets};
-use crate::ui::controls::field;
-use crate::ui::editor::{EventEditor, choice, choices, field_row, line};
-use crate::ui::theme::{CONTROL_HEIGHT, TextStyles as _, tokens};
+use crate::ui::controls::quiet_field;
+use crate::ui::editor::{EventEditor, choice, choices, field_row, line, property};
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, tokens};
 
 const NONE: &str = "Does not repeat";
 const CUSTOM: &str = "Custom…";
@@ -297,8 +298,10 @@ fn ordinal(n: u32) -> &'static str {
 pub(crate) fn render(
     editor: &EventEditor,
     date: NaiveDate,
+    window: &Window,
     cx: &mut Context<EventEditor>,
 ) -> impl IntoElement {
+    let t = tokens(cx);
     let fields = &editor.repeat;
     let week_start = fields.week_start;
     let other = fields.repeat == Repeat::Other;
@@ -306,12 +309,22 @@ pub(crate) fn render(
         Select::new(&fields.select).id("editor-repeat").small(),
         px(CONTROL_HEIGHT),
     )
+    .appearance(false)
     .disabled(other);
-    let mut column = v_flex().gap(px(8.)).child(field_row("Repeats", select, cx));
+    let select = div()
+        .w_full()
+        .rounded(px(RADIUS_MD))
+        .hover(|s| s.bg(t.bg_hover))
+        .child(select);
+    let mut column =
+        v_flex()
+            .w_full()
+            .gap(px(2.))
+            .child(property("Repeats", IconName::Repeat, select, cx));
     if other {
         let note = div()
             .caption()
-            .text_color(tokens(cx).text_tertiary)
+            .text_color(t.text_tertiary)
             .child("This rule can only be changed in Google Calendar.");
         return column.child(field_row("", note, cx));
     }
@@ -332,7 +345,12 @@ pub(crate) fn render(
         "Every",
         line()
             .gap(px(2.))
-            .child(div().w(px(44.)).flex_none().child(field(&fields.interval)))
+            .child(
+                div()
+                    .w(px(40.))
+                    .flex_none()
+                    .child(quiet_field(&fields.interval, window, cx)),
+            )
             .children(units.map(|(freq, name)| {
                 choice(
                     SharedString::from(format!("editor-repeat-unit-{name}")),
@@ -420,11 +438,19 @@ pub(crate) fn render(
                 }))
             }))
             .when(fields.end == EndTag::On, |row| {
-                row.child(div().w(px(110.)).child(field(&fields.until)))
+                row.child(
+                    div()
+                        .w(px(110.))
+                        .child(quiet_field(&fields.until, window, cx)),
+                )
             })
             .when(fields.end == EndTag::After, |row| {
-                row.child(div().w(px(48.)).child(field(&fields.count)))
-                    .child(div().px(px(4.)).caption().child("times"))
+                row.child(
+                    div()
+                        .w(px(44.))
+                        .child(quiet_field(&fields.count, window, cx)),
+                )
+                .child(div().px(px(4.)).caption().child("times"))
             }),
         cx,
     ))

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
@@ -13,8 +13,10 @@ use gpui_kit::component::{IndexPath, h_flex};
 use gpui_kit::*;
 
 use crate::appearance::Mode;
+use crate::clock;
 use crate::entry::parse_date;
 use crate::model::CalendarModel;
+use crate::quick::Mode as ComposeMode;
 use crate::search::{FoundEvent, find_events, matches_words};
 use crate::ui::controls::{floating_card, icon, key_hint};
 use crate::ui::look;
@@ -97,6 +99,20 @@ impl Palette {
         }
     }
 
+    /// What the search holds.
+    #[cfg(test)]
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// Opens with `query` typed in, as if it had been typed.
+    pub fn start_with(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = query.to_owned();
+        self.state
+            .update(cx, |state, cx| state.set_query(typed, window, cx));
+        self.set_query(query, window, cx);
+    }
+
     fn set_query(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.query = query.trim().to_owned();
         cx.notify();
@@ -109,7 +125,7 @@ impl Palette {
         }
         let (db, text, tz, use_24h) = (self.db.clone(), self.query.clone(), self.tz, self.use_24h);
         let found = cx.background_spawn(async move {
-            find_events(&db, &text, Utc::now(), tz, use_24h, MAX_EVENTS)
+            find_events(&db, &text, clock::now(), tz, use_24h, MAX_EVENTS)
         });
         self.state
             .update(cx, |state, cx| state.set_loading(true, window, cx));
@@ -191,21 +207,67 @@ fn open_event(event: &FoundEvent) -> Run {
 /// Every command that makes sense right now.
 fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
     let shown = main.model().read(cx).view();
-    let mut entries = vec![Entry::new(
-        IconName::Plus,
-        "New event",
-        "create add",
-        "C",
-        |main, window, cx| main.new_event(None, window, cx),
-    )];
+    let mut entries = vec![
+        Entry::new(
+            IconName::Plus,
+            "New event",
+            "create add quick",
+            "C",
+            |main, window, cx| main.open_composer(ComposeMode::Event, window, cx),
+        ),
+        Entry::new(
+            IconName::ListTodo,
+            "New task",
+            "create add todo quick",
+            None,
+            |main, window, cx| main.open_composer(ComposeMode::Task, window, cx),
+        ),
+        Entry::new(
+            IconName::Pencil,
+            "New event in the editor",
+            "create add full form",
+            "Shift C",
+            |main, window, cx| main.new_event(None, window, cx),
+        ),
+    ];
+    entries.push(Entry::new(
+        IconName::Video,
+        "Join next call",
+        "meeting video zoom meet teams",
+        "O",
+        |main, window, cx| main.join_next_call(window, cx),
+    ));
+    entries.push(Entry::new(
+        IconName::Clock,
+        "Up next: today at a glance",
+        "agenda remaining schedule free time",
+        "I",
+        |main, window, cx| main.show_up_next(window, cx),
+    ));
+    if let Some(label) = main.undo_label() {
+        entries.push(Entry::new(
+            IconName::Undo2,
+            format!("Undo: {label}"),
+            "take back revert",
+            "Ctrl Z",
+            |main, window, cx| main.undo_last(window, cx),
+        ));
+    }
     if let Some(event) = main.target_event(cx) {
-        let (edit, delete) = (event.clone(), event);
+        let (edit, copy, delete) = (event.clone(), event.clone(), event);
         entries.push(Entry::new(
             IconName::Pencil,
             "Edit event",
             "change",
             "E",
             move |main, window, cx| main.edit_event(edit.clone(), window, cx),
+        ));
+        entries.push(Entry::new(
+            IconName::Copy,
+            "Duplicate event",
+            "copy again",
+            "Ctrl D",
+            move |main, window, cx| main.duplicate_event(copy.clone(), window, cx),
         ));
         entries.push(Entry::new(
             IconName::Trash,
@@ -215,6 +277,76 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
             move |main, window, cx| main.delete_event(delete.clone(), window, cx),
         ));
     }
+    // Tracked time.
+    let running = main.running_entry(cx).is_some();
+    if let Some(event) = main.target_event(cx) {
+        let title = event.title.clone();
+        entries.push(Entry::new(
+            IconName::Play,
+            format!("Start timer for {title}"),
+            "track time start working",
+            if running { None } else { Some("S") },
+            move |main, window, cx| main.start_timer_for_event(&event, window, cx),
+        ));
+    }
+    entries.push(if running {
+        Entry::new(
+            IconName::CircleStop,
+            "Stop timer",
+            "track time stop working",
+            "S",
+            |main, window, cx| main.stop_timer(window, cx),
+        )
+    } else {
+        Entry::new(
+            IconName::Play,
+            "Start timer",
+            "track time start working",
+            "S",
+            |main, window, cx| main.open_start_box(window, cx),
+        )
+    });
+    entries.push(Entry::new(
+        IconName::Timer,
+        if main.timesheet_visible() {
+            "Hide timesheet"
+        } else {
+            "Show timesheet"
+        },
+        "tracked time hours report",
+        "Shift T",
+        |main, window, cx| main.toggle_timesheet(window, cx),
+    ));
+    entries.push(Entry::new(
+        IconName::Columns2,
+        if main.compare_shown() {
+            "Show only the plan"
+        } else {
+            "Compare plan and tracked time"
+        },
+        "tracked time side by side",
+        "Y",
+        |main, window, cx| {
+            let on = !main.compare_shown();
+            main.set_compare(on, window, cx)
+        },
+    ));
+    entries.extend([
+        Entry::new(
+            IconName::Sparkles,
+            "Plan my day",
+            "tasks time block schedule fill",
+            "Shift P",
+            |main, window, cx| main.start_plan(crate::plan::Reach::Day, window, cx),
+        ),
+        Entry::new(
+            IconName::Share,
+            "Share free time",
+            "availability copy text slots send",
+            "F",
+            |main, window, cx| main.start_share(crate::ui::planner::Preset::Shown, window, cx),
+        ),
+    ]);
     let period = match shown {
         ViewKind::Day => "day",
         ViewKind::Week => "week",
@@ -278,6 +410,17 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
             |main, window, cx| main.toggle_tasks(window, cx),
         ),
         Entry::new(
+            IconName::ChartNoAxesColumn,
+            if main.insights_visible() {
+                "Hide insights"
+            } else {
+                "Insights"
+            },
+            "time hours report where the time goes meetings focus busy year",
+            "Shift I",
+            |main, window, cx| main.toggle_insights(window, cx),
+        ),
+        Entry::new(
             IconName::PanelLeft,
             if sidebar {
                 "Hide the sidebar"
@@ -287,6 +430,13 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
             "toggle",
             "Ctrl B",
             move |_, _, cx| look::update(cx, |look| look.sidebar = !sidebar),
+        ),
+        Entry::new(
+            IconName::Keyboard,
+            "Keyboard shortcuts",
+            "keys help",
+            "?",
+            |main, window, cx| main.open_shortcuts(window, cx),
         ),
         Entry::new(
             IconName::RefreshCw,

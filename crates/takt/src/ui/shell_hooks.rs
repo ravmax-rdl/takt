@@ -36,9 +36,9 @@ impl MainView {
         cx.set_global(ActiveMainView(weak));
     }
 
-    /// Opens the editor on a new event.
+    /// Opens the quick-add card on a new event.
     pub fn start_new_event(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_event(None, window, cx);
+        self.open_composer(crate::quick::Mode::Event, window, cx);
     }
 
     /// Asks sync to run now.
@@ -81,6 +81,16 @@ impl MainView {
         match when {
             Some(when) => {
                 self.selected = Some(key.clone());
+                // The agenda keeps its own selection, and the keys act on it.
+                let row = {
+                    let list = self.list.read(cx).delegate();
+                    list.sections
+                        .iter()
+                        .find_map(|section| list.index_of(section.date, &key))
+                };
+                if let Some(row) = row {
+                    self.select_row(row, window, cx);
+                }
                 if self.editor.is_none() {
                     self.open_event_detail(key, when, cx);
                 }

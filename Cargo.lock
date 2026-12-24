@@ -7573,6 +7573,7 @@ dependencies = [
  "interprocess",
  "open",
  "png 0.18.1",
+ "proptest",
  "raw-window-handle",
  "serde",
  "serde_json",
@@ -7580,6 +7581,7 @@ dependencies = [
  "takt-recur",
  "takt-store",
  "takt-sync",
+ "takt-time",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
  "tracing",
@@ -7654,6 +7656,18 @@ dependencies = [
  "tokio",
  "tracing",
  "wiremock",
+]
+
+[[package]]
+name = "takt-time"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "rusqlite",
+ "rusqlite_migration",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

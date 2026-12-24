@@ -3,17 +3,18 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use takt_store::When;
 
 use crate::agenda::RowKey;
 use crate::grid::{Bar, Chip};
 use crate::ui::editing::{Drag, DragMode, EventRef, Preview};
 use crate::ui::main_view::MainView;
-use crate::ui::theme::{RADIUS_SM, TextStyles as _, tokens};
+use crate::ui::theme::{EventTint, RADIUS_SM, TextStyles as _, Tokens, tokens};
 
 /// Height of one bar lane, gap included.
 pub const BAR_HEIGHT: f32 = 24.;
@@ -26,13 +27,22 @@ pub struct GridState<'a> {
     /// The selected day.
     pub anchor: NaiveDate,
     pub use_24h: bool,
+    pub now: DateTime<Utc>,
+    /// Height of an hour.
+    pub hour: f32,
     /// The day columns are too narrow for an event's title and its time.
     pub narrow_days: bool,
+    /// They are too narrow for a weekday's name beside its number.
+    pub tight_days: bool,
     /// The drag in progress or being saved, if any.
     pub drag: Option<&'a Drag>,
     /// Where the grids record the area a drag is measured against.
     pub time_area: &'a Rc<Cell<Option<Bounds<Pixels>>>>,
     pub day_area: &'a Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Tracked time on the hours of the day and week views.
+    pub tracked: Option<&'a crate::ui::time_lane::TrackedLayer>,
+    /// Proposals and free time of the plan and share modes.
+    pub planner: Option<crate::ui::planner_view::Paint>,
 }
 
 impl GridState<'_> {
@@ -41,6 +51,24 @@ impl GridState<'_> {
         self.drag.is_some_and(|drag| {
             drag.moved && drag.event.as_ref().is_some_and(|e| e.key() == chip.key)
         })
+    }
+
+    /// Whether the chip's event is over.
+    pub fn is_past(&self, chip: &Chip) -> bool {
+        match chip.end {
+            When::At(end) => end <= self.now,
+            // The day after the last one.
+            When::Date(end) => end <= self.today,
+        }
+    }
+
+    /// The chip's colours: quieter once it is over, unless it is selected.
+    pub fn tint(&self, chip: &Chip, t: &Tokens) -> EventTint {
+        if self.is_past(chip) && self.selected != Some(&chip.key) {
+            t.past_event(chip.color)
+        } else {
+            t.event(chip.color)
+        }
     }
 
     /// The day a day-to-day drag is over.
@@ -87,6 +115,24 @@ pub fn drag_on_press(
                     window,
                     cx,
                 )
+            });
+        }
+    }
+}
+
+/// A right click on the chip's event opens its menu.
+pub fn menu_on_press(
+    this: &WeakEntity<MainView>,
+    chip: &Chip,
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    let this = this.clone();
+    let event = EventRef::of_chip(chip);
+    move |press, window, cx| {
+        // Not also the menu of the day under it.
+        cx.stop_propagation();
+        if let Some(event) = event.clone() {
+            let _ = this.update(cx, |view, cx| {
+                view.open_event_menu(event, press.position, window, cx)
             });
         }
     }
@@ -158,7 +204,8 @@ pub fn bar_element(
     let t = tokens(cx);
     let chip = &bar.chip;
     let selected = state.selected == Some(&chip.key);
-    let tint = t.event(chip.color);
+    let tint = state.tint(chip, &t);
+    let past = state.is_past(chip);
     let columns = columns.max(1) as f32;
     let title = title_text(chip);
     let name = div()
@@ -192,7 +239,7 @@ pub fn bar_element(
                     .rounded_full()
                     .bg(rgb(tint.bar)),
             )
-            .child(name.when(chip.declined, |d| d.text_color(t.text_tertiary)))
+            .child(name.when(chip.declined || past, |d| d.text_color(t.text_tertiary)))
             .when(!state.narrow_days, |d| {
                 d.child(
                     div()
@@ -236,6 +283,7 @@ pub fn bar_element(
             MouseButton::Left,
             drag_on_press(&state.this, chip, DragMode::Days),
         )
+        .on_mouse_down(MouseButton::Right, menu_on_press(&state.this, chip))
         .on_click(select_on_click(&state.this, chip))
         .child(inner)
         .test_support()

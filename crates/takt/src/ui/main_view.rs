@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
-use chrono::{Datelike as _, NaiveDate, TimeDelta, Timelike as _, Utc};
+use chrono::{Datelike as _, NaiveDate, TimeDelta, Timelike as _};
 use gpui_kit::component::list::{List, ListEvent, ListState};
 use gpui_kit::component::{IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,12 +13,14 @@ use gpui_kit::*;
 use takt_sync::{Command, SyncEvent};
 
 use crate::agenda::RowKey;
+use crate::clock;
 use crate::config::ViewSettings;
 use crate::grid::Chip;
 use crate::keys::{
-    CONTEXT, CloseDetail, DeleteEvent, EditEvent, GRID_CONTEXT, GridDown, GridUp, JumpToToday,
-    NewEvent, NextDay, NextEvent, NextPeriod, OpenSelected, PreviousDay, PreviousEvent,
-    PreviousPeriod, PreviousRow, ShowAgenda, ShowDay, ShowMonth, ShowWeek, SyncNow,
+    CONTEXT, CloseDetail, DeleteEvent, EditEvent, GRID_CONTEXT, GridDown, GridUp, InsightsNextYear,
+    InsightsPreviousYear, JumpToToday, NewEvent, NewEventInEditor, NextDay, NextEvent, NextPeriod,
+    OpenSelected, PlanDay, PreviousDay, PreviousEvent, PreviousPeriod, PreviousRow, ShareFree,
+    ShowAgenda, ShowDay, ShowMonth, ShowWeek, SyncNow, ToggleInsights, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::model::{CalendarModel, ModelEvent, ModelOptions, Snapshot};
 use crate::ui::agenda_list::AgendaDelegate;
@@ -26,7 +28,9 @@ use crate::ui::controls::{BAR_HEIGHT, SURFACE_MARGIN, title_bar};
 use crate::ui::detail_panel::{CARD_WIDTH, DetailActions, DetailContent};
 use crate::ui::editing::{Drag, EventRef, Pending, Unfinished};
 use crate::ui::editor::{EDITOR_WIDTH, EventEditor, SaveRequest};
+use crate::ui::event_menu::OpenMenu;
 use crate::ui::grid_common::GridState;
+use crate::ui::insights_panel::{self, InsightsPanel};
 use crate::ui::look;
 use crate::ui::mini_calendar::{MiniCalendar, shift_month};
 use crate::ui::overlay::Overlay;
@@ -34,8 +38,15 @@ use crate::ui::panes::{Pane, PaneKind};
 use crate::ui::sidebar::SIDEBAR_WIDTH;
 use crate::ui::tasks_panel::{self, TasksPanel, ToggleTasks};
 use crate::ui::theme::{RADIUS_LG, tokens};
+use crate::ui::timing::{TIME_WRITE_BASE, TimeUi};
+use crate::ui::undo_ui::UndoState;
+use crate::ui::up_next::UpNext;
 use crate::ui::{glass, month_grid, time_grid};
 use crate::view::ViewKind;
+
+/// With less room than this the calendar gets the sidebar's while something is
+/// open beside it.
+const CALENDAR_MIN: f32 = 600.;
 
 /// How often the sidebar's "synced 12s ago" texts are redrawn.
 const STATUS_TICK: Duration = Duration::from_secs(15);
@@ -56,6 +67,8 @@ pub struct MainView {
     pub(super) detail: Option<DetailContent>,
     /// The row or event `detail` was opened from.
     pub(super) detail_key: Option<RowKey>,
+    /// Where that was drawn when the details opened: they stay beside it.
+    pub(super) detail_at: Option<Bounds<Pixels>>,
     /// What can be done with the event in `detail`.
     pub(super) detail_actions: DetailActions,
     pub(super) show_raw: bool,
@@ -76,6 +89,12 @@ pub struct MainView {
     /// The last problem shown as a notification.
     pub(super) last_notice: Option<String>,
     pub(super) drag: Option<Drag>,
+    /// Where the quick-add card would put its event, drawn like a drag.
+    pub(super) ghost: Option<Drag>,
+    /// The day the view showed before the quick-add card moved it, to go
+    /// back to when the card is cancelled.
+    pub(super) composer_origin: Option<NaiveDate>,
+    pub(super) composer_events: Option<Subscription>,
     /// A drag just ended on an event: its click must not also select it.
     pub(super) suppress_click: bool,
     /// An element already took the mouse press now being delivered.
@@ -87,14 +106,27 @@ pub struct MainView {
     /// The tasks side panel and whether it is shown.
     pub(super) tasks: Entity<TasksPanel>,
     pub(super) tasks_open: bool,
+    /// The insights side panel and whether it is shown.
+    pub(super) insights: Entity<InsightsPanel>,
+    pub(super) insights_open: bool,
     /// The palette or the settings, over everything else.
     pub(super) overlay: Option<Overlay>,
+    /// The timer, the timesheet and the tracked time on the calendar.
+    pub(super) time: TimeUi,
+    /// The menu a right click opened.
+    pub(super) menu: Option<OpenMenu>,
+    /// The pill in the title bar and the card under it.
+    pub(super) up_next: UpNext,
+    /// The changes that can be taken back.
+    pub(super) undo: UndoState,
+    /// Plan and share modes, and a task being carried to the hours.
+    pub(super) planner: crate::ui::planner::Planner,
     /// What each part of the window is drawn by; see [`Pane`].
     bar: Entity<Pane>,
     sidebar: Entity<Pane>,
     calendar: Entity<Pane>,
     day_heads: Entity<Pane>,
-    detail_card: Entity<Pane>,
+    pub(super) detail_card: Entity<Pane>,
     _subscriptions: Vec<Subscription>,
     _tasks: Vec<Task<()>>,
 }
@@ -167,17 +199,23 @@ impl MainView {
         cx: &mut Context<Self>,
     ) -> Self {
         let tz = settings.time_zone.unwrap_or_else(crate::display_zone);
-        let today = Utc::now().with_timezone(&tz).date_naive();
+        let today = clock::now().with_timezone(&tz).date_naive();
         let options = ModelOptions {
             tz,
             secondary_tz: settings.secondary_time_zone,
             week_start: settings.week_start,
             view: settings.default_view,
         };
+        let time = TimeUi::new(&db, tz, window, cx);
         let tasks = cx.new(|cx| TasksPanel::new(db.clone(), commands.clone(), tz, window, cx));
         let model = cx.new(|cx| CalendarModel::new(db, options, today, cx));
+        let insights = {
+            let main = cx.entity().downgrade();
+            cx.new(|cx| InsightsPanel::new(main, &model, settings.work, cx))
+        };
         let delegate = AgendaDelegate {
             model: model.clone(),
+            main: cx.entity().downgrade(),
             sections: Vec::new(),
             selected: None,
         };
@@ -191,7 +229,11 @@ impl MainView {
                     ModelEvent::Reloaded => this.on_reloaded(window, cx),
                     ModelEvent::TasksChanged => this.tasks.update(cx, |panel, cx| panel.reload(cx)),
                     ModelEvent::WriteDone { id, result } => {
-                        if !this.on_task_write_done(*id, result, window, cx) {
+                        if *id >= TIME_WRITE_BASE {
+                            this.on_time_write_done(*id, result, window, cx);
+                        } else if !this.on_task_write_done(*id, result, window, cx)
+                            && !this.on_block_done(*id, result, window, cx)
+                        {
                             this.on_write_done(*id, result, window, cx)
                         }
                     }
@@ -232,6 +274,7 @@ impl MainView {
                 cx.background_executor().timer(STATUS_TICK).await;
                 let tick = this.update(cx, |view, cx| {
                     view.model.update(cx, |m, cx| m.refresh_today(cx));
+                    view.tick_up_next(cx);
                     cx.notify();
                 });
                 if tick.is_err() {
@@ -249,7 +292,7 @@ impl MainView {
             pane(PaneKind::DayHeads),
             pane(PaneKind::Detail),
         );
-        let view = Self {
+        let mut view = Self {
             model,
             list,
             commands,
@@ -260,6 +303,7 @@ impl MainView {
             mini_month: month_start(today),
             detail: None,
             detail_key: None,
+            detail_at: None,
             detail_actions: DetailActions::default(),
             show_raw: false,
             detail_load: None,
@@ -272,13 +316,23 @@ impl MainView {
             unfinished: None,
             last_notice: None,
             drag: None,
+            ghost: None,
+            composer_origin: None,
+            composer_events: None,
             suppress_click: false,
             press_claimed: false,
             time_area: Rc::default(),
             day_area: Rc::default(),
             tasks,
             tasks_open: false,
+            insights,
+            insights_open: false,
             overlay: None,
+            time,
+            menu: None,
+            up_next: UpNext::new(cx),
+            undo: UndoState::default(),
+            planner: Default::default(),
             bar,
             sidebar,
             calendar,
@@ -288,6 +342,7 @@ impl MainView {
             _tasks: vec![bridge, ticker],
         };
         view.focus_view(window, cx);
+        view.resume_time(window, cx);
         Self::register_as_active(cx);
         view
     }
@@ -313,6 +368,7 @@ impl MainView {
     fn on_reloaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh_list(window, cx);
         self.settle_drag();
+        self.planner_after_reload(window, cx);
         let snapshot = &self.model.read(cx).snapshot;
         // An event that left the grid is no longer selected.
         if snapshot.view != ViewKind::Agenda
@@ -330,7 +386,19 @@ impl MainView {
             self.open_event_detail(key, when, cx);
         }
         self.finish_reveal(window, cx);
+        self.refresh_up_next(cx);
         cx.notify();
+    }
+
+    /// Selects a row of the agenda.
+    pub(super) fn select_row(
+        &mut self,
+        ix: IndexPath,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.list
+            .update(cx, |list, cx| list.set_selected_index(Some(ix), window, cx));
     }
 
     /// Copies new sections into the list and keeps the same row, on the same
@@ -448,6 +516,7 @@ impl MainView {
                         view.detail_actions = DetailActions {
                             writable,
                             color,
+                            call: crate::calls::find_call(&raw),
                             response: raw["attendees"].as_array().and_then(|guests| {
                                 let me =
                                     guests.iter().find(|g| g["self"].as_bool() == Some(true))?;
@@ -463,6 +532,7 @@ impl MainView {
                         if view.detail_key.as_ref() != Some(&key) {
                             view.show_raw = false;
                         }
+                        view.detail_at = view.drawn_at(&key, cx);
                         view.detail_key = Some(key);
                     }
                     Ok(None) => {
@@ -488,7 +558,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.take_suppressed_click() {
+        if self.take_suppressed_click() || self.in_mode() {
             return;
         }
         self.selected = Some(key.clone());
@@ -501,7 +571,7 @@ impl MainView {
     }
 
     /// The mini calendar follows the selected day.
-    fn after_move(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn after_move(&mut self, cx: &mut Context<Self>) {
         self.mini_month = month_start(self.model.read(cx).anchor());
         cx.notify();
     }
@@ -516,6 +586,11 @@ impl MainView {
         self.model.update(cx, |m, cx| m.set_view(view, cx));
         if view.has_time_grid() && !had_time_grid {
             self.scroll_pending = true;
+        }
+        if !view.has_time_grid() {
+            // The tracked blocks are not on screen, and cannot stay selected.
+            self.time.selected = None;
+            self.time.confirm_delete = None;
         }
         self.focus_view(window, cx);
         cx.notify();
@@ -606,7 +681,10 @@ impl MainView {
         self.after_move(cx);
     }
 
-    fn close_detail(&mut self, _: &CloseDetail, _: &mut Window, cx: &mut Context<Self>) {
+    fn close_detail(&mut self, _: &CloseDetail, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close_glance(window, cx) {
+            return;
+        }
         if self.detail.is_none() && self.detail_load.is_none() {
             // Nothing to close: a second escape drops the grid's selection.
             self.selected = None;
@@ -703,6 +781,15 @@ impl MainView {
     }
 
     fn on_new_event(&mut self, _: &NewEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_composer(crate::quick::Mode::Event, window, cx);
+    }
+
+    fn on_new_event_in_editor(
+        &mut self,
+        _: &NewEventInEditor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.new_event(None, window, cx);
     }
 
@@ -713,9 +800,43 @@ impl MainView {
     }
 
     fn on_delete_event(&mut self, _: &DeleteEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.delete_selected_entry(window, cx) {
+            return;
+        }
         if let Some(event) = self.target_event(cx) {
             self.delete_event(event, window, cx);
         }
+    }
+
+    /// Makes the hours taller or shorter, or with `None` as tall as usual.
+    /// The time at `around`, or in the middle, stays where it is.
+    pub(crate) fn zoom(
+        &mut self,
+        taller: Option<bool>,
+        around: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.model.read(cx).view().has_time_grid() {
+            return;
+        }
+        let before = look::hour_height(cx);
+        look::update(cx, |look| match taller {
+            Some(taller) => look.zoom(taller),
+            None => look.hour_height = crate::appearance::DEFAULT_HOUR_HEIGHT,
+        });
+        let ratio = look::hour_height(cx) / before;
+        if ratio == 1. {
+            return;
+        }
+        let (view, offset) = (self.grid_scroll.bounds(), self.grid_scroll.offset());
+        let fixed = around.map_or(view.size.height / 2., |at| at.y - view.top());
+        // The new height is only known to the scroll handle after a draw, so
+        // the lower end is kept here.
+        let content = px(24. * look::hour_height(cx));
+        let lowest = (view.size.height - content).min(px(0.));
+        let y = (fixed - (fixed - offset.y) * ratio).clamp(lowest, px(0.));
+        self.grid_scroll.set_offset(point(offset.x, y));
+        cx.notify();
     }
 
     /// The event whose details are open, for their buttons.
@@ -772,7 +893,8 @@ impl MainView {
             return Pane::cached(&self.calendar).into_any_element();
         }
         let heads = snapshot.view.has_time_grid().then(|| {
-            let height = time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks);
+            let height =
+                time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks, self.time.compare);
             div()
                 .w_full()
                 .flex_none()
@@ -782,7 +904,11 @@ impl MainView {
         v_flex()
             .size_full()
             .track_focus(&self.grid_focus)
-            .key_context(GRID_CONTEXT)
+            .key_context(if self.in_mode() {
+                crate::ui::planner::GRID_IN_MODE
+            } else {
+                GRID_CONTEXT
+            })
             .children(heads)
             .child(
                 div()
@@ -815,28 +941,31 @@ impl MainView {
     fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let model = self.model.read(cx);
         let snapshot = &model.snapshot;
-        let now = Utc::now().with_timezone(&model.tz);
+        let now = clock::now().with_timezone(&model.tz);
         if self.scroll_pending && snapshot.view.has_time_grid() && snapshot.range.is_some() {
             // An hour of context above the current time, and its whole label.
-            let top = now.hour().saturating_sub(1) as f32 * time_grid::HOUR_HEIGHT - 10.;
+            let top = now.hour().saturating_sub(1) as f32 * look::hour_height(cx) - 10.;
             self.grid_scroll.set_offset(point(px(0.), px(-top.max(0.))));
             self.scroll_pending = false;
         }
-        let model = self.model.read(cx);
-        let snapshot = &model.snapshot;
         let this = cx.entity().downgrade();
-        let state = self.grid_state(&this, window, cx);
+        let tracked = self.tracked_layer(cx);
+        let mut state = self.grid_state(&this, window, cx);
+        state.tracked = Some(&tracked);
+        let snapshot = &self.model.read(cx).snapshot;
+        let height = f32::from(window.viewport_size().height)
+            - BAR_HEIGHT
+            - SURFACE_MARGIN
+            // The surface's top and bottom edges.
+            - 2.;
         if snapshot.view == ViewKind::Month {
-            let height = f32::from(window.viewport_size().height)
-                - BAR_HEIGHT
-                - SURFACE_MARGIN
-                // The surface's top and bottom edges.
-                - 2.;
             return month_grid::render(&snapshot.month, &snapshot.tasks, height, &state, cx);
         }
         time_grid::render(
             &snapshot.grid,
             &self.grid_scroll,
+            height
+                - time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks, self.time.compare),
             Some((now.date_naive(), now.hour() * 60 + now.minute())),
             &state,
             cx,
@@ -851,8 +980,38 @@ impl MainView {
         cx: &App,
     ) -> AnyElement {
         let snapshot = &self.model.read(cx).snapshot;
-        let state = self.grid_state(this, window, cx);
+        let mut state = self.grid_state(this, window, cx);
+        // The heads only need to know whether the days are split.
+        let split = crate::ui::time_lane::TrackedLayer {
+            compare: self.time.compare,
+            ..Default::default()
+        };
+        state.tracked = Some(&split);
         time_grid::day_heads(&snapshot.grid, &snapshot.tasks, &state, cx)
+    }
+
+    /// Width of what is beside the calendar at its right: the editor or the
+    /// tasks.
+    pub(super) fn side_width(&self) -> f32 {
+        if self.editor.is_some() {
+            EDITOR_WIDTH
+        } else if self.insights_visible() {
+            insights_panel::PANEL_WIDTH
+        } else if self.tasks_open {
+            tasks_panel::PANEL_WIDTH
+        } else if self.timesheet_visible() {
+            crate::ui::timesheet::PANEL_WIDTH
+        } else {
+            0.
+        }
+    }
+
+    /// Whether the sidebar is on screen. In a small window it makes room for
+    /// what is open at the right, and comes back afterwards.
+    pub(super) fn sidebar_visible(&self, window: &Window, cx: &App) -> bool {
+        let side = self.side_width();
+        let left = f32::from(window.viewport_size().width) - SIDEBAR_WIDTH - side;
+        look::sidebar_shown(cx) && (side == 0. || left >= CALENDAR_MIN)
     }
 
     /// What the grids need to know besides the events.
@@ -864,29 +1023,28 @@ impl MainView {
     ) -> GridState<'a> {
         let model = self.model.read(cx);
         // What is beside the grid takes its room from the days.
-        let side = if self.editor.is_some() {
-            EDITOR_WIDTH
-        } else if self.tasks_open {
-            tasks_panel::PANEL_WIDTH
-        } else {
-            0.
-        };
-        let sidebar = if look::sidebar_shown(cx) {
+        let sidebar = if self.sidebar_visible(window, cx) {
             SIDEBAR_WIDTH
         } else {
             0.
         };
-        let width = f32::from(window.viewport_size().width) - sidebar - side;
+        let width = f32::from(window.viewport_size().width) - sidebar - self.side_width();
+        let gutter = time_grid::gutter_width(&model.snapshot.grid);
         GridState {
             this: this.clone(),
             selected: self.selected.as_ref(),
             today: model.today(),
             anchor: model.anchor(),
             use_24h: model.snapshot.use_24h,
+            now: clock::now(),
+            hour: look::hour_height(cx),
             narrow_days: width / 7. < 130.,
-            drag: self.drag.as_ref(),
+            tight_days: (width - gutter) / 7. < 72.,
+            drag: self.drag.as_ref().or(self.ghost.as_ref()),
             time_area: &self.time_area,
             day_area: &self.day_area,
+            tracked: None,
+            planner: self.paint_planner(cx),
         }
     }
 
@@ -906,30 +1064,20 @@ impl MainView {
                 .iter()
                 .find(|(_, shown)| shown == key)
                 .map(|(day, _)| *day),
-            RowKey::Task {
-                account_id,
-                list_id,
-                task_id,
-            } => snapshot
-                .tasks
-                .iter()
-                .find(|(_, chips)| {
-                    chips.iter().any(|chip| {
-                        chip.task.task_id == *task_id
-                            && chip.task.list_id == *list_id
-                            && chip.task.account_id == *account_id
-                    })
-                })
-                .map(|(day, _)| *day),
+            RowKey::Task { .. } => self.task_day(key, cx),
         };
         day.filter(|day| (from..to).contains(day))
             .is_some_and(|day| (day - from).num_days() % columns * 2 >= columns)
     }
 
-    /// The details, floating over the calendar below its header.
-    fn details(&self, cx: &App) -> Option<Div> {
+    /// The details, floating over the calendar: beside their event, or where
+    /// that has no room, in a corner below the header.
+    fn details(&self, window: &Window, cx: &App) -> Option<AnyElement> {
         if self.detail.is_none() || self.editor.is_some() {
             return None;
+        }
+        if let Some(beside) = self.details_beside(window, cx) {
+            return Some(beside);
         }
         let snapshot = &self.model.read(cx).snapshot;
         let (top, left) = match snapshot.view {
@@ -946,11 +1094,12 @@ impl MainView {
             .bottom(px(12.))
             .w(px(CARD_WIDTH))
             .child(self.detail_card.clone());
-        Some(if self.details_on_left(cx) {
+        let place = if self.details_on_left(cx) {
             place.left(px(left))
         } else {
             place.right(px(14.))
-        })
+        };
+        Some(place.into_any_element())
     }
 }
 
@@ -958,7 +1107,7 @@ impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Runs on every frame, whichever pane changed: keep it small.
         let unfinished_bar = self.unfinished_bar(cx);
-        let sidebar = look::sidebar_shown(cx);
+        let sidebar = self.sidebar_visible(window, cx);
         let t = tokens(cx);
         // Window-wide, so a drag keeps following the pointer over anything.
         let pointer = cx.entity().downgrade();
@@ -982,10 +1131,14 @@ impl Render for MainView {
         )
         .absolute()
         .size_0();
-        // One panel at a time: the editor, else the tasks.
-        let side: Option<AnyView> = match &self.editor {
-            Some(editor) => Some(editor.clone().into()),
-            None => self.tasks_visible().then(|| self.tasks.clone().into()),
+        // One panel at a time: the editor, else the one that is open.
+        let side: Option<AnyElement> = match &self.editor {
+            Some(editor) => Some(editor.clone().into_any_element()),
+            None if self.insights_visible() => Some(self.insights_pane()),
+            None if self.timesheet_visible() => Some(self.time.sheet.clone().into_any_element()),
+            None => self
+                .tasks_visible()
+                .then(|| self.tasks.clone().into_any_element()),
         };
         let joined = side.is_some();
         // The calendar's surface. With a side panel its right edge is the
@@ -1005,9 +1158,11 @@ impl Render for MainView {
             })
             .overflow_hidden()
             .child(div().flex_1().min_h_0().w_full().child(self.calendar(cx)))
-            .children(self.details(cx))
+            .children(self.details(window, cx))
+            .children(self.render_mode(window, cx))
             // At the bottom: notifications cover the top right corner.
-            .children(unfinished_bar);
+            .children(unfinished_bar)
+            .children(self.away_card(cx));
         // The editor sits beside this context, not inside it: its inputs must
         // not trigger the single-letter keys.
         let main = h_flex()
@@ -1015,10 +1170,37 @@ impl Render for MainView {
             .min_w_0()
             .h_full()
             .items_stretch()
-            .key_context(CONTEXT)
+            .key_context(if self.in_mode() {
+                crate::ui::planner::MAIN_IN_MODE
+            } else {
+                CONTEXT
+            })
+            .on_action(cx.listener(Self::on_planner_cancel))
+            .on_action(cx.listener(Self::on_planner_confirm))
+            .on_action(cx.listener(Self::on_planner_next))
+            .on_action(cx.listener(Self::on_planner_previous))
+            .on_action(cx.listener(Self::on_planner_toggle))
+            .on_action(cx.listener(Self::on_planner_remove))
+            .on_action(cx.listener(Self::on_planner_earlier))
+            .on_action(cx.listener(Self::on_planner_later))
+            .on_action(cx.listener(|this, _: &PlanDay, window, cx| {
+                this.start_plan(crate::plan::Reach::Day, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShareFree, window, cx| {
+                this.start_share(crate::ui::planner::Preset::Shown, window, cx)
+            }))
             .on_action(cx.listener(Self::on_new_event))
+            .on_action(cx.listener(Self::on_new_event_in_editor))
             .on_action(cx.listener(Self::on_edit_event))
             .on_action(cx.listener(Self::on_delete_event))
+            .on_action(cx.listener(Self::on_duplicate_event))
+            .on_action(cx.listener(Self::on_join_call))
+            .on_action(cx.listener(Self::toggle_up_next))
+            .on_action(cx.listener(Self::on_copy_event))
+            .on_action(cx.listener(Self::toggle_shortcuts))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(true), None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom(Some(false), None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.zoom(None, None, cx)))
             .on_action(cx.listener(Self::close_detail))
             .on_action(cx.listener(Self::previous_row))
             .on_action(cx.listener(Self::jump_to_today))
@@ -1056,7 +1238,25 @@ impl Render for MainView {
             .on_action(cx.listener(Self::toggle_palette))
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(
+                cx.listener(|this, _: &ToggleInsights, window, cx| {
+                    this.toggle_insights(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &InsightsPreviousYear, _, cx| {
+                    this.step_insights_year(-1, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &InsightsNextYear, _, cx| this.step_insights_year(1, cx)),
+            )
+            .on_action(cx.listener(Self::on_toggle_timer))
+            .on_action(cx.listener(Self::on_undo))
+            .on_action(cx.listener(Self::on_toggle_compare))
+            .on_action(cx.listener(Self::on_toggle_timesheet))
             .child(pointer_events)
+            .child(self.time_pointer_events(cx))
             .child(
                 title_bar().child(
                     div()
@@ -1091,6 +1291,9 @@ impl Render for MainView {
                     }),
             )
             .children(self.render_overlay(window, cx))
+            .children(self.render_glance(window, cx))
+            .children(self.render_menu())
+            .children(self.render_carried(cx))
     }
 }
 
@@ -1238,6 +1441,29 @@ mod tests {
         assert_eq!(detail_title(&view, cx), None);
     }
 
+    /// The window is 800 px wide: no room for the sidebar, a week and the
+    /// tasks together.
+    #[gpui_kit::test]
+    fn in_a_small_window_the_sidebar_makes_room_for_a_panel(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("takt.sqlite3");
+        seed_one_event(&db);
+        let (window, view, _commands) = open_in(&db, ViewKind::Week, cx);
+        let shown = |cx: &mut TestAppContext| {
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                view.read(cx).sidebar_visible(window, cx)
+            })
+            .unwrap()
+        };
+        cx.run_until_parked();
+        assert!(shown(cx));
+        press(window, "g", cx);
+        assert!(!shown(cx));
+        press(window, "g", cx);
+        assert!(shown(cx), "it comes back once the tasks are closed");
+    }
+
     #[gpui_kit::test]
     fn k_on_the_first_row_loads_earlier_days_and_t_returns(cx: &mut TestAppContext) {
         let (_dir, window, view, _commands) = open_with_selected_event(cx);
@@ -1259,11 +1485,11 @@ mod tests {
     fn k_below_the_first_row_moves_up(cx: &mut TestAppContext) {
         let (_dir, window, view, _commands) = open_with_selected_event(cx);
         let model = cx.read(|cx| view.read(cx).model().clone());
-        // A second event two hours after the first.
+        // A second event after the first.
         {
             let db = cx.read(|cx| model.read(cx).db().to_owned());
             let mut store = takt_store::Store::open(&db).unwrap();
-            let start = Utc::now() + TimeDelta::hours(3);
+            let start = today_at(12);
             let event: Item<EventFields> = Item::from_value(json!({
                 "id": "e2", "summary": "Later",
                 "start": {"dateTime": start.to_rfc3339()},
@@ -1319,7 +1545,7 @@ mod tests {
         {
             let db = cx.read(|cx| model.read(cx).db().to_owned());
             let mut store = takt_store::Store::open(&db).unwrap();
-            let start = Utc::now() + TimeDelta::hours(3);
+            let start = today_at(12);
             let event: Item<EventFields> = Item::from_value(json!({
                 "id": "e2", "summary": "Later",
                 "start": {"dateTime": start.to_rfc3339()},
@@ -1396,14 +1622,21 @@ mod tests {
         assert_eq!(commands.try_recv(), Ok(Command::AddAccount));
     }
 
-    /// Seeds one event an hour from now.
+    /// An hour of today in UTC, the zone the tests show: counting from now
+    /// would put an event on the next day late in the evening.
+    fn today_at(hour: u32) -> chrono::DateTime<Utc> {
+        let today = crate::clock::now().date_naive();
+        today.and_hms_opt(hour, 0, 0).unwrap().and_utc()
+    }
+
+    /// Seeds one event today at 10:00.
     fn seed_one_event(db: &std::path::Path) {
         let mut store = takt_store::Store::open(db).unwrap();
         store.upsert_account("acc", "me@example.com").unwrap();
         let cal: Item<CalendarListEntry> =
             Item::from_value(json!({"id": "cal", "selected": true})).unwrap();
         store.apply_calendar_list_page("acc", &[cal], None).unwrap();
-        let start = Utc::now() + TimeDelta::hours(1);
+        let start = today_at(10);
         let event: Item<EventFields> = Item::from_value(json!({
             "id": "e", "summary": "Soon",
             "start": {"dateTime": start.to_rfc3339()},
@@ -1495,7 +1728,7 @@ mod tests {
 
     /// Seeds "Holiday" all day today and "Lunch" at 12:00 UTC today, plus `extra`.
     fn seed_today(db: &std::path::Path, extra: &[Item<EventFields>]) -> chrono::NaiveDate {
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         let mut store = takt_store::Store::open(db).unwrap();
         store.upsert_account("acc", "me@example.com").unwrap();
         let cal: Item<CalendarListEntry> =
@@ -1555,7 +1788,7 @@ mod tests {
             let view = self.view.clone();
             cx.update_window(self.window, |_, window, cx| {
                 let scroll = view.read(cx).grid_scroll.clone();
-                scroll.set_offset(point(px(0.), px(-11. * crate::ui::time_grid::HOUR_HEIGHT)));
+                scroll.set_offset(point(px(0.), px(-11. * 52.)));
                 window.refresh();
                 window.render_frame(cx);
             })
@@ -1591,6 +1824,24 @@ mod tests {
                 _ => None,
             })
         }
+    }
+
+    #[gpui_kit::test]
+    fn a_grid_told_to_scroll_past_its_end_draws_what_is_there(cx: &mut TestAppContext) {
+        let today = crate::clock::now().date_naive();
+        let tea = timed("tea", "Tea", today, 16);
+        let grid = Grid::open(ViewKind::Week, &[tea], cx);
+        let view = grid.view.clone();
+        cx.update_window(grid.window, |_, window, cx| {
+            // As it happens at 23:59: the last screenful begins well before it.
+            let scroll = view.read(cx).grid_scroll.clone();
+            scroll.set_offset(point(px(0.), px(-22. * 52.)));
+            window.refresh();
+            window.render_frame(cx);
+            let block = id(format!("block-acc-cal-tea-{today}"));
+            assert!(window.try_find(block).is_some());
+        })
+        .unwrap();
     }
 
     #[gpui_kit::test]
@@ -1777,7 +2028,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_full_month_cell_says_how_many_more_and_opens_the_day(cx: &mut TestAppContext) {
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         let extra: Vec<_> = (0..10)
             .map(|n| timed(&format!("extra{n}"), "Extra", today, 8 + n))
             .collect();
@@ -1860,7 +2111,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn the_palette_finds_an_event_weeks_away_and_opens_it(cx: &mut TestAppContext) {
-        let day = Utc::now().date_naive() + TimeDelta::days(45);
+        let day = crate::clock::now().date_naive() + TimeDelta::days(45);
         let grid = Grid::open(
             ViewKind::Week,
             &[timed("far", "Zebra planning", day, 15)],
@@ -1957,7 +2208,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_hours_start_right_under_the_all_day_events(cx: &mut TestAppContext) {
         for count in [0, 2, 9] {
-            let today = Utc::now().date_naive();
+            let today = crate::clock::now().date_naive();
             let events: Vec<_> = (0..count)
                 .map(|n| {
                     Item::from_value(json!({
@@ -1985,7 +2236,7 @@ mod tests {
     fn glass_knows_the_events_on_screen(cx: &mut TestAppContext) {
         use crate::ui::glass::{Part, noted};
 
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         let grid = Grid::open(ViewKind::Day, &[timed("one", "One", today, 12)], cx);
         let block = |cx: &mut TestAppContext| {
             cx.update_window(grid.window, |_, window, _| {
@@ -2010,7 +2261,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn details_go_to_the_other_side_of_the_grid(cx: &mut TestAppContext) {
-        let today = Utc::now().date_naive();
+        let today = crate::clock::now().date_naive();
         let monday = today - TimeDelta::days(today.weekday().num_days_from_monday().into());
         let sunday = monday + TimeDelta::days(6);
         let grid = Grid::open(
@@ -2033,6 +2284,8 @@ mod tests {
                     !card.intersects(&block),
                     "{event}: {card:?} covers {block:?}"
                 );
+                let gap = (card.left() - block.right()).max(block.left() - card.right());
+                assert!(gap < px(16.), "{event}: {card:?} is far from {block:?}");
                 card.left() < block.left()
             })
             .unwrap()

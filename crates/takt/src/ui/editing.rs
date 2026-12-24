@@ -17,7 +17,8 @@ use serde_json::Value;
 use takt_store::{CalendarRow, ColorPalette, Store, StoreError, When};
 use takt_sync::{Command, InstanceOf, WriteError, WriteOp, WriteOutcome, WriteRequest};
 
-use crate::agenda::{DEFAULT_COLOR, RowKey, parse_hex};
+use crate::agenda::{AgendaRow, DEFAULT_COLOR, RowKey, parse_hex};
+use crate::clock;
 use crate::draft::{
     DraftTime, EventDraft, base_of, exception_raw, has_guests_to_notify, local_instant,
     occurrence_raw,
@@ -30,10 +31,11 @@ use crate::ui::controls::{ghost_button, icon, primary_button};
 use crate::ui::editor::{
     CalendarChoice, EditorEvent, EditorSetup, EventEditor, Existing, SaveRequest,
 };
+use crate::ui::look;
 use crate::ui::main_view::{MainView, find_chip};
 use crate::ui::scope_prompt::{self, Dismissed, Picked, PromptSetup};
 use crate::ui::theme::tokens;
-use crate::ui::time_grid::HOUR_HEIGHT;
+use crate::undo::Entry;
 use crate::view::ViewKind;
 
 /// Events snap to this many minutes while dragged.
@@ -57,6 +59,12 @@ pub struct EventRef {
 impl EventRef {
     pub fn of_chip(chip: &Chip) -> Option<EventRef> {
         EventRef::new(&chip.key, chip.start, chip.end, &chip.title, chip.color)
+    }
+
+    /// The event of an agenda row; `None` for a task.
+    pub fn of_row(row: &AgendaRow) -> Option<EventRef> {
+        let (start, end) = row.times?;
+        EventRef::new(&row.key, start, end, &row.title, row.color)
     }
 
     fn new(key: &RowKey, start: When, end: When, title: &str, color: u32) -> Option<EventRef> {
@@ -107,12 +115,31 @@ pub(super) enum Pending {
         account_id: String,
         /// `None` for a new event.
         event_id: Option<String>,
+        /// The editor that saved: an answer that outlives it is not for
+        /// whichever editor is open now.
+        editor: EntityId,
     },
     Quick {
         /// What to say when it fails, e.g. "The event was not moved".
         failed: &'static str,
-        closes_editor: bool,
+        /// The editor to close, if it is still the one that asked.
+        closes_editor: Option<EntityId>,
     },
+    /// A write that takes a change back.
+    Undo(Box<Entry>),
+    /// Made by the quick-add card.
+    Compose(Composed),
+}
+
+/// What the quick-add card's write needs to know when it is answered.
+#[derive(Debug, Clone)]
+pub(super) struct Composed {
+    pub account_id: String,
+    /// The day it was put on, to show it there.
+    pub day: Option<NaiveDate>,
+    pub task: bool,
+    /// The card that sent it, if it is still the one that asked.
+    pub card: Option<EntityId>,
 }
 
 /// Where a dragged event should go.
@@ -175,6 +202,27 @@ pub struct Drag {
     /// the view has been read again, so the event does not jump back first.
     pub settling: bool,
     answered: bool,
+}
+
+impl Drag {
+    /// Where the quick-add card would put an event, drawn like a drag that
+    /// is not in progress. `event` gives it a title and a colour.
+    pub(super) fn ghost(preview: Preview, event: EventRef) -> Drag {
+        let anchor = match preview {
+            Preview::Timed { start, .. } => start,
+            Preview::Day(day) => day.and_time(NaiveTime::MIN),
+        };
+        Drag {
+            event: Some(event),
+            mode: DragMode::Move,
+            anchor,
+            initial: preview,
+            preview,
+            moved: true,
+            settling: true,
+            answered: false,
+        }
+    }
 }
 
 fn snap(time: NaiveDateTime) -> NaiveDateTime {
@@ -249,11 +297,11 @@ fn event_colors(palettes: &HashMap<String, ColorPalette>) -> HashMap<String, Vec
 
 /// What a change needs from the cache.
 pub(super) struct Read {
-    raw: Option<Value>,
+    pub raw: Option<Value>,
     /// The series of a changed occurrence, which has a row of its own.
-    series: Option<Value>,
+    pub series: Option<Value>,
     /// The rows of the series' changed and deleted occurrences.
-    exceptions: Vec<Value>,
+    pub exceptions: Vec<Value>,
     palettes: HashMap<String, ColorPalette>,
 }
 
@@ -477,10 +525,15 @@ struct Quick {
     title: String,
     /// What to say when it fails, e.g. "The event was not moved".
     failed: &'static str,
-    closes_editor: bool,
+    closes_editor: Option<EntityId>,
 }
 
 impl MainView {
+    /// Whether takt may change `event`.
+    pub(super) fn can_change(&self, event: &EventRef, cx: &App) -> bool {
+        self.is_writable(&event.account_id, &event.calendar_id, cx)
+    }
+
     fn is_writable(&self, account_id: &str, calendar_id: &str, cx: &App) -> bool {
         self.model
             .read(cx)
@@ -514,10 +567,7 @@ impl MainView {
             .iter()
             .flat_map(|section| &section.rows)
             .find(|row| row.key == *key)
-            .and_then(|row| {
-                let (start, end) = row.times?;
-                EventRef::new(key, start, end, &row.title, row.color)
-            })
+            .and_then(EventRef::of_row)
     }
 
     /// The event the editing keys act on: the selected one, else the one
@@ -538,7 +588,7 @@ impl MainView {
 
     /// Reads an event's JSON (when `event` is given) and the colour palettes
     /// in the background, then runs `then` with them.
-    fn read_then(
+    pub(super) fn read_then(
         &mut self,
         event: Option<&EventRef>,
         window: &mut Window,
@@ -576,7 +626,7 @@ impl MainView {
     }
 
     /// False, with a notice, while an editor holds typed changes.
-    fn editor_is_free(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn editor_is_free(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let busy = self.editor.as_ref().is_some_and(|editor| {
             let editor = editor.read(cx);
             editor.saving || editor.is_dirty(cx)
@@ -600,19 +650,16 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.editor_is_free(window, cx) {
-            return;
-        }
+        let time = time.unwrap_or_else(|| self.usual_time(cx));
+        self.new_event_from(EventDraft::new(time), None, window, cx);
+    }
+
+    /// When a new event is, unless something says otherwise; see
+    /// [`Self::new_event`].
+    pub(super) fn usual_time(&self, cx: &App) -> DraftTime {
         let model = self.model.read(cx);
         let (tz, today, anchor, view) = (model.tz, model.today(), model.anchor(), model.view());
-        let use_24h = model.snapshot.use_24h;
-        let week_start = model.week_start();
-        let calendars = calendar_choices(&model.snapshot, None);
-        if calendars.is_empty() {
-            return self.notice("There is no calendar you can add events to.", window, cx);
-        }
-        let calendar = calendars.iter().position(|c| c.primary).unwrap_or(0);
-        let time = time.unwrap_or_else(|| {
+        {
             let day = if view == ViewKind::Agenda {
                 today
             } else {
@@ -624,22 +671,52 @@ impl MainView {
                     last: day,
                 };
             }
-            let from = if day == today {
-                next_half_hour(Utc::now().with_timezone(&tz).time())
+            let start = if day == today {
+                next_half_hour(clock::now().with_timezone(&tz).naive_local())
             } else {
-                NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()
+                day.and_time(NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default())
             };
-            let start = day.and_time(from);
             DraftTime::Timed {
                 start,
                 end: start + TimeDelta::hours(1),
                 zone: tz,
             }
+        }
+    }
+
+    /// Opens the editor on a new event that already says something. It goes
+    /// to `calendar` (its account and ID) if that can be written to, else to
+    /// a primary one.
+    pub(super) fn new_event_from(
+        &mut self,
+        draft: EventDraft,
+        calendar: Option<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.editor_is_free(window, cx) {
+            return;
+        }
+        let model = self.model.read(cx);
+        let (tz, today) = (model.tz, model.today());
+        let use_24h = model.snapshot.use_24h;
+        let week_start = model.week_start();
+        let calendars = calendar_choices(&model.snapshot, None);
+        if calendars.is_empty() {
+            return self.notice("There is no calendar you can add events to.", window, cx);
+        }
+        let wanted = calendar.and_then(|(account_id, calendar_id)| {
+            calendars
+                .iter()
+                .position(|c| c.account_id == account_id && c.calendar_id == calendar_id)
         });
+        let calendar = wanted
+            .or_else(|| calendars.iter().position(|c| c.primary))
+            .unwrap_or(0);
         self.read_then(None, window, cx, move |view, read, window, cx| {
             let setup = EditorSetup {
                 existing: None,
-                draft: EventDraft::new(time),
+                draft,
                 calendars,
                 calendar,
                 colors: event_colors(&read.palettes),
@@ -707,6 +784,8 @@ impl MainView {
     }
 
     fn open_editor(&mut self, setup: EditorSetup, window: &mut Window, cx: &mut Context<Self>) {
+        // One thing at a time: the editor ends plan and share.
+        self.leave_mode(window, cx);
         let editor = cx.new(|cx| EventEditor::new(setup, window, cx));
         self.editor_events = Some(cx.subscribe_in(
             &editor,
@@ -743,6 +822,10 @@ impl MainView {
                     WriteOp::Split { series_id, .. } => Some(series_id.clone()),
                     _ => None,
                 };
+                // Only the open editor is subscribed to.
+                let Some(editor) = self.editor.as_ref().map(Entity::entity_id) else {
+                    return;
+                };
                 self.send_write(
                     request.account_id.clone(),
                     request.calendar_id.clone(),
@@ -751,6 +834,7 @@ impl MainView {
                     Pending::Editor {
                         account_id: request.account_id.clone(),
                         event_id,
+                        editor,
                     },
                 );
             }
@@ -764,7 +848,7 @@ impl MainView {
         }
     }
 
-    fn send_write(
+    pub(super) fn send_write(
         &mut self,
         account_id: String,
         calendar_id: String,
@@ -774,6 +858,7 @@ impl MainView {
     ) -> u64 {
         self.next_write += 1;
         let id = self.next_write;
+        self.plan_undo(id, &account_id, &calendar_id, &op, notify_guests, &pending);
         self.pending.insert(id, pending);
         if matches!(op, WriteOp::Split { .. }) {
             self.splits.insert(
@@ -815,7 +900,7 @@ impl MainView {
             "Both the old and the new series are in Google Calendar, and the change is not finished ({reason})."
         );
         let from_editor = matches!(pending, Pending::Editor { .. });
-        self.drag = None;
+        self.drop_settled_drag();
         self.unfinished = Some(Unfinished {
             request,
             from_editor,
@@ -838,15 +923,17 @@ impl MainView {
             return;
         }
         let (request, from_editor) = (unfinished.request.clone(), unfinished.from_editor);
-        let pending = if from_editor && self.editor.is_some() {
+        let open = self.editor.as_ref().map(Entity::entity_id);
+        let pending = if let Some(editor) = open.filter(|_| from_editor) {
             Pending::Editor {
                 account_id: request.account_id.clone(),
                 event_id: None,
+                editor,
             }
         } else {
             Pending::Quick {
                 failed: "The series was not split",
-                closes_editor: false,
+                closes_editor: None,
             }
         };
         let id = self.send_write(
@@ -909,6 +996,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.offer_undo(id, result, None, window, cx);
         let split = self.splits.remove(&id);
         let Some(pending) = self.pending.remove(&id) else {
             return;
@@ -933,8 +1021,13 @@ impl MainView {
             Pending::Editor {
                 account_id,
                 event_id,
+                editor,
             } => {
-                let Some(editor) = self.editor.clone() else {
+                let Some(editor) = self
+                    .editor
+                    .clone()
+                    .filter(|open| open.entity_id() == editor)
+                else {
                     return;
                 };
                 match (result, event_id) {
@@ -964,30 +1057,46 @@ impl MainView {
                     }
                 }
             }
+            Pending::Compose(made) => self.composer_write_done(made, result, window, cx),
             Pending::Quick {
                 failed,
                 closes_editor,
             } => match result {
                 Ok(_) => {
-                    if closes_editor {
+                    if closes_editor
+                        .is_some_and(|id| self.editor.as_ref().map(Entity::entity_id) == Some(id))
+                    {
                         self.close_editor(window, cx);
                     }
                     // Keep a dropped event's preview until the read that
                     // shows it in its new place has landed.
-                    if self.model.read(cx).is_loading() {
-                        if let Some(drag) = &mut self.drag {
-                            drag.answered = true;
+                    // Not a drag that began since: it is the pointer's, not
+                    // this write's.
+                    if self.drag.as_ref().is_some_and(|drag| drag.settling) {
+                        if self.model.read(cx).is_loading() {
+                            if let Some(drag) = &mut self.drag {
+                                drag.answered = true;
+                            }
+                        } else {
+                            self.drag = None;
                         }
-                    } else {
-                        self.drag = None;
                     }
                     cx.notify();
                 }
                 Err(error) => {
-                    self.drag = None;
+                    self.drop_settled_drag();
                     self.notice(format!("{failed}: {error}."), window, cx);
                 }
             },
+            Pending::Undo(entry) => self.on_undone(&entry, result, window, cx),
+        }
+    }
+
+    /// Removes the preview of a dropped event, not a drag the pointer is
+    /// making.
+    fn drop_settled_drag(&mut self) {
+        if self.drag.as_ref().is_some_and(|drag| drag.settling) {
+            self.drag = None;
         }
     }
 
@@ -1157,7 +1266,9 @@ impl MainView {
                 } else {
                     "The event is deleted from Google Calendar."
                 };
-                let closes_editor = view.editing.as_ref() == Some(&event);
+                let closes_editor = (view.editing.as_ref() == Some(&event))
+                    .then(|| view.editor.as_ref().map(Entity::entity_id))
+                    .flatten();
                 if existing.series.is_some() {
                     return view.ask_scope(
                         Quick {
@@ -1180,8 +1291,16 @@ impl MainView {
                 let this = cx.entity().downgrade();
                 let (account_id, calendar_id) =
                     (event.account_id.clone(), event.calendar_id.clone());
-                let chosen = Rc::new(move |notify: bool, _: &mut Window, cx: &mut App| {
+                let original = existing.original.clone();
+                let chosen = Rc::new(move |notify: bool, window: &mut Window, cx: &mut App| {
+                    // The dialog does not hand the keyboard back, and Ctrl+Z
+                    // is what comes next.
+                    let again = this.clone();
+                    window.defer(cx, move |window, cx| {
+                        let _ = again.update(cx, |view, cx| view.focus_view(window, cx));
+                    });
                     let _ = this.update(cx, |view, _| {
+                        view.remember_deleted(original.clone());
                         view.send_write(
                             account_id.clone(),
                             calendar_id.clone(),
@@ -1253,7 +1372,7 @@ impl MainView {
                             draft: Some(draft),
                             reply: true,
                             failed: "Your reply was not saved",
-                            closes_editor: false,
+                            closes_editor: None,
                         },
                         window,
                         cx,
@@ -1272,7 +1391,7 @@ impl MainView {
                     false,
                     Pending::Quick {
                         failed: "Your reply was not saved",
-                        closes_editor: false,
+                        closes_editor: None,
                     },
                 );
             },
@@ -1322,7 +1441,7 @@ impl MainView {
                             draft: Some(draft),
                             reply: false,
                             failed: "The event was not moved",
-                            closes_editor: false,
+                            closes_editor: None,
                         },
                         window,
                         cx,
@@ -1340,7 +1459,7 @@ impl MainView {
                     (event.account_id.clone(), event.calendar_id.clone());
                 let pending = || Pending::Quick {
                     failed: "The event was not moved",
-                    closes_editor: false,
+                    closes_editor: None,
                 };
                 if !guests {
                     view.send_write(account_id, calendar_id, op, false, pending());
@@ -1386,7 +1505,7 @@ impl MainView {
     // ---- Dragging ----
 
     /// The wall-clock time under `position` in the time grid.
-    fn time_at(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDateTime> {
+    pub(super) fn time_at(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDateTime> {
         let bounds = self.time_area.get()?;
         let days = &self.model.read(cx).snapshot.grid.days;
         let width = f32::from(bounds.size.width);
@@ -1395,9 +1514,17 @@ impl MainView {
         }
         let across = f32::from(position.x - bounds.origin.x) / width * days.len() as f32;
         let column = (across.floor() as isize).clamp(0, days.len() as isize - 1) as usize;
-        let down = f32::from(position.y - bounds.origin.y) / HOUR_HEIGHT * 60.;
+        let down = f32::from(position.y - bounds.origin.y) / look::hour_height(cx) * 60.;
         let minutes = down.clamp(0., 24. * 60.) as i64;
         Some(days[column].date.and_time(NaiveTime::MIN) + TimeDelta::minutes(minutes))
+    }
+
+    /// The start of the half hour under `position`: where a new event of an
+    /// hour goes.
+    pub(super) fn half_hour_at(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDateTime> {
+        let at = self.time_at(position, cx)?;
+        let minutes = i64::from(at.time().num_seconds_from_midnight()) / 60 / 30 * 30;
+        Some(at.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(minutes))
     }
 
     /// The day under `position` in the month, or in a week's all-day strip.
@@ -1443,15 +1570,16 @@ impl MainView {
         if std::mem::replace(&mut self.press_claimed, true) {
             return;
         }
+        // Plan and share take the hours' presses for themselves.
+        if self.mode_press(position, cx) {
+            return;
+        }
         match (clicks, event) {
             (2, Some(event)) => self.edit_event(event, window, cx),
             (2, None) => {
-                let Some(at) = self.time_at(position, cx) else {
+                let Some(start) = self.half_hour_at(position, cx) else {
                     return;
                 };
-                // An hour from the half hour the pointer is in.
-                let minutes = i64::from(at.time().num_seconds_from_midnight()) / 60 / 30 * 30;
-                let start = at.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(minutes);
                 let zone = self.model.read(cx).tz;
                 self.new_event(
                     Some(DraftTime::Timed {
@@ -1475,7 +1603,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if std::mem::replace(&mut self.press_claimed, true) || clicks != 2 {
+        if std::mem::replace(&mut self.press_claimed, true) || clicks != 2 || self.in_mode() {
             return;
         }
         self.new_event(
@@ -1555,6 +1683,9 @@ impl MainView {
         pressed: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.mode_drag_to(position, pressed, cx) {
+            return;
+        }
         let Some(drag) = &self.drag else {
             return;
         };
@@ -1611,6 +1742,9 @@ impl MainView {
     /// The button came up: a drag that went somewhere is carried out.
     pub(super) fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.press_claimed = false;
+        if self.mode_drag_end(window, cx) {
+            return;
+        }
         let Some(drag) = &mut self.drag else {
             return;
         };

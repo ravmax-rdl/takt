@@ -218,7 +218,10 @@ pub(crate) fn occurrence(
         location: fields.location.clone(),
         color_id: fields.color_id.clone(),
         self_response: fields.self_response().map(str::to_owned),
+        guests: fields.guests(),
+        free: fields.is_free(),
         recurrence_error,
+        out_of_office: fields.event_type.as_deref() == Some("outOfOffice"),
     }
 }
 

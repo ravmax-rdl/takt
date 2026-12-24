@@ -1,13 +1,14 @@
 //! Repeating events through a headless window: the scope prompt from delete,
 //! drop, reply and save, and the Repeats field.
 
-use chrono::{NaiveDate, TimeDelta, Utc};
+use chrono::{NaiveDate, TimeDelta};
 use gpui_kit::TestAppContext;
 use serde_json::{Value, json};
 use takt_store::When;
 use takt_sync::{InstanceOf, WriteOp};
 
 use super::editing_tests::{Rig, lunch, patch_of, with_guests};
+use crate::clock;
 use crate::view::ViewKind;
 
 /// "Lunch" every day at 12:00 UTC since the day before yesterday, so that
@@ -33,7 +34,7 @@ fn ended(today: NaiveDate) -> Value {
 }
 
 fn open(events: &[Value], cx: &mut TestAppContext) -> (Rig, NaiveDate) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     (Rig::open(ViewKind::Day, events, cx), today)
 }
 
@@ -41,7 +42,7 @@ fn open(events: &[Value], cx: &mut TestAppContext) -> (Rig, NaiveDate) {
 
 #[gpui_kit::test]
 fn delete_asks_which_events_and_each_key_picks_one(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.click(rig.block(&instance(today)), cx);
 
@@ -79,7 +80,7 @@ fn delete_asks_which_events_and_each_key_picks_one(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn enter_takes_the_focused_choice_and_the_arrows_move_it(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.click(rig.block(&instance(today)), cx);
 
@@ -112,7 +113,7 @@ fn enter_takes_the_focused_choice_and_the_arrows_move_it(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn the_first_occurrence_is_not_offered_this_and_following(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let mut series = lunch(today);
     series["id"] = "daily".into();
     series["recurrence"] = json!(["RRULE:FREQ=DAILY"]);
@@ -130,7 +131,7 @@ fn the_first_occurrence_is_not_offered_this_and_following(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn a_series_with_guests_has_the_email_tick_box(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[with_guests(daily(today), true)], cx);
     rig.click(rig.block(&instance(today)), cx);
 
@@ -146,7 +147,7 @@ fn a_series_with_guests_has_the_email_tick_box(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_single_event_still_gets_the_yes_or_no_question(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[lunch(today)], cx);
     rig.click(rig.block("lunch"), cx);
     rig.press("delete", cx);
@@ -162,7 +163,7 @@ fn a_single_event_still_gets_the_yes_or_no_question(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_drop_asks_and_all_events_goes_to_the_series(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.drag(rig.block(&instance(today)), rig.slot(15), cx);
     rig.no_write();
@@ -182,7 +183,7 @@ fn a_drop_asks_and_all_events_goes_to_the_series(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_drop_for_this_event_goes_to_the_occurrence(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.drag(rig.block(&instance(today)), rig.slot(15), cx);
     rig.press("1", cx);
@@ -194,7 +195,7 @@ fn a_drop_for_this_event_goes_to_the_occurrence(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn escape_after_a_drop_sends_nothing_and_clears_the_preview(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.drag(rig.block(&instance(today)), rig.slot(15), cx);
     assert!(
@@ -213,7 +214,7 @@ fn escape_after_a_drop_sends_nothing_and_clears_the_preview(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn a_reply_is_for_this_event_or_all_events(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[with_guests(daily(today), false)], cx);
     rig.click(rig.block(&instance(today)), cx);
     rig.click("detail-reply-accepted", cx);
@@ -268,7 +269,7 @@ fn set_repeat(rig: &Rig, repeat: Repeat, custom: bool, cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn a_new_event_can_repeat(cx: &mut TestAppContext) {
     let (rig, _) = open(&[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     rig.input("Standup", cx);
     set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
     rig.press("enter", cx);
@@ -286,7 +287,7 @@ fn a_new_event_can_repeat(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_custom_rows_are_read_into_the_rule(cx: &mut TestAppContext) {
     let (rig, _) = open(&[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     rig.input("Review", cx);
     let custom = Repeat::Simple(Rule {
         freq: Freq::Weekly,
@@ -321,7 +322,7 @@ fn the_custom_rows_are_read_into_the_rule(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_preset_follows_the_start_date(cx: &mut TestAppContext) {
     let (rig, today) = open(&[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
     let editor = rig.editor(cx).unwrap();
     let label = |cx: &mut TestAppContext| cx.read(|cx| editor.read(cx).repeat_label(cx));
@@ -341,7 +342,7 @@ fn a_preset_follows_the_start_date(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn saving_an_occurrence_asks_which_events(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.double_click(rig.block(&instance(today)), cx);
     rig.set(cx, |e| e.title.clone(), "Lunch out");
@@ -390,7 +391,7 @@ fn saving_an_occurrence_asks_which_events(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_changed_rule_cannot_be_saved_for_this_event_alone(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.double_click(rig.block(&instance(today)), cx);
     set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
@@ -410,7 +411,7 @@ fn a_changed_rule_cannot_be_saved_for_this_event_alone(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn an_untouched_occurrence_closes_without_asking(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.double_click(rig.block(&instance(today)), cx);
     rig.click("editor-save", cx);
@@ -420,7 +421,7 @@ fn an_untouched_occurrence_closes_without_asking(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn escape_in_the_prompt_keeps_the_editor_and_what_was_typed(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.double_click(rig.block(&instance(today)), cx);
     rig.set(cx, |e| e.title.clone(), "Lunch out");
@@ -438,7 +439,7 @@ fn escape_in_the_prompt_keeps_the_editor_and_what_was_typed(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn a_custom_rule_carries_the_weeks_first_day_for_days_and_weeks_only(cx: &mut TestAppContext) {
     let (rig, _) = open(&[], cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     rig.input("Review", cx);
     set_repeat(&rig, rule(Freq::Weekly, On::Start), false, cx);
     let editor = rig.editor(cx).unwrap();
@@ -490,7 +491,7 @@ fn done() -> Result<WriteOutcome, WriteError> {
 
 #[gpui_kit::test]
 fn an_unfinished_split_is_finished_from_the_editor(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.double_click(rig.block(&instance(today)), cx);
     rig.set(cx, |e| e.title.clone(), "Lunch out");
@@ -525,7 +526,7 @@ fn an_unfinished_split_is_finished_from_the_editor(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn an_unfinished_drop_is_retried_or_left_from_the_bar(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.drag(rig.block(&instance(today)), rig.slot(15), cx);
     rig.press("2", cx);
@@ -553,7 +554,7 @@ fn an_unfinished_drop_is_retried_or_left_from_the_bar(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_retry_that_fails_can_be_tried_again(cx: &mut TestAppContext) {
-    let today = Utc::now().date_naive();
+    let today = clock::now().date_naive();
     let (rig, _) = open(&[daily(today)], cx);
     rig.drag(rig.block(&instance(today)), rig.slot(15), cx);
     rig.press("2", cx);

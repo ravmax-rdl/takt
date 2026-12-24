@@ -42,6 +42,9 @@ impl MainView {
         }
         self.tasks_open = open;
         if open {
+            self.close_insights(cx);
+            // One panel at a time on this side.
+            self.time.sheet_open = false;
             self.tasks.update(cx, |panel, cx| {
                 panel.reload(cx);
                 panel.focus_list(window, cx);
@@ -60,6 +63,23 @@ impl MainView {
     ) {
         match event {
             TasksEvent::Close => self.set_tasks_open(false, window, cx),
+            TasksEvent::StartTimer(task, title) => {
+                self.start_timer_for_task(task, title, window, cx)
+            }
+            TasksEvent::Block(task) => self.block_time(task.clone(), window, cx),
+            TasksEvent::Loaded => self.planner_after_tasks(cx),
+            TasksEvent::Plan => self.start_plan(crate::plan::Reach::Day, window, cx),
+            TasksEvent::ShowPlanned(at) => {
+                let tz = self.model.read(cx).tz;
+                let key = RowKey::Event {
+                    account_id: at.account_id.clone(),
+                    calendar_id: at.calendar_id.clone(),
+                    event_id: at.event_id.clone(),
+                    instance_id: at.event_id.clone(),
+                };
+                let date = at.start.with_timezone(&tz).date_naive();
+                self.reveal_event(key, date, window, cx);
+            }
         }
     }
 
@@ -78,11 +98,13 @@ impl MainView {
         cx: &mut Context<Self>,
     ) {
         self.detail_load = None;
-        self.detail_key = Some(RowKey::Task {
+        let key = RowKey::Task {
             account_id: chip.task.account_id.clone(),
             list_id: chip.task.list_id.clone(),
             task_id: chip.task.task_id.clone(),
-        });
+        };
+        self.detail_at = self.drawn_at(&key, cx);
+        self.detail_key = Some(key);
         self.detail = Some(DetailContent::Task {
             title: chip.title.clone(),
             when: format!(

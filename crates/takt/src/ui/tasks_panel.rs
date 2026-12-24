@@ -6,27 +6,28 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use async_channel::Sender;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use takt_store::Store;
 use takt_sync::{Command, TaskOp, TaskWriteRequest, WriteError, WriteOutcome};
 
+use crate::clock;
 use crate::tasks::{
     PanelList, PanelTask, Place, Shift, TaskRef, build_panel, completion_patch, create_body,
     edit_patch, read_due,
 };
 use crate::ui::controls::{
-    PANEL_HEADER_HEIGHT, button, field, ghost_button, icon, icon_button, primary_button,
+    PANEL_HEADER_HEIGHT, field, ghost_button, icon, icon_button, pill, primary_button, quiet_field,
     small_icon_button, task_check,
 };
-use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_MD, TextStyles as _, tokens};
+use crate::ui::theme::{CONTROL_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_SM, TextStyles as _, tokens};
 
 /// Width of the panel.
 pub const PANEL_WIDTH: f32 = 360.;
@@ -39,6 +40,9 @@ pub const TASKS_CONTEXT: &str = "Tasks";
 /// Key context of the list of tasks, inside [`TASKS_CONTEXT`] but not around
 /// the inputs: its single-letter keys never fire while typing.
 pub const TASKS_LIST_CONTEXT: &str = "TasksList";
+/// What the list's context is while a task is being edited: its inputs are
+/// inside, so none of the list's single-letter keys may be bound in it.
+pub const TASKS_EDIT_CONTEXT: &str = "TasksEdit";
 
 gpui_kit::actions!(
     takt_tasks,
@@ -55,6 +59,7 @@ gpui_kit::actions!(
         TasksIndent,
         TasksOutdent,
         TasksAdd,
+        TasksBlock,
     ]
 );
 
@@ -78,18 +83,40 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("tab", TasksIndent, Some(TASKS_LIST_CONTEXT)),
         KeyBinding::new("shift-tab", TasksOutdent, Some(TASKS_LIST_CONTEXT)),
         KeyBinding::new("a", TasksAdd, Some(TASKS_LIST_CONTEXT)),
+        KeyBinding::new("b", TasksBlock, Some(TASKS_LIST_CONTEXT)),
+        KeyBinding::new("shift-p", crate::keys::PlanDay, Some(TASKS_LIST_CONTEXT)),
     ]);
 }
 
 pub enum TasksEvent {
     /// Escape or `g` in the panel: the owner hides it.
     Close,
+    /// Track the time spent on this task.
+    StartTimer(TaskRef, String),
+    /// `b` on a task: put it into the next free slot.
+    Block(TaskRef),
+    /// The planner button in the header.
+    Plan,
+    /// The tasks were read again from the cache.
+    Loaded,
+    /// The place a planned task was put was clicked.
+    ShowPlanned(Planned),
+}
+
+/// The event a task was planned into.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Planned {
+    pub start: DateTime<Utc>,
+    pub account_id: String,
+    pub calendar_id: String,
+    pub event_id: String,
 }
 
 /// What a write was for, kept until sync answers it.
 enum Pending {
     Add,
-    Edit,
+    /// The task whose form sent it.
+    Edit(TaskRef),
     Done(TaskRef),
     Move,
     Delete,
@@ -115,6 +142,16 @@ pub struct TasksPanel {
     commands: Sender<Command>,
     tz: Tz,
     pub lists: Vec<PanelList>,
+    /// Where tasks were put on the calendar, the soonest of each.
+    planned: HashMap<TaskRef, Planned>,
+    /// The task a button went down on, until the main view sees the pointer
+    /// move (it may be carried to the hours) or the button come up.
+    pressed: Option<(TaskRef, Point<Pixels>)>,
+    /// A fixed "now", for tests.
+    #[cfg(test)]
+    pub clock: Option<DateTime<Utc>>,
+    /// Times are written as 13:00, not 1:00 PM.
+    pub use_24h: bool,
     pub(super) selected: Option<TaskRef>,
     /// Lists whose completed section is open. Collapsed by default.
     done_open: HashSet<(String, String)>,
@@ -172,6 +209,11 @@ impl TasksPanel {
             commands,
             tz,
             lists: Vec::new(),
+            planned: HashMap::new(),
+            pressed: None,
+            #[cfg(test)]
+            clock: None,
+            use_24h: true,
             selected: None,
             done_open: HashSet::new(),
             focus: cx.focus_handle(),
@@ -211,16 +253,17 @@ impl TasksPanel {
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
-        let (db, tz) = (self.db.clone(), self.tz);
+        let (db, tz, now) = (self.db.clone(), self.tz, self.now());
         let job = cx.background_spawn(async move {
             let store = Store::open_read_only(&db)?;
-            let today = Utc::now().with_timezone(&tz).date_naive();
-            Ok::<_, takt_store::StoreError>(build_panel(
+            let today = clock::now().with_timezone(&tz).date_naive();
+            let lists = build_panel(
                 &store.task_lists()?,
                 &store.tasks_all()?,
                 &store.accounts()?,
                 today,
-            ))
+            );
+            Ok::<_, takt_store::StoreError>((lists, store.task_links(now)?))
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -231,7 +274,7 @@ impl TasksPanel {
     fn finish_load(
         &mut self,
         generation: u64,
-        result: Result<Vec<PanelList>, takt_store::StoreError>,
+        result: Result<(Vec<PanelList>, Vec<takt_store::TaskLink>), takt_store::StoreError>,
         cx: &mut Context<Self>,
     ) {
         if generation != self.generation {
@@ -239,8 +282,23 @@ impl TasksPanel {
         }
         self.load = None;
         match result {
-            Ok(lists) => {
+            Ok((lists, links)) => {
                 self.lists = lists;
+                self.planned.clear();
+                for link in links {
+                    let task = TaskRef {
+                        account_id: link.account_id.clone(),
+                        list_id: link.list_id,
+                        task_id: link.task_id,
+                    };
+                    // Soonest first: the first one of a task is its next.
+                    self.planned.entry(task).or_insert(Planned {
+                        start: link.start.as_utc(),
+                        account_id: link.account_id,
+                        calendar_id: link.calendar_id,
+                        event_id: link.event_id,
+                    });
+                }
                 if self
                     .selected
                     .as_ref()
@@ -255,6 +313,7 @@ impl TasksPanel {
                 {
                     self.edit = None;
                 }
+                cx.emit(TasksEvent::Loaded);
             }
             Err(error) => {
                 tracing::error!(%error, "cannot read the tasks");
@@ -262,6 +321,37 @@ impl TasksPanel {
             }
         }
         cx.notify();
+    }
+
+    pub fn has_press(&self) -> bool {
+        self.pressed.is_some()
+    }
+
+    /// The task a button went down on, if it is still down; taken once.
+    pub fn take_pressed(&mut self) -> Option<(TaskRef, Point<Pixels>)> {
+        self.pressed.take()
+    }
+
+    fn now(&self) -> DateTime<Utc> {
+        #[cfg(test)]
+        if let Some(clock) = self.clock {
+            return clock;
+        }
+        clock::now()
+    }
+
+    /// The tasks that have an event planned, from now on.
+    pub fn planned_tasks(&self) -> HashSet<TaskRef> {
+        self.planned.keys().cloned().collect()
+    }
+
+    /// A task's title without its estimate, and how long a block for it is.
+    pub fn block_of(&self, task: &TaskRef, block_minutes: u32) -> Option<(String, u32)> {
+        let task = self.find(task).filter(|t| !t.done)?;
+        Some((
+            crate::plan::strip_estimate(task.title.trim()),
+            crate::plan::estimate_of(&task.title, &task.notes).unwrap_or(block_minutes),
+        ))
     }
 
     fn find(&self, task: &TaskRef) -> Option<&PanelTask> {
@@ -334,6 +424,10 @@ impl TasksPanel {
 
     // ---- Writing ----
 
+    fn is_pending(&self, kind: impl Fn(&Pending) -> bool) -> bool {
+        self.pending.values().any(kind)
+    }
+
     fn send(
         &mut self,
         account_id: String,
@@ -366,11 +460,15 @@ impl TasksPanel {
     /// Adds the typed task to the chosen list, or under the task a subtask
     /// is being added to. What was typed stays until Google accepts it.
     pub fn add_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A second Enter before the answer would add the task twice.
+        if self.is_pending(|p| matches!(p, Pending::Add)) {
+            return;
+        }
         let title = self.add_title.read(cx).value().trim().to_owned();
         if title.is_empty() {
             return;
         }
-        let today = Utc::now().with_timezone(&self.tz).date_naive();
+        let today = clock::now().with_timezone(&self.tz).date_naive();
         let due_text = self.add_due.read(cx).value().to_string();
         let due = match read_due(&due_text, today) {
             Ok(due) => due,
@@ -569,6 +667,9 @@ impl TasksPanel {
     }
 
     pub fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_pending(|p| matches!(p, Pending::Edit(_))) {
+            return;
+        }
         let Some(form) = &self.edit else {
             return;
         };
@@ -579,7 +680,7 @@ impl TasksPanel {
             return;
         }
         let notes = form.notes.read(cx).value().trim_end().to_owned();
-        let today = Utc::now().with_timezone(&self.tz).date_naive();
+        let today = clock::now().with_timezone(&self.tz).date_naive();
         let due = match read_due(&form.due.read(cx).value(), today) {
             Ok(due) => due,
             Err(message) => {
@@ -598,10 +699,10 @@ impl TasksPanel {
             task.account_id.clone(),
             task.list_id.clone(),
             TaskOp::Update {
-                task_id: task.task_id,
+                task_id: task.task_id.clone(),
                 patch,
             },
-            Pending::Edit,
+            Pending::Edit(task),
             cx,
         );
     }
@@ -657,9 +758,16 @@ impl TasksPanel {
                     });
                 }
             }
-            (Pending::Edit, Ok(_)) => {
-                self.edit = None;
-                self.list_focus.focus(window, cx);
+            (Pending::Edit(task), Ok(_)) => {
+                // The form may have been closed, and another opened, since.
+                if self
+                    .edit
+                    .as_ref()
+                    .is_some_and(|form| form.task.task == task)
+                {
+                    self.edit = None;
+                    self.list_focus.focus(window, cx);
+                }
             }
             (Pending::Done(task), Ok(_)) => {
                 self.pending_done.remove(&task);
@@ -667,7 +775,7 @@ impl TasksPanel {
             (Pending::Delete, Ok(_)) => self.selected = None,
             (Pending::Move, Ok(_)) => {}
             // What was typed stays where it was typed.
-            (Pending::Add | Pending::Edit, Err(error)) => self.error = Some(error.to_string()),
+            (Pending::Add | Pending::Edit(_), Err(error)) => self.error = Some(error.to_string()),
             (Pending::Done(task), Err(error)) => {
                 self.pending_done.remove(&task);
                 self.notice(format!("The task was not changed: {error}."), window, cx);
@@ -712,7 +820,17 @@ impl TasksPanel {
             .pr(px(10.))
             .gap(px(2.))
             .items_center()
-            .child(div().flex_1().heading().child("Tasks"))
+            .child(
+                div()
+                    .flex_1()
+                    .body_medium()
+                    .text_color(tokens(cx).text_tertiary)
+                    .child("Tasks"),
+            )
+            .child(
+                icon_button("tasks-plan", IconName::Sparkles, "Plan my day (Shift+P)")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(TasksEvent::Plan))),
+            )
             .child(
                 icon_button("tasks-add", IconName::Plus, "Add a task (A)")
                     .on_click(cx.listener(|this, _, window, cx| this.focus_add(window, cx))),
@@ -721,11 +839,11 @@ impl TasksPanel {
                 icon_button("tasks-close", IconName::X, "Close (G)")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(TasksEvent::Close))),
             )
-            .border_b_1()
-            .border_color(tokens(cx).border)
     }
 
-    fn add_row(&self, cx: &mut Context<Self>) -> Div {
+    /// The box a new task is typed into: its title and date, then where it
+    /// goes.
+    fn add_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let t = tokens(cx);
         let target = self.target().and_then(|t| {
             self.lists
@@ -756,39 +874,54 @@ impl TasksPanel {
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_subtask(cx))),
                 ),
             (None, Some(list)) => h_flex().flex_1().min_w_0().child(
-                ghost_button("task-add-list", format!("In {}", list.title))
-                    .ml(px(-10.))
-                    .text_color(t.text_tertiary)
+                pill("task-add-list", list.title.clone(), true, cx)
+                    .icon(IconName::ListTodo)
                     .tooltip("Change the list")
                     .disabled(self.lists.len() < 2)
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_target(cx))),
             ),
             (None, None) => h_flex().flex_1(),
         };
-        v_flex()
+        let card =
+            v_flex()
+                .w_full()
+                .p(px(4.))
+                .gap(px(4.))
+                .rounded(px(RADIUS_LG))
+                .border_1()
+                .border_color(t.border)
+                .bg(t.bg_hover)
+                .child(
+                    h_flex()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(field(&self.add_title).appearance(false)),
+                        )
+                        .child(div().w(px(88.)).flex_none().child(quiet_field(
+                            &self.add_due,
+                            window,
+                            cx,
+                        ))),
+                )
+                .child(
+                    h_flex()
+                        .pl(px(4.))
+                        .gap(px(8.))
+                        .items_center()
+                        .child(destination)
+                        .child(primary_button("task-add", "Add").h(px(24.)).on_click(
+                            cx.listener(|this, _, window, cx| this.add_task(window, cx)),
+                        )),
+                );
+        div()
             .w_full()
             .flex_none()
-            .px(px(INSET))
-            .py(px(12.))
-            .gap(px(8.))
-            .border_b_1()
-            .border_color(t.border_subtle)
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .child(div().flex_1().min_w_0().child(field(&self.add_title)))
-                    .child(div().w(px(96.)).flex_none().child(field(&self.add_due))),
-            )
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .items_center()
-                    .child(destination)
-                    .child(
-                        button("task-add", "Add")
-                            .on_click(cx.listener(|this, _, window, cx| this.add_task(window, cx))),
-                    ),
-            )
+            .px(px(12.))
+            .pb(px(8.))
+            .child(card)
     }
 
     fn list_section(&self, list: &PanelList, cx: &mut Context<Self>) -> AnyElement {
@@ -894,7 +1027,7 @@ impl TasksPanel {
             .unwrap_or(task.done);
         let overdue = task.overdue && !done;
         let id = row_id(&task.task);
-        let (toggle, pick) = (task.task.clone(), task.task.clone());
+        let (toggle, pick, carry) = (task.task.clone(), task.task.clone(), task.task.clone());
         let line = h_flex()
             .w_full()
             .gap(px(8.))
@@ -920,9 +1053,11 @@ impl TasksPanel {
                             .child(if task.title.is_empty() {
                                 "(No title)".to_owned()
                             } else {
-                                task.title.clone()
+                                // The estimate has a label of its own.
+                                crate::plan::strip_estimate(&task.title)
                             }),
                     )
+                    .children(self.task_meta(task, done, cx))
                     .when(!task.notes.is_empty(), |column| {
                         column.child(
                             div()
@@ -954,10 +1089,70 @@ impl TasksPanel {
             .when(selected, |d| d.bg(t.bg_selected))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| this.select(pick.clone(), window, cx)))
+            // A press may become a drag to the hours; a click is still a click.
+            .when(!done, |row| {
+                row.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, press: &MouseDownEvent, _, _| {
+                        this.pressed = Some((carry.clone(), press.position));
+                    }),
+                )
+            })
             .child(line)
             .when(selected, |column| column.child(self.task_actions(task, cx)))
             .test_support()
             .into_any_element()
+    }
+
+    /// The line under a title: how long it takes, and when it is planned.
+    fn task_meta(&self, task: &PanelTask, done: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let estimate = crate::plan::estimate_of(&task.title, &task.notes);
+        let planned = self.planned.get(&task.task).filter(|_| !done);
+        if estimate.is_none() && planned.is_none() {
+            return None;
+        }
+        let t = tokens(cx);
+        let id = row_id(&task.task);
+        Some(
+            h_flex()
+                .gap(px(10.))
+                .items_center()
+                .caption()
+                .text_color(t.text_tertiary)
+                .children(estimate.map(|minutes| {
+                    h_flex()
+                        .id(eid(format!("task-estimate-{id}")))
+                        .gap(px(4.))
+                        .items_center()
+                        .child(icon(IconName::Clock, t.text_tertiary).with_size(px(12.)))
+                        .child(crate::entry::format_minutes(minutes.into()))
+                        .test_support()
+                }))
+                .children(planned.map(|at| {
+                    let label =
+                        crate::plan::planned_label(at.start, self.tz, self.today(), self.use_24h);
+                    let at = at.clone();
+                    h_flex()
+                        .id(eid(format!("task-planned-{id}")))
+                        .gap(px(4.))
+                        .items_center()
+                        .cursor_pointer()
+                        .rounded(px(RADIUS_SM))
+                        .text_color(t.accent_text)
+                        .hover(|s| s.underline())
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(TasksEvent::ShowPlanned(at.clone()))
+                        }))
+                        .child(icon(IconName::CalendarDays, t.accent_text).with_size(px(12.)))
+                        .child(label)
+                        .test_support()
+                })),
+        )
+    }
+
+    fn today(&self) -> chrono::NaiveDate {
+        clock::now().with_timezone(&self.tz).date_naive()
     }
 
     /// The buttons under the selected task.
@@ -973,6 +1168,7 @@ impl TasksPanel {
             })
         };
         let (edit, sub, delete) = (task.task.clone(), task.task.clone(), task.task.clone());
+        let (track, title) = (task.task.clone(), task.title.clone());
         let delete_id = eid(format!("task-delete-{id}"));
         h_flex()
             .w_full()
@@ -986,6 +1182,18 @@ impl TasksPanel {
                         this.start_edit(edit.clone(), window, cx)
                     })),
             )
+            .when(!task.done, |row| {
+                row.child(
+                    small_icon_button(
+                        eid(format!("task-timer-{id}")),
+                        IconName::Play,
+                        "Start timer (S)",
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(TasksEvent::StartTimer(track.clone(), title.clone()))
+                    })),
+                )
+            })
             .when(!task.done && task.depth == 0, |row| {
                 row.child(
                     small_icon_button(
@@ -1074,7 +1282,7 @@ impl TasksPanel {
 }
 
 impl Render for TasksPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens(cx);
         let error = self.error.clone();
         let empty = self.lists.is_empty();
@@ -1086,7 +1294,11 @@ impl Render for TasksPanel {
             .pb(px(16.))
             .overflow_y_scroll()
             .track_focus(&self.list_focus)
-            .key_context(TASKS_LIST_CONTEXT)
+            .key_context(if self.edit.is_some() {
+                TASKS_EDIT_CONTEXT
+            } else {
+                TASKS_LIST_CONTEXT
+            })
             .on_action(cx.listener(|_, _: &ToggleTasks, _, cx| cx.emit(TasksEvent::Close)))
             .on_action(cx.listener(|this, _: &TasksNext, _, cx| this.step_selection(1, cx)))
             .on_action(cx.listener(|this, _: &TasksPrevious, _, cx| this.step_selection(-1, cx)))
@@ -1116,6 +1328,12 @@ impl Render for TasksPanel {
                 }),
             )
             .on_action(cx.listener(|this, _: &TasksAdd, window, cx| this.focus_add(window, cx)))
+            .on_action(cx.listener(|_, _: &crate::keys::PlanDay, _, cx| cx.emit(TasksEvent::Plan)))
+            .on_action(cx.listener(|this, _: &TasksBlock, _, cx| {
+                if let Some(task) = this.selected.clone() {
+                    cx.emit(TasksEvent::Block(task));
+                }
+            }))
             .children(
                 self.lists
                     .clone()
@@ -1141,7 +1359,7 @@ impl Render for TasksPanel {
             .flex_none()
             .bg(t.bg_surface)
             .child(self.header(cx))
-            .child(self.add_row(cx))
+            .child(self.add_row(window, cx))
             .when_some(error, |column, message| {
                 column.child(
                     div()

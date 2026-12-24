@@ -97,3 +97,24 @@ fn twenty_year_old_daily_series_still_expands_today() {
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].instance_id, "old_20261017T090000Z");
 }
+
+#[test]
+fn sub_minute_frequencies_are_refused_instead_of_scanned_from_the_start() {
+    // rrule walks every step from the series start: a secondly rule that began
+    // years before the range takes minutes to expand. Google never sends one.
+    for freq in ["SECONDLY", "MINUTELY", "secondly"] {
+        let m = Master {
+            id: "busy".into(),
+            start: at("2020-01-01T09:00:00Z"),
+            end: at("2020-01-01T09:01:00Z"),
+            tz: chrono_tz::UTC,
+            recurrence: vec![format!("RRULE:FREQ={freq};INTERVAL=2")],
+        };
+        let r = range("2026-06-01T00:00:00Z", "2026-06-28T00:00:00Z");
+        assert!(
+            matches!(expand(&m, &[], &r), Err(takt_recur::RecurError::Parse(_))),
+            "{freq}"
+        );
+        assert!(takt_recur::series_end(&m).is_err(), "{freq}");
+    }
+}

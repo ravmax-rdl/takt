@@ -6,8 +6,9 @@
 //! ```
 //!
 //! The argument is the view to open in: day, week (the default), month or agenda.
-//! Add `new` to open with the editor on a new event, or `tasks` to open with
-//! the tasks panel.
+//! Add `new` to open with the editor on a new event, `tasks` to open with
+//! the tasks panel, or `insights` to open with where the time goes. The demo
+//! holds half a year of made-up weeks, for the insights to average.
 //!
 //! Add `notify` to try reminders and the tray without an account: a tray icon
 //! with the menu, a test notification two seconds after start, and a made-up
@@ -16,6 +17,16 @@
 //! icon to bring it back, or use Quit in the tray menu. On Windows this
 //! registers takt's notification identity under
 //! `HKCU\Software\Classes\AppUserModelId\dev.takt.takt`.
+//!
+//! Add `underway` to start with an event that began twenty minutes ago, so the
+//! title bar shows the time left rather than the next event.
+//!
+//! Calls: "Team sync" (Zoom) starts four minutes after the demo opens, then
+//! come a Google Meet and a Teams event today. Nothing is opened: the demo has
+//! no browser to hand the links to, but `O` does ask for it.
+//!/n//! Add `away` to start as if takt had been closed for 20 minutes with the
+//! timer running, which it asks about. The demo has a week of tracked time,
+//! a timer that runs, and `s`, `y` and Shift+T to try it with.
 //!
 //! Add `first-run` to see the setup screen shown before Google access is set up.
 //!
@@ -76,6 +87,59 @@ fn timed(id: &str, title: &str, day: NaiveDate, start: (u32, u32), minutes: i64)
         "start": {"dateTime": from.to_rfc3339(), "timeZone": "UTC"},
         "end": {"dateTime": (from + TimeDelta::minutes(minutes)).to_rfc3339(), "timeZone": "UTC"}
     })
+}
+
+fn timed_from(id: &str, title: &str, from: chrono::DateTime<Utc>, minutes: i64) -> Value {
+    json!({
+        "id": id, "summary": title,
+        "start": {"dateTime": from.to_rfc3339(), "timeZone": "UTC"},
+        "end": {"dateTime": (from + TimeDelta::minutes(minutes)).to_rfc3339(), "timeZone": "UTC"}
+    })
+}
+
+/// Events with a video call, counted from the moment the demo opens.
+fn seed_calls(db: &std::path::Path, underway: bool) {
+    let mut store = Store::open(db).unwrap();
+    let now = Utc::now();
+    let mut sync = timed_from("sync", "Team sync", now + TimeDelta::minutes(4), 30);
+    sync["description"] = json!(
+        "Weekly sync.<br><br>Join Zoom Meeting<br><a href=\"https://us02web.zoom.us/j/81234567890?pwd=abc&amp;from=addon\">https://us02web.zoom.us/j/81234567890</a>"
+    );
+    let mut roadmap = timed_from(
+        "roadmap",
+        "Roadmap review",
+        now + TimeDelta::minutes(75),
+        45,
+    );
+    roadmap["hangoutLink"] = json!("https://meet.google.com/abc-defg-hij");
+    roadmap["conferenceData"] = json!({"entryPoints": [
+        {"entryPointType": "video", "uri": "https://meet.google.com/abc-defg-hij"}]});
+    let mut customer = timed_from(
+        "customer",
+        "Customer call",
+        now + TimeDelta::minutes(190),
+        30,
+    );
+    customer["location"] =
+        json!("https://teams.microsoft.com/l/meetup-join/19%3ameeting_demo%40thread.v2/0");
+    let mut events = vec![sync, roadmap, customer];
+    if underway {
+        let mut debrief = timed_from(
+            "debrief",
+            "Interview debrief",
+            now - TimeDelta::minutes(20),
+            60,
+        );
+        debrief["hangoutLink"] = json!("https://meet.google.com/xyz-wxyz-abc");
+        events.push(debrief);
+    }
+    let items: Vec<Item<EventFields>> = events
+        .into_iter()
+        .map(|v| Item::from_value(v).unwrap())
+        .collect();
+    store
+        .apply_events_page("work", "work", &items, None)
+        .unwrap();
 }
 
 fn all_day(id: &str, title: &str, day: NaiveDate, days: i64) -> Value {
@@ -242,6 +306,152 @@ fn seed(db: &std::path::Path, notify: bool) {
         .unwrap();
 }
 
+/// Half a year of made-up weeks before this one, so the insights have
+/// something to average and a year to show: a few series, and meetings, focus
+/// time and evenings that differ from week to week.
+fn seed_history(db: &std::path::Path) {
+    let mut store = Store::open(db).unwrap();
+    let today = Utc::now().date_naive();
+    let monday = today - TimeDelta::days(i64::from(today.weekday().num_days_from_monday()));
+    let first = monday - TimeDelta::days(182);
+    let guests = |mut event: Value, who: &[&str]| {
+        let mut people = vec![json!({"email": "you@work.example", "self": true,
+            "responseStatus": "accepted"})];
+        people.extend(who.iter().map(|email| {
+            json!({"email": email,
+            "responseStatus": "accepted"})
+        }));
+        event["attendees"] = json!(people);
+        event
+    };
+    // They end where this week begins: `seed` fills that one.
+    let until = (monday - TimeDelta::days(1)).format("%Y%m%d");
+    let series = |mut event: Value, rule: &str| {
+        event["recurrence"] = json!([format!("{rule};UNTIL={until}T235959Z")]);
+        event
+    };
+    // The same numbers every run.
+    let mut seed = 7_u64;
+    let mut next = move |bound: u64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % bound
+    };
+    let (mut work, mut personal, mut family) = (Vec::new(), Vec::new(), Vec::new());
+    work.push(series(
+        guests(
+            timed("h-sync", "Team sync", first, (10, 0), 30),
+            &["sam@work.example", "kim@work.example"],
+        ),
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR",
+    ));
+    work.push(series(
+        guests(
+            timed(
+                "h-one",
+                "1:1 with Sam",
+                first + TimeDelta::days(1),
+                (14, 0),
+                30,
+            ),
+            &["sam@work.example"],
+        ),
+        "RRULE:FREQ=WEEKLY;BYDAY=TU",
+    ));
+    work.push(series(
+        guests(
+            timed("h-plan", "Planning", first, (13, 0), 60),
+            &["sam@work.example", "kim@work.example", "lee@work.example"],
+        ),
+        "RRULE:FREQ=WEEKLY;BYDAY=MO",
+    ));
+    let titles = [
+        "Design review",
+        "Customer call",
+        "Interview",
+        "Roadmap",
+        "Retro",
+        "Demo",
+    ];
+    let focus = ["Focus time", "Writing", "Code review"];
+    let mut count = 0;
+    let mut day = first;
+    while day < monday {
+        let weekday = day.weekday().num_days_from_monday();
+        // Some weeks are heavy, some light.
+        let week = (day - first).num_days() / 7;
+        let load = [1, 3, 2, 4, 2, 1, 3, 2][(week as usize + next(2) as usize) % 8];
+        if weekday < 5 {
+            for _ in 0..next(load + 1) {
+                count += 1;
+                let hour = 10 + next(6) as u32;
+                let minutes = [30, 45, 60, 90][next(4) as usize];
+                let title = titles[next(titles.len() as u64) as usize];
+                let who = ["sam@work.example", "kim@work.example"];
+                work.push(guests(
+                    timed(&format!("h{count}"), title, day, (hour, 0), minutes),
+                    &who[..1 + next(2) as usize],
+                ));
+            }
+            if next(3) > 0 {
+                count += 1;
+                let title = focus[next(focus.len() as u64) as usize];
+                let hour = 9 + next(5) as u32;
+                work.push(timed(
+                    &format!("h{count}"),
+                    title,
+                    day,
+                    (hour, 0),
+                    60 + 30 * next(4) as i64,
+                ));
+            }
+            if weekday == 4 && next(3) == 0 {
+                count += 1;
+                work.push(timed(
+                    &format!("h{count}"),
+                    "Deploy window",
+                    day,
+                    (16, 0),
+                    90,
+                ));
+            }
+        }
+        if matches!(weekday, 0 | 2 | 4) && next(4) > 0 {
+            count += 1;
+            personal.push(timed(&format!("h{count}"), "Gym", day, (7, 0), 60));
+        }
+        if weekday >= 4 && next(2) == 0 {
+            count += 1;
+            personal.push(timed(&format!("h{count}"), "Dinner out", day, (19, 0), 150));
+        }
+        if weekday == 5 && next(3) > 0 {
+            count += 1;
+            personal.push(timed(&format!("h{count}"), "Long run", day, (9, 0), 90));
+        }
+        if weekday >= 5 && next(2) == 0 {
+            count += 1;
+            family.push(timed(&format!("h{count}"), "Family day", day, (11, 0), 240));
+        }
+        day += TimeDelta::days(1);
+    }
+    let items = |values: Vec<Value>| -> Vec<Item<EventFields>> {
+        values
+            .into_iter()
+            .map(|v| Item::from_value(v).unwrap())
+            .collect()
+    };
+    store
+        .apply_events_page("work", "work", &items(work), None)
+        .unwrap();
+    store
+        .apply_events_page("home", "personal", &items(personal), None)
+        .unwrap();
+    store
+        .apply_events_page("home", "family", &items(family), None)
+        .unwrap();
+}
+
 /// Two lists on one account and one on the other, with subtasks, dates
 /// around today, an overdue task and completed ones.
 fn seed_tasks(db: &std::path::Path) {
@@ -284,17 +494,17 @@ fn seed_tasks(db: &std::path::Path) {
                 json!({"id": "trip", "title": "Plan the weekend trip", "status": "needsAction",
                     "due": due(2), "position": position(1),
                     "notes": "Check train times first."}),
-                json!({"id": "trip-hotel", "title": "Book the hotel", "status": "needsAction",
+                json!({"id": "trip-hotel", "title": "Book the hotel ~30m", "status": "needsAction",
                     "parent": "trip", "due": due(1), "position": position(1)}),
-                json!({"id": "trip-train", "title": "Buy train tickets", "status": "needsAction",
+                json!({"id": "trip-train", "title": "Buy train tickets (20m)", "status": "needsAction",
                     "parent": "trip", "position": position(2)}),
                 json!({"id": "trip-pack", "title": "Pack", "status": "needsAction",
                     "parent": "trip", "position": position(3)}),
-                json!({"id": "rent", "title": "Pay rent", "status": "needsAction",
+                json!({"id": "rent", "title": "Pay rent ~10m", "status": "needsAction",
                     "due": due(-3), "position": position(2)}),
                 json!({"id": "passport", "title": "Renew passport", "status": "needsAction",
-                    "position": position(3), "notes": "Photos at the chemist.\nForm is on the desk."}),
-                json!({"id": "tax", "title": "File the tax return", "status": "needsAction",
+                    "position": position(3), "notes": "Photos at the chemist.\nForm is on the desk.\n~45m"}),
+                json!({"id": "tax", "title": "File the tax return 3h", "status": "needsAction",
                     "due": due(12), "position": position(4)}),
                 json!({"id": "dentist", "title": "Book the dentist", "status": "completed",
                     "completed": format!("{}T09:00:00.000Z", today - TimeDelta::days(2)),
@@ -311,11 +521,11 @@ fn seed_tasks(db: &std::path::Path) {
             "home",
             "groceries",
             &tasks(vec![
-                json!({"id": "milk", "title": "Milk and eggs", "status": "needsAction",
+                json!({"id": "milk", "title": "Milk and eggs ~15m", "status": "needsAction",
                     "due": due(0), "position": position(1)}),
                 json!({"id": "bread", "title": "Sourdough", "status": "needsAction",
                     "position": position(2)}),
-                json!({"id": "coffee", "title": "Coffee beans", "status": "needsAction",
+                json!({"id": "coffee", "title": "Coffee beans ~10m", "status": "needsAction",
                     "due": due(0), "position": position(3)}),
             ]),
             None,
@@ -328,12 +538,87 @@ fn seed_tasks(db: &std::path::Path) {
             &tasks(vec![
                 json!({"id": "report", "title": "Send the quarterly report", "status": "needsAction",
                     "due": due(1), "position": position(1)}),
-                json!({"id": "report-numbers", "title": "Check the numbers", "status": "needsAction",
-                    "parent": "report", "position": position(1)}),
-                json!({"id": "slides", "title": "Update the slides", "status": "needsAction",
+                json!({"id": "report-numbers", "title": "Check the numbers ~1h", "status": "needsAction",
+                    "parent": "report", "due": due(1), "position": position(1)}),
+                json!({"id": "slides", "title": "Update the slides ~1h30", "status": "needsAction",
                     "due": due(4), "position": position(2)}),
-                json!({"id": "expenses", "title": "Submit expenses", "status": "needsAction",
+                json!({"id": "expenses", "title": "Submit expenses ~20m", "status": "needsAction",
                     "position": position(3)}),
+                json!({"id": "deck", "title": "Prepare the board deck ~2h", "status": "needsAction",
+                    "due": due(0), "position": position(4)}),
+                json!({"id": "priya", "title": "Reply to Priya (25m)", "status": "needsAction",
+                    "due": due(0), "position": position(5)}),
+                json!({"id": "review", "title": "Write the annual review ~6h", "status": "needsAction",
+                    "due": due(0), "position": position(6)}),
+            ]),
+            None,
+        )
+        .unwrap();
+}
+
+/// Busy hours around now, in the zone the window shows, so a plan has
+/// something to flow around whatever the day is.
+fn seed_planner(db: &std::path::Path) {
+    use chrono::TimeZone as _;
+    let mut store = Store::open(db).unwrap();
+    // The zone the demo's window is in.
+    let tz = chrono_tz::UTC;
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let at = |day: i64, start: (u32, u32), minutes: i64| -> (String, String, String) {
+        let from = tz
+            .from_local_datetime(
+                &(today + TimeDelta::days(day))
+                    .and_hms_opt(start.0, start.1, 0)
+                    .unwrap(),
+            )
+            .earliest()
+            .unwrap();
+        let to = from + TimeDelta::minutes(minutes);
+        (from.to_rfc3339(), to.to_rfc3339(), tz.name().to_owned())
+    };
+    let event = |id: &str, title: &str, day: i64, start: (u32, u32), minutes: i64| -> Value {
+        let (from, to, zone) = at(day, start, minutes);
+        json!({"id": id, "summary": title,
+            "start": {"dateTime": from, "timeZone": zone},
+            "end": {"dateTime": to, "timeZone": zone}})
+    };
+    let items = |values: Vec<Value>| -> Vec<Item<EventFields>> {
+        values
+            .into_iter()
+            .map(|v| Item::from_value(v).unwrap())
+            .collect()
+    };
+    let mut focus = event("pl-focus", "Focus (marked free)", 0, (15, 0), 60);
+    focus["transparency"] = json!("transparent");
+    let mut away = all_day("pl-away", "Away", today + TimeDelta::days(9), 1);
+    away["eventType"] = json!("outOfOffice");
+    store
+        .apply_events_page(
+            "work",
+            "work",
+            &items(vec![
+                event("pl-crit", "Design crit", 0, (10, 30), 60),
+                event("pl-sync", "Team sync", 0, (13, 30), 30),
+                focus,
+                event("pl-review", "Quarterly review", 1, (10, 0), 120),
+                event("pl-one", "1:1 with Maya", 1, (15, 30), 30),
+                event("pl-prep", "Offsite prep", 2, (11, 0), 90),
+                event("pl-workshop", "Workshop", 3, (13, 30), 150),
+                event("pl-planning", "Planning", 4, (10, 0), 60),
+                event("pl-demo", "Demo day", 7, (14, 0), 60),
+                away,
+            ]),
+            None,
+        )
+        .unwrap();
+    store
+        .apply_events_page(
+            "home",
+            "personal",
+            &items(vec![
+                event("pl-lunch", "Lunch with Sam", 0, (12, 30), 60),
+                event("pl-gym", "Gym", 2, (7, 30), 60),
+                event("pl-doctor", "Doctor", 4, (15, 0), 45),
             ]),
             None,
         )
@@ -687,6 +972,7 @@ fn main() {
     let has = |name: &str| std::env::args().any(|arg| arg == name);
     let open_editor = has("new");
     let open_tasks = has("tasks");
+    let open_insights = has("insights");
     let notify = has("notify");
     let first_run = has("first-run");
     let mode = match (has("light"), has("dark")) {
@@ -697,7 +983,13 @@ fn main() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let db = dir.path().join("takt.sqlite3");
     seed(&db, notify);
+    seed_history(&db);
+    seed_calls(&db, has("underway"));
     seed_tasks(&db);
+    // `away` pretends takt was closed for 20 minutes with the timer running.
+    let closed_for = has("away").then(|| TimeDelta::minutes(20));
+    takt::time_demo::seed(&db, Utc::now(), closed_for);
+    seed_planner(&db);
     let data_dir = dir.path().to_path_buf();
     takt::ui::icons::application().run(move |cx| {
         gpui_kit::init(cx);
@@ -733,6 +1025,9 @@ fn main() {
             let main = cx.new(|cx| MainView::new(db, settings, commands, events, window, cx));
             if open_tasks {
                 main.update(cx, |view, cx| view.toggle_tasks(window, cx));
+            }
+            if open_insights {
+                main.update(cx, |view, cx| view.toggle_insights(window, cx));
             }
             if open_editor {
                 // Once the first read has landed, so there are calendars to offer.
