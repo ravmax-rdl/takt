@@ -23,6 +23,9 @@ impl Away {
 pub struct IdleWatch {
     threshold: TimeDelta,
     away_from: Option<DateTime<Utc>>,
+    /// When the last sample was: a long silence between two samples means
+    /// the machine slept, whatever the input says on waking.
+    last_sample: Option<DateTime<Utc>>,
 }
 
 impl IdleWatch {
@@ -31,6 +34,7 @@ impl IdleWatch {
         Self {
             threshold: TimeDelta::minutes(i64::from(threshold_minutes)),
             away_from: None,
+            last_sample: None,
         }
     }
 
@@ -38,6 +42,7 @@ impl IdleWatch {
     /// gap is not about it.
     pub fn reset(&mut self) {
         self.away_from = None;
+        self.last_sample = None;
     }
 
     pub fn is_away(&self) -> bool {
@@ -48,6 +53,18 @@ impl IdleWatch {
     pub fn sample(&mut self, now: DateTime<Utc>, idle: TimeDelta) -> Option<Away> {
         if self.threshold <= TimeDelta::zero() {
             return None;
+        }
+        let before = self.last_sample.replace(now);
+        if idle < self.threshold
+            && let Some(before) = before.filter(|before| now - *before > self.threshold)
+        {
+            // Nothing looked for longer than the threshold, and the input that
+            // woke the machine is fresh: it was away since the last look.
+            let away = Away {
+                from: self.away_from.take().unwrap_or(before),
+                to: now - idle,
+            };
+            return (away.length() >= self.threshold).then_some(away);
         }
         if idle >= self.threshold {
             // Not back yet. The same gap keeps its start.
@@ -112,6 +129,28 @@ mod tests {
         watch.sample(at(30), TimeDelta::minutes(20));
         watch.reset();
         assert_eq!(watch.sample(at(31), TimeDelta::seconds(1)), None);
+    }
+
+    #[test]
+    fn waking_with_the_input_that_wakes_the_machine_is_found_too() {
+        let mut watch = IdleWatch::new(10);
+        assert_eq!(watch.sample(at(0), TimeDelta::seconds(3)), None);
+        // Asleep for 90 minutes; the first sample after has fresh input.
+        let away = watch
+            .sample(at(90), TimeDelta::seconds(2))
+            .expect("it was away");
+        assert_eq!(away.from, at(0));
+        assert_eq!(away.to, at(90) - TimeDelta::seconds(2));
+        // Reported once.
+        assert_eq!(watch.sample(at(91), TimeDelta::seconds(2)), None);
+    }
+
+    #[test]
+    fn samples_close_together_are_not_a_sleep() {
+        let mut watch = IdleWatch::new(10);
+        assert_eq!(watch.sample(at(0), TimeDelta::seconds(3)), None);
+        assert_eq!(watch.sample(at(5), TimeDelta::seconds(2)), None);
+        assert_eq!(watch.sample(at(9), TimeDelta::seconds(1)), None);
     }
 
     #[test]
