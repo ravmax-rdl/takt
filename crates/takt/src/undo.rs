@@ -51,8 +51,9 @@ pub enum Step {
         move_back_to: Option<String>,
         notify_guests: bool,
     },
-    /// Delete the event that was created.
-    Remove,
+    /// Delete the event that was created. Its guests are emailed about the
+    /// cancellation when they were emailed the invitation.
+    Remove { notify_guests: bool },
     /// Create the event again.
     Recreate { body: Value, notify_guests: bool },
 }
@@ -107,7 +108,13 @@ pub fn entry_for(
         has_guests,
     };
     match &sent.op {
-        WriteOp::Create { body } => Some(entry("Created".into(), Step::Remove, guests_in(body))),
+        WriteOp::Create { body } => Some(entry(
+            "Created".into(),
+            Step::Remove {
+                notify_guests: sent.notify_guests,
+            },
+            guests_in(body),
+        )),
         WriteOp::Update {
             event_id,
             patch,
@@ -246,7 +253,11 @@ pub fn recreated(raw: &Value) -> Value {
 /// What to tell once a change is taken back.
 pub fn undone_text(entry: &Entry) -> String {
     match &entry.step {
-        Step::Remove => "Removed the new event.".into(),
+        Step::Remove { notify_guests } => match (entry.has_guests, notify_guests) {
+            (true, true) => "Removed the new event and emailed its guests.".into(),
+            (true, false) => "Removed the new event. Guests are not emailed.".into(),
+            (false, _) => "Removed the new event.".into(),
+        },
         Step::Restore { .. } => "Undone.".into(),
         Step::Recreate { notify_guests, .. } => match (entry.has_guests, notify_guests) {
             (true, true) => "Brought the event back and emailed its guests.".into(),
@@ -272,6 +283,18 @@ impl UndoStack {
 
     pub fn pop(&mut self) -> Option<Entry> {
         self.entries.pop_back()
+    }
+
+    /// Own undo of a change gives the event a new etag: the entries below
+    /// that are about the same event must expect it, or they would take the
+    /// person's own undo for a change from outside.
+    pub fn refresh(&mut self, account_id: &str, event_id: &str, calendar_id: &str, etag: &str) {
+        for entry in &mut self.entries {
+            if entry.account_id == account_id && entry.event_id == event_id {
+                entry.calendar_id = calendar_id.to_owned();
+                entry.etag = Some(etag.to_owned());
+            }
+        }
     }
 
     pub fn last(&self) -> Option<&Entry> {
@@ -478,9 +501,20 @@ mod tests {
             (made.label.as_str(), made.event_id.as_str()),
             ("Created", "new01")
         );
-        assert_eq!(made.step, Step::Remove);
+        assert_eq!(made.step, Step::Remove { notify_guests: false });
         assert!(made.has_guests);
-        assert_eq!(undone_text(&made), "Removed the new event.");
+        assert_eq!(
+            undone_text(&made),
+            "Removed the new event. Guests are not emailed."
+        );
+        let told = Entry {
+            step: Step::Remove { notify_guests: true },
+            ..made
+        };
+        assert_eq!(
+            undone_text(&told),
+            "Removed the new event and emailed its guests."
+        );
     }
 
     #[test]
