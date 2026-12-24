@@ -43,6 +43,8 @@ impl MainView {
         self.tasks_open = open;
         if open {
             self.close_insights(cx);
+            // One panel at a time on this side.
+            self.time.sheet_open = false;
             self.tasks.update(cx, |panel, cx| {
                 panel.reload(cx);
                 panel.focus_list(window, cx);
@@ -61,6 +63,9 @@ impl MainView {
     ) {
         match event {
             TasksEvent::Close => self.set_tasks_open(false, window, cx),
+            TasksEvent::StartTimer(task, title) => {
+                self.start_timer_for_task(task, title, window, cx)
+            }
         }
     }
 

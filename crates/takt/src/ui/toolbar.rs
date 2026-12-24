@@ -46,15 +46,37 @@ fn clickable(element: impl IntoElement) -> Div {
     div().flex_none().occlude().child(element)
 }
 
-/// What the bar has left for the pill: the window without the sidebar's share
-/// of the bar, the window's buttons, and what the dates, the arrows, Today,
-/// the view switch and the two icons need.
-fn pill_room(window: &Window, sidebar: bool) -> f32 {
+/// What the bar has left for its two pills.
+pub(super) struct BarRoom {
+    /// For the event on now or next.
+    pub next: f32,
+    /// For the title of the entry that is timed. The clock is always there.
+    pub title: Option<f32>,
+}
+
+/// Shares the bar out: the window without the sidebar's part of it, the
+/// window's buttons, and what the dates, the arrows, Today, the view switch
+/// and the icons need. The next event comes before the timer's title, which
+/// is one the person at the keyboard gave it.
+pub(super) fn bar_room(main: &MainView, window: &Window, cx: &App) -> BarRoom {
     let width = f32::from(window.viewport_size().width);
     let narrow = width < NARROW;
-    let left = if sidebar { SIDEBAR_WIDTH } else { 76. };
-    let rest = if narrow { 600. } else { 740. };
-    width - left - rest
+    let left = if main.sidebar_visible(window, cx) {
+        SIDEBAR_WIDTH
+    } else {
+        76.
+    };
+    let running = main.running_entry(cx).is_some();
+    let mut room = width - left - if narrow { 664. } else { 804. };
+    if running {
+        room -= if narrow { 90. } else { 120. };
+    }
+    let next = if up_next::has_pill(main) { 190. } else { 0. };
+    let title = Some((room - next).min(180.)).filter(|title| running && *title >= 70.);
+    BarRoom {
+        next: room - title.unwrap_or(0.),
+        title,
+    }
 }
 
 pub fn render(
@@ -140,6 +162,16 @@ pub fn render(
             let _ = this.update(cx, |view, cx| view.toggle_insights(window, cx));
         })
     };
+    let timesheet = {
+        let this = this.clone();
+        icon_button("toggle-timesheet", IconName::Timer, "Timesheet (Shift+T)")
+            .text_color(t.text_tertiary)
+            .selected(main.timesheet_visible())
+            .on_click(move |_, window, cx| {
+                let _ = this.update(cx, |view, cx| view.toggle_timesheet(window, cx));
+            })
+    };
+    let running = main.running_entry(cx).is_some();
     let views = segmented().children(ViewKind::ALL.into_iter().map(|kind| {
         let this = this.clone();
         let label = if narrow {
@@ -194,9 +226,11 @@ pub fn render(
         )
         .child(clickable(today))
         .child(
-            up_next::pill(main, this, pill_room(window, sidebar), cx)
+            up_next::pill(main, this, bar_room(main, window, cx).next, cx)
                 .unwrap_or_else(|| div().flex_1().into_any_element()),
         )
+        // The timer that runs. It ticks on its own, apart from this bar.
+        .when(running, |row| row.child(main.time.pill.clone()))
         .child(clickable(views))
         .child(
             h_flex()
@@ -204,8 +238,9 @@ pub fn render(
                 .occlude()
                 .gap_1()
                 .child(search)
-                .child(insights)
-                .child(tasks),
+                .child(tasks)
+                .child(timesheet)
+                .child(insights),
         )
         .into_any_element()
 }

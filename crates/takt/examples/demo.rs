@@ -24,6 +24,9 @@
 //! Calls: "Team sync" (Zoom) starts four minutes after the demo opens, then
 //! come a Google Meet and a Teams event today. Nothing is opened: the demo has
 //! no browser to hand the links to, but `O` does ask for it.
+//!/n//! Add `away` to start as if takt had been closed for 20 minutes with the
+//! timer running, which it asks about. The demo has a week of tracked time,
+//! a timer that runs, and `s`, `y` and Shift+T to try it with.
 //!
 //! Add `first-run` to see the setup screen shown before Google access is set up.
 //!
@@ -907,6 +910,9 @@ fn main() {
     seed_history(&db);
     seed_calls(&db, has("underway"));
     seed_tasks(&db);
+    // `away` pretends takt was closed for 20 minutes with the timer running.
+    let closed_for = has("away").then(|| TimeDelta::minutes(20));
+    takt::time_demo::seed(&db, Utc::now(), closed_for);
     let data_dir = dir.path().to_path_buf();
     takt::ui::icons::application().run(move |cx| {
         gpui_kit::init(cx);

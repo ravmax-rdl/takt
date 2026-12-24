@@ -277,6 +277,60 @@ fn commands(main: &MainView, cx: &App) -> Vec<Entry> {
             move |main, window, cx| main.delete_event(delete.clone(), window, cx),
         ));
     }
+    // Tracked time.
+    let running = main.running_entry(cx).is_some();
+    if let Some(event) = main.target_event(cx) {
+        let title = event.title.clone();
+        entries.push(Entry::new(
+            IconName::Play,
+            format!("Start timer for {title}"),
+            "track time start working",
+            if running { None } else { Some("S") },
+            move |main, window, cx| main.start_timer_for_event(&event, window, cx),
+        ));
+    }
+    entries.push(if running {
+        Entry::new(
+            IconName::CircleStop,
+            "Stop timer",
+            "track time stop working",
+            "S",
+            |main, window, cx| main.stop_timer(window, cx),
+        )
+    } else {
+        Entry::new(
+            IconName::Play,
+            "Start timer",
+            "track time start working",
+            "S",
+            |main, window, cx| main.open_start_box(window, cx),
+        )
+    });
+    entries.push(Entry::new(
+        IconName::Timer,
+        if main.timesheet_visible() {
+            "Hide timesheet"
+        } else {
+            "Show timesheet"
+        },
+        "tracked time hours report",
+        "Shift T",
+        |main, window, cx| main.toggle_timesheet(window, cx),
+    ));
+    entries.push(Entry::new(
+        IconName::Columns2,
+        if main.compare_shown() {
+            "Show only the plan"
+        } else {
+            "Compare plan and tracked time"
+        },
+        "tracked time side by side",
+        "Y",
+        |main, window, cx| {
+            let on = !main.compare_shown();
+            main.set_compare(on, window, cx)
+        },
+    ));
     let period = match shown {
         ViewKind::Day => "day",
         ViewKind::Week => "week",

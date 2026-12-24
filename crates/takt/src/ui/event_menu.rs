@@ -172,6 +172,16 @@ impl MainView {
                     menu_item(IconName::TextAlignStart, "Copy as text", Some("Ctrl C"))
                         .action(Box::new(CopyEvent)),
                 );
+            let (view, tracked) = (this.clone(), event.clone());
+            menu = menu.item(
+                menu_item(IconName::Play, "Start timer", Some("S")).on_click(
+                    move |_, window, cx| {
+                        let _ = view.update(cx, |view, cx| {
+                            view.start_timer_for_event(&tracked, window, cx)
+                        });
+                    },
+                ),
+            );
             let (view, of) = (this.clone(), event.clone());
             menu = menu.item(
                 menu_item(IconName::ExternalLink, "Open in Google Calendar", None).on_click(

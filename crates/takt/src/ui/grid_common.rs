@@ -39,6 +39,8 @@ pub struct GridState<'a> {
     /// Where the grids record the area a drag is measured against.
     pub time_area: &'a Rc<Cell<Option<Bounds<Pixels>>>>,
     pub day_area: &'a Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Tracked time on the hours of the day and week views.
+    pub tracked: Option<&'a crate::ui::time_lane::TrackedLayer>,
 }
 
 impl GridState<'_> {

@@ -134,7 +134,7 @@ fn the_panel_and_the_tasks_take_turns(cx: &mut TestAppContext) {
 fn the_editor_takes_the_place_of_the_panel_and_gives_it_back(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     rig.press("shift-i", cx);
-    rig.press("c", cx);
+    rig.press("shift-c", cx);
     assert!(rig.editor(cx).is_some());
     assert!(!visible(&rig, cx));
     rig.press("escape", cx);

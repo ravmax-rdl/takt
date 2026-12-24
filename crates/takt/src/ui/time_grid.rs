@@ -20,6 +20,7 @@ use crate::ui::grid_common::{
 };
 use crate::ui::task_chips::{self, TaskDays};
 use crate::ui::theme::{RADIUS_LG, RADIUS_SM, TextStyles as _, Tokens, tokens};
+use crate::ui::time_lane;
 
 /// Height of the strip at a block's bottom edge that resizes it.
 const RESIZE_HANDLE: f32 = 6.;
@@ -57,9 +58,14 @@ fn lanes_height(grid: &TimeGrid) -> f32 {
 
 /// Height of [`day_heads`]. It is drawn as a cached view, which cannot be
 /// measured.
-pub fn day_heads_height(grid: &TimeGrid, tasks: &TaskDays) -> f32 {
+pub fn day_heads_height(grid: &TimeGrid, tasks: &TaskDays, compare: bool) -> f32 {
     let line = 1.;
     HEADER_HEIGHT
+        + if compare {
+            time_lane::CAPTIONS_HEIGHT
+        } else {
+            0.
+        }
         + lanes_height(grid).min(STRIP_LANES * BAR_HEIGHT + 4.)
         + task_chips::strip_height(tasks, &dates(grid))
         + line
@@ -90,6 +96,11 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
             .iter()
             .map(|day| day_header(day.date, week, state, &t)),
     );
+    // In the compare view, which half of a day is which.
+    let captions = state
+        .tracked
+        .filter(|tracked| tracked.compare)
+        .map(|_| time_lane::captions(columns, &t));
 
     // Tasks sit under the all-day events, in a row of their own.
     let dates = dates(grid);
@@ -149,6 +160,7 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
                 .flex_1()
                 .min_w_0()
                 .child(header)
+                .children(captions)
                 .child(strip)
                 .children(task_row.map(|row| {
                     div()
@@ -553,13 +565,17 @@ fn day_column(
     let is_selected = |block: &&TimedBlock| state.selected == Some(&block.chip.key);
     // One layer per level, the lowest first, so what lies on top is drawn on
     // top. The selected event comes last, in front of whatever covered it.
+    // Tracked time leaves room at the right for itself.
+    let inset = state
+        .tracked
+        .map_or_else(|| px(0.).into(), |tracked| tracked.plan_inset(date));
     let layer = |level: usize| {
         div()
             .absolute()
             .top_0()
             .bottom_0()
             .left(px(level.min(MAX_INDENTS) as f32 * STACK_INDENT))
-            .right_0()
+            .right(inset)
     };
     let in_view = |block: &&TimedBlock| block.top < seen.end && block.bottom > seen.start;
     let levels = day.blocks.iter().map(|b| b.slot.level + 1).max();
@@ -632,6 +648,7 @@ fn day_column(
                 .child(block_element(block, date, state, t))
         }))
         .children(state.drag.and_then(|drag| ghost(drag, date, state, t)))
+        .children(time_lane::column_layers(date, seen, state, t))
         .into_any_element()
 }
 

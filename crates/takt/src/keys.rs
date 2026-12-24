@@ -63,7 +63,10 @@ gpui_kit::actions!(
         ComposerLength,
         ComposerRepeat,
         ComposerCalendar,
-        ComposerReminder
+        ComposerReminder,
+        ToggleTimer,
+        ToggleCompare,
+        ToggleTimesheet
     ]
 );
 
@@ -86,6 +89,12 @@ pub const COMPOSER_CONTEXT: &str = "Composer";
 
 /// Key context of the settings, which cover the main view.
 pub const SETTINGS_CONTEXT: &str = "Settings";
+
+/// Key context of the timesheet, beside [`CONTEXT`].
+pub const TIMESHEET_CONTEXT: &str = "Timesheet";
+/// The timesheet while an entry is changed in it: its inputs are inside, so
+/// no single letter may be bound here.
+pub const TIMESHEET_EDIT_CONTEXT: &str = "TimesheetEdit";
 
 /// What the shortcuts sheet lists: each group's name, then chords (with a
 /// space between the keys of one, or between two that do the same) and what
@@ -150,10 +159,20 @@ pub const SHEET: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Time",
+        &[
+            ("S", "Start or stop the timer"),
+            ("Shift T", "Timesheet"),
+            ("Y", "Plan beside tracked time"),
+            ("Del", "Delete the tracked block selected"),
+        ],
+    ),
+    (
         "Tasks",
         &[
             ("J K", "Next, previous task"),
             ("Space", "Complete"),
+            ("S", "Track the task"),
             ("A", "Add"),
             ("E", "Edit"),
             ("Alt ↑ ↓", "Move up, down"),
@@ -172,6 +191,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("secondary-,", OpenSettings, None),
         KeyBinding::new("secondary-b", ToggleSidebar, None),
         KeyBinding::new("escape", CloseSettings, Some(SETTINGS_CONTEXT)),
+        KeyBinding::new("escape", CloseSettings, Some(TIMESHEET_CONTEXT)),
+        KeyBinding::new("escape", CloseSettings, Some(TIMESHEET_EDIT_CONTEXT)),
+        KeyBinding::new("shift-t", ToggleTimesheet, Some(TIMESHEET_CONTEXT)),
         // Everywhere in the main view.
         KeyBinding::new("t", JumpToToday, Some(CONTEXT)),
         KeyBinding::new("secondary-r", SyncNow, Some(CONTEXT)),
@@ -211,6 +233,21 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("secondary-+", ZoomIn, Some(CONTEXT)),
         KeyBinding::new("secondary--", ZoomOut, Some(CONTEXT)),
         KeyBinding::new("secondary-0", ZoomReset, Some(CONTEXT)),
+        // Tracked time. The timer's key also works in the tasks panel, where
+        // it tracks the task selected.
+        KeyBinding::new("s", ToggleTimer, Some(CONTEXT)),
+        KeyBinding::new(
+            "s",
+            ToggleTimer,
+            Some(crate::ui::tasks_panel::TASKS_LIST_CONTEXT),
+        ),
+        KeyBinding::new("y", ToggleCompare, Some(CONTEXT)),
+        KeyBinding::new("shift-t", ToggleTimesheet, Some(CONTEXT)),
+        KeyBinding::new(
+            "shift-t",
+            ToggleTimesheet,
+            Some(crate::ui::tasks_panel::TASKS_LIST_CONTEXT),
+        ),
         KeyBinding::new("delete", DeleteEvent, Some(CONTEXT)),
         KeyBinding::new("backspace", DeleteEvent, Some(CONTEXT)),
         // The editor. A focused input has its own Escape and Enter bindings,

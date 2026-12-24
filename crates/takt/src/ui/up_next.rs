@@ -617,6 +617,11 @@ impl MainView {
     }
 }
 
+/// Whether there is an event for the pill to name.
+pub(super) fn has_pill(main: &MainView) -> bool {
+    next_up::focus(&main.up_next.data.events, clock::now()).is_some()
+}
+
 /// The pill and its Join button for the title bar, when something matters and
 /// the bar has `room` for it.
 pub(super) fn pill(

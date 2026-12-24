@@ -55,6 +55,18 @@ impl Rig {
     /// Opens `view` in UTC over a writable calendar "cal", a read-only
     /// "feed", and `events` in "cal". The time grid is scrolled to 11:00.
     pub(super) fn open(view: ViewKind, events: &[Value], cx: &mut TestAppContext) -> Rig {
+        Rig::open_with(view, events, |_| {}, cx)
+    }
+
+    /// [`Rig::open`], with `before` given the cache's path once it holds the
+    /// events and before the window opens: for what else must already be
+    /// there.
+    pub(super) fn open_with(
+        view: ViewKind,
+        events: &[Value],
+        before: impl FnOnce(&std::path::Path),
+        cx: &mut TestAppContext,
+    ) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("takt.sqlite3");
         let today = clock::now().date_naive();
@@ -75,6 +87,7 @@ impl Rig {
             let items: Vec<_> = events.iter().cloned().map(item).collect();
             store.apply_events_page("acc", "cal", &items, None).unwrap();
         }
+        before(&db);
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::ui::look::init(None, cx);

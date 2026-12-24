@@ -54,6 +54,8 @@ client_secret = "<your secret>"
 | macOS | `~/Library/Application Support/takt/config.toml` | `~/Library/Application Support/takt` |
 | Linux | `~/.config/takt/config.toml` (or `$XDG_CONFIG_HOME/takt`) | `~/.local/share/takt` (or `$XDG_DATA_HOME/takt`) |
 
+Tracked time is kept beside the cache, in `time.sqlite3`. The cache can be deleted and read again from Google; tracked time exists nowhere else, so keep that file.
+
 Refresh tokens are stored in the OS keychain under the service name `takt`, one entry per account email: the macOS Keychain, the Windows Credential Manager, or the Secret Service on Linux (GNOME Keyring, KWallet). Access tokens stay in memory.
 
 ## Running
@@ -85,6 +87,9 @@ takt opens in the week view. The title bar switches between day, week, month and
 | `Ctrl+D` | Duplicate the selected event: the editor opens on the copy |
 | `Ctrl+C` | Copy the selected event as text |
 | `g` | Show or hide the tasks panel |
+| `s` | Start the timer on the selected event or task, or ask what you are working on; stop the one that runs |
+| `Shift+T` | Show or hide the timesheet |
+| `y` | Day and week: put the plan beside the tracked time |
 | `Shift+I` | Show or hide the insights panel |
 | `[` / `]` | With insights open: the year before / after in its year of squares |
 | `Ctrl+K` | Command palette: find an event, jump to a date, run a command |
@@ -192,9 +197,33 @@ Limits:
 
 ### Tasks
 
-`g`, or the last button before the window's own, opens the tasks panel on the right: every task list of every account, with the completed tasks folded away. Type a title and an optional date (`fri`, `+3`, `24 Dec`) and press `Enter` to add. Click a task to select it; the checkbox completes it, and its buttons edit, delete, add a subtask or move it (↑ ↓, ⇥ makes it a subtask, ⇤ makes it a task again). With the list focused: `j`/`k` select, `Space` completes, `e` edits, `Delete` deletes (twice), `Alt+↑`/`Alt+↓` move, `Tab`/`Shift+Tab` indent and outdent, `a` focuses the add row.
+`g`, or the last button before the window's own, opens the tasks panel on the right: every task list of every account, with the completed tasks folded away. Type a title and an optional date (`fri`, `+3`, `24 Dec`) and press `Enter` to add. Click a task to select it; the checkbox completes it, and its buttons edit, delete, add a subtask or move it (↑ ↓, ⇥ makes it a subtask, ⇤ makes it a task again). With the list focused: `j`/`k` select, `Space` completes, `e` edits, `Delete` deletes (twice), `Alt+↑`/`Alt+↓` move, `Tab`/`Shift+Tab` indent and outdent, `s` starts the timer on the task, `a` focuses the add row.
 
 Tasks with a date show on the day, week and month views with a round checkbox. An open task dated before today stays on its own day, in red. Like event changes, task changes need a connection and keep what you typed when they fail.
+
+### Tracking time
+
+| | |
+|---|---|
+| ![The plan beside tracked time, dark](docs/images/time-compare-dark.png) | ![The timesheet, light](docs/images/time-timesheet-light.png) |
+
+`s` starts a timer. With an event selected it tracks that event; with a task selected (its details open, or selected in the tasks panel), that task; with neither, a box asks "What are you working on?" and lists the event that is on now, then titles used before, to pick with the arrow keys or by number. `s` again stops it. Event menu, event details, task rows and the palette have **Start timer** too. Starting a timer stops the one that runs.
+
+The running entry sits in the title bar: a dot in its calendar's colour, its title and `0:42:10`. The stop button stops it; a click on the title opens a card to change the title, day, start time and calendar, or to discard it. The timer survives a restart. If takt was closed while it ran, it asks what to do with the time in between.
+
+Tracked time shows on the day and week views as a slim line at the right edge of each day, in its calendar's colour; hover for its title and length, click for its card. `y` puts the plan at the left of each day and the tracked time at the right, as blocks you can drag, resize, draw on empty space and delete (`Delete`, pressed twice).
+
+`Shift+T`, or the clock button in the bar, opens the timesheet: a day or a week, what it adds up to, a bar by calendar, and the entries by day. Click one to change it. The button on an entry adds it to its calendar as an event (marked as made by takt, so it is never added twice); for an entry tracked from an event it sets that event's end to when you stopped. **Add all** says how many it will add (entries tracked from an event are left to their own button). **Fill from calendar** lists past events with no tracked time to track with one click.
+
+If nothing was typed or moved for ten minutes while a timer ran (Windows only), takt asks when you return: keep the time, take it off (the entry is split around the gap), or stop the entry when you left.
+
+```toml
+[time]
+round_minutes = 5   # events made from tracked time start and end on a multiple of this; 0 keeps them exact
+idle_minutes = 10   # minutes without input before takt asks about the time away; 0 turns it off
+```
+
+The tray menu starts and stops the timer, and its tooltip says what runs.
 
 ### Insights
 
@@ -323,3 +352,6 @@ The capture keeps only an allowlist of event fields (`id`, `status`, `summary`, 
 - Tasks are reordered with buttons and keys, not by dragging. The agenda shows tasks without a checkbox. Task writes, like event writes, have been tested against a fake Google only.
 - Quick add reads English only. It does not know a time zone typed in the line (the event is in the calendar's time zone), and the ghost of an event that spans days marks only its first day.
 - Logs rotate daily and only the last 14 days are kept.
+- Tracked time lives only in `time.sqlite3`. takt does not back it up or sync it between computers.
+- Idle detection works on Windows only. Setting an event's end, like other event writes, notifies no guests, and a repeating event's occurrence is changed on its own.
+- Entries over midnight count on both days, but the timesheet lists them under the day they began.

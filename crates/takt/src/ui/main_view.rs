@@ -38,6 +38,7 @@ use crate::ui::panes::{Pane, PaneKind};
 use crate::ui::sidebar::SIDEBAR_WIDTH;
 use crate::ui::tasks_panel::{self, TasksPanel, ToggleTasks};
 use crate::ui::theme::{RADIUS_LG, tokens};
+use crate::ui::timing::{TIME_WRITE_BASE, TimeUi};
 use crate::ui::undo_ui::UndoState;
 use crate::ui::up_next::UpNext;
 use crate::ui::{glass, month_grid, time_grid};
@@ -110,6 +111,8 @@ pub struct MainView {
     pub(super) insights_open: bool,
     /// The palette or the settings, over everything else.
     pub(super) overlay: Option<Overlay>,
+    /// The timer, the timesheet and the tracked time on the calendar.
+    pub(super) time: TimeUi,
     /// The menu a right click opened.
     pub(super) menu: Option<OpenMenu>,
     /// The pill in the title bar and the card under it.
@@ -201,6 +204,7 @@ impl MainView {
             week_start: settings.week_start,
             view: settings.default_view,
         };
+        let time = TimeUi::new(&db, tz, window, cx);
         let tasks = cx.new(|cx| TasksPanel::new(db.clone(), commands.clone(), tz, window, cx));
         let model = cx.new(|cx| CalendarModel::new(db, options, today, cx));
         let insights = {
@@ -223,7 +227,9 @@ impl MainView {
                     ModelEvent::Reloaded => this.on_reloaded(window, cx),
                     ModelEvent::TasksChanged => this.tasks.update(cx, |panel, cx| panel.reload(cx)),
                     ModelEvent::WriteDone { id, result } => {
-                        if !this.on_task_write_done(*id, result, window, cx) {
+                        if *id >= TIME_WRITE_BASE {
+                            this.on_time_write_done(*id, result, window, cx);
+                        } else if !this.on_task_write_done(*id, result, window, cx) {
                             this.on_write_done(*id, result, window, cx)
                         }
                     }
@@ -282,7 +288,7 @@ impl MainView {
             pane(PaneKind::DayHeads),
             pane(PaneKind::Detail),
         );
-        let view = Self {
+        let mut view = Self {
             model,
             list,
             commands,
@@ -318,6 +324,7 @@ impl MainView {
             insights,
             insights_open: false,
             overlay: None,
+            time,
             menu: None,
             up_next: UpNext::new(cx),
             undo: UndoState::default(),
@@ -330,6 +337,7 @@ impl MainView {
             _tasks: vec![bridge, ticker],
         };
         view.focus_view(window, cx);
+        view.resume_time(window, cx);
         Self::register_as_active(cx);
         view
     }
@@ -770,6 +778,9 @@ impl MainView {
     }
 
     fn on_delete_event(&mut self, _: &DeleteEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.delete_selected_entry(window, cx) {
+            return;
+        }
         if let Some(event) = self.target_event(cx) {
             self.delete_event(event, window, cx);
         }
@@ -860,7 +871,8 @@ impl MainView {
             return Pane::cached(&self.calendar).into_any_element();
         }
         let heads = snapshot.view.has_time_grid().then(|| {
-            let height = time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks);
+            let height =
+                time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks, self.time.compare);
             div()
                 .w_full()
                 .flex_none()
@@ -910,10 +922,11 @@ impl MainView {
             self.grid_scroll.set_offset(point(px(0.), px(-top.max(0.))));
             self.scroll_pending = false;
         }
-        let model = self.model.read(cx);
-        let snapshot = &model.snapshot;
         let this = cx.entity().downgrade();
-        let state = self.grid_state(&this, window, cx);
+        let tracked = self.tracked_layer(cx);
+        let mut state = self.grid_state(&this, window, cx);
+        state.tracked = Some(&tracked);
+        let snapshot = &self.model.read(cx).snapshot;
         let height = f32::from(window.viewport_size().height)
             - BAR_HEIGHT
             - SURFACE_MARGIN
@@ -925,7 +938,8 @@ impl MainView {
         time_grid::render(
             &snapshot.grid,
             &self.grid_scroll,
-            height - time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks),
+            height
+                - time_grid::day_heads_height(&snapshot.grid, &snapshot.tasks, self.time.compare),
             Some((now.date_naive(), now.hour() * 60 + now.minute())),
             &state,
             cx,
@@ -940,7 +954,13 @@ impl MainView {
         cx: &App,
     ) -> AnyElement {
         let snapshot = &self.model.read(cx).snapshot;
-        let state = self.grid_state(this, window, cx);
+        let mut state = self.grid_state(this, window, cx);
+        // The heads only need to know whether the days are split.
+        let split = crate::ui::time_lane::TrackedLayer {
+            compare: self.time.compare,
+            ..Default::default()
+        };
+        state.tracked = Some(&split);
         time_grid::day_heads(&snapshot.grid, &snapshot.tasks, &state, cx)
     }
 
@@ -953,6 +973,8 @@ impl MainView {
             insights_panel::PANEL_WIDTH
         } else if self.tasks_open {
             tasks_panel::PANEL_WIDTH
+        } else if self.timesheet_visible() {
+            crate::ui::timesheet::PANEL_WIDTH
         } else {
             0.
         }
@@ -995,6 +1017,7 @@ impl MainView {
             drag: self.drag.as_ref().or(self.ghost.as_ref()),
             time_area: &self.time_area,
             day_area: &self.day_area,
+            tracked: None,
         }
     }
 
@@ -1081,10 +1104,11 @@ impl Render for MainView {
         )
         .absolute()
         .size_0();
-        // One panel at a time: the editor, else insights or the tasks.
+        // One panel at a time: the editor, else the one that is open.
         let side: Option<AnyElement> = match &self.editor {
             Some(editor) => Some(editor.clone().into_any_element()),
             None if self.insights_visible() => Some(self.insights_pane()),
+            None if self.timesheet_visible() => Some(self.time.sheet.clone().into_any_element()),
             None => self
                 .tasks_visible()
                 .then(|| self.tasks.clone().into_any_element()),
@@ -1109,7 +1133,8 @@ impl Render for MainView {
             .child(div().flex_1().min_h_0().w_full().child(self.calendar(cx)))
             .children(self.details(window, cx))
             // At the bottom: notifications cover the top right corner.
-            .children(unfinished_bar);
+            .children(unfinished_bar)
+            .children(self.away_card(cx));
         // The editor sits beside this context, not inside it: its inputs must
         // not trigger the single-letter keys.
         let main = h_flex()
@@ -1181,7 +1206,11 @@ impl Render for MainView {
             .on_action(
                 cx.listener(|this, _: &InsightsNextYear, _, cx| this.step_insights_year(1, cx)),
             )
+            .on_action(cx.listener(Self::on_toggle_timer))
+            .on_action(cx.listener(Self::on_toggle_compare))
+            .on_action(cx.listener(Self::on_toggle_timesheet))
             .child(pointer_events)
+            .child(self.time_pointer_events(cx))
             .child(
                 title_bar().child(
                     div()

@@ -39,6 +39,9 @@ pub const TASKS_CONTEXT: &str = "Tasks";
 /// Key context of the list of tasks, inside [`TASKS_CONTEXT`] but not around
 /// the inputs: its single-letter keys never fire while typing.
 pub const TASKS_LIST_CONTEXT: &str = "TasksList";
+/// What the list's context is while a task is being edited: its inputs are
+/// inside, so none of the list's single-letter keys may be bound in it.
+pub const TASKS_EDIT_CONTEXT: &str = "TasksEdit";
 
 gpui_kit::actions!(
     takt_tasks,
@@ -84,6 +87,8 @@ pub fn bind(cx: &mut App) {
 pub enum TasksEvent {
     /// Escape or `g` in the panel: the owner hides it.
     Close,
+    /// Track the time spent on this task.
+    StartTimer(TaskRef, String),
 }
 
 /// What a write was for, kept until sync answers it.
@@ -1013,6 +1018,7 @@ impl TasksPanel {
             })
         };
         let (edit, sub, delete) = (task.task.clone(), task.task.clone(), task.task.clone());
+        let (track, title) = (task.task.clone(), task.title.clone());
         let delete_id = eid(format!("task-delete-{id}"));
         h_flex()
             .w_full()
@@ -1026,6 +1032,18 @@ impl TasksPanel {
                         this.start_edit(edit.clone(), window, cx)
                     })),
             )
+            .when(!task.done, |row| {
+                row.child(
+                    small_icon_button(
+                        eid(format!("task-timer-{id}")),
+                        IconName::Play,
+                        "Start timer (S)",
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(TasksEvent::StartTimer(track.clone(), title.clone()))
+                    })),
+                )
+            })
             .when(!task.done && task.depth == 0, |row| {
                 row.child(
                     small_icon_button(
@@ -1126,7 +1144,11 @@ impl Render for TasksPanel {
             .pb(px(16.))
             .overflow_y_scroll()
             .track_focus(&self.list_focus)
-            .key_context(TASKS_LIST_CONTEXT)
+            .key_context(if self.edit.is_some() {
+                TASKS_EDIT_CONTEXT
+            } else {
+                TASKS_LIST_CONTEXT
+            })
             .on_action(cx.listener(|_, _: &ToggleTasks, _, cx| cx.emit(TasksEvent::Close)))
             .on_action(cx.listener(|this, _: &TasksNext, _, cx| this.step_selection(1, cx)))
             .on_action(cx.listener(|this, _: &TasksPrevious, _, cx| this.step_selection(-1, cx)))

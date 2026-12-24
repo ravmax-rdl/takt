@@ -29,7 +29,9 @@ impl MainView {
         }
         self.insights_open = open;
         if open {
+            // One panel at a time on this side.
             self.tasks_open = false;
+            self.time.sheet_open = false;
         }
         self.insights
             .update(cx, |panel, cx| panel.set_open(open, cx));
