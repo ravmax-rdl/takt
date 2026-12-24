@@ -905,3 +905,40 @@ fn a_timer_seen_a_moment_ago_is_not_asked_about(cx: &mut TestAppContext) {
     assert!(!exists(&rig, "away-card", cx));
     assert!(exists(&rig, "timer-pill", cx));
 }
+
+#[gpui_kit::test]
+fn a_question_about_one_timer_is_not_put_to_the_next_one(cx: &mut TestAppContext) {
+    let rig = Rig::open_with(
+        ViewKind::Week,
+        &[],
+        |db| {
+            let mut store = TimeStore::open(&db.with_file_name(takt_time::FILE_NAME)).unwrap();
+            store
+                .start_at(
+                    NewEntry::titled("Left on"),
+                    clock::now() - TimeDelta::hours(5),
+                    clock::now(),
+                )
+                .unwrap();
+            store
+                .touch_seen(clock::now() - TimeDelta::hours(2))
+                .unwrap();
+        },
+        cx,
+    );
+    assert!(exists(&rig, "away-card", cx));
+    // Without an answer, another timer starts and stops the old one.
+    with_view(&rig, cx, |view, window, cx| {
+        view.start_timer(NewEntry::titled("Fresh"), window, cx)
+    });
+    cx.run_until_parked();
+    rig.frame(cx);
+    assert!(
+        !exists(&rig, "away-card", cx),
+        "the question was about the old timer"
+    );
+    with_view(&rig, cx, |view, window, cx| {
+        view.resolve_away(crate::ui::timing::AwayAnswer::Stop, window, cx)
+    });
+    assert_eq!(running(&rig, cx).map(|e| e.title), Some("Fresh".into()));
+}
