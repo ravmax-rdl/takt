@@ -94,7 +94,9 @@ pub fn render(
             icon_button("bar-new-event", IconName::Plus, "New event (C)")
                 .text_color(t.text_tertiary)
                 .on_click(move |_, window, cx| {
-                    let _ = this.update(cx, |view, cx| view.new_event(None, window, cx));
+                    let _ = this.update(cx, |view, cx| {
+                        view.open_composer(crate::quick::Mode::Event, window, cx)
+                    });
                 }),
         )
     });
