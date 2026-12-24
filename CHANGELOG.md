@@ -4,7 +4,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-Everything so far; no version has been released yet.
+## [0.1.0] - 2026-12-24
+
+The first release.
 
 ### Added
 
@@ -58,4 +60,5 @@ Everything so far; no version has been released yet.
 - Reading a week with 300 repeating events that began years ago takes a third of the time.
 - Release builds start about a fifth quicker.
 
-[Unreleased]: https://github.com/ravmax-rdl/takt/commits/main
+[Unreleased]: https://github.com/ravmax-rdl/takt/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ravmax-rdl/takt/releases/tag/v0.1.0

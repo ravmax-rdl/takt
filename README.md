@@ -16,6 +16,10 @@ The interface follows the system's light or dark appearance, with a theme for ea
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md). The designs are under `docs/superpowers/specs/`: `2026-10-17-takt-foundation-design.md` (accounts, cache, sync), `2026-11-11-takt-views-design.md` (views), `2026-11-12-takt-editing-design.md` (editing), `2026-11-12-takt-recurrence-design.md` (repeating events), `2026-12-23-takt-tasks-design.md` (tasks), `2026-12-23-takt-reminders-design.md` (reminders and tray) and `2026-12-23-takt-interface-design.md` (the look: themes, frosted glass, layout, speed).
 
+## Download
+
+Builds for Windows (x64), Linux (x64) and macOS (Apple silicon) are on the [releases page](https://github.com/ravmax-rdl/takt/releases). They are not signed, so Windows and macOS warn before the first start. The macOS build has not been tried on a Mac yet. takt needs [your own OAuth client](#setting-up-google-access) before you can sign in.
+
 ## Building
 
 You need a recent stable Rust toolchain (the crates use edition 2024; it builds with rustc 1.97).
