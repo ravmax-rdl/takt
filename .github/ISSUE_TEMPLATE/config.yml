@@ -1,0 +1,6 @@
+# Blank issues stay open for questions and anything the forms don't fit.
+blank_issues_enabled: true
+contact_links:
+  - name: Setting up Google access
+    url: https://github.com/ravmax-rdl/takt#setting-up-google-access
+    about: How to make the OAuth client takt signs in with, and where config.toml goes.
