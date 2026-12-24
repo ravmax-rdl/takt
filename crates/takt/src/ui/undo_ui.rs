@@ -212,7 +212,7 @@ impl MainView {
                 let op = WriteOp::Create { body };
                 self.send_undo(entry, op, notify_guests);
             }
-            Step::Remove => {
+            Step::Remove { notify_guests } => {
                 // A delete is not guarded by Google: look for changes here.
                 let db = self.model.read(cx).db().to_path_buf();
                 let wanted = (
@@ -236,7 +236,7 @@ impl MainView {
                             event_id: entry.event_id.clone(),
                             instance: None,
                         };
-                        view.send_undo(entry, op, false);
+                        view.send_undo(entry, op, notify_guests);
                     });
                 })
                 .detach();
@@ -264,11 +264,12 @@ impl MainView {
         cx: &mut Context<Self>,
     ) {
         match result {
-            Ok(_) => {
+            Ok(outcome) => {
                 window.push_notification(
                     Notification::info(undo::undone_text(entry)).id::<UndoneNotice>(),
                     cx,
                 );
+                self.refresh_etags(entry, outcome, cx);
             }
             Err(WriteError::Conflict) => self.notice(
                 "Could not undo: the event changed in Google since.",
@@ -282,6 +283,36 @@ impl MainView {
             ),
             Err(error) => self.notice(format!("Could not undo: {error}."), window, cx),
         }
+    }
+}
+
+impl MainView {
+    /// Undoing a change gave the event a new etag: tell the older entries
+    /// about the same event, which would otherwise find it "changed since".
+    fn refresh_etags(&mut self, entry: &Entry, outcome: &WriteOutcome, cx: &mut Context<Self>) {
+        // A recreated event is another event; a removed one is gone.
+        if !matches!(entry.step, Step::Restore { .. }) {
+            return;
+        }
+        let db = self.model.read(cx).db().to_path_buf();
+        let wanted = (
+            entry.account_id.clone(),
+            outcome.calendar_id.clone(),
+            entry.event_id.clone(),
+        );
+        let read = {
+            let wanted = wanted.clone();
+            cx.background_spawn(async move { etag_of(&db, &wanted) })
+        };
+        cx.spawn(async move |this, cx| {
+            if let Some(etag) = read.await {
+                let _ = this.update(cx, |view, _| {
+                    let (account, calendar, event) = &wanted;
+                    view.undo.stack.refresh(account, event, calendar, &etag);
+                });
+            }
+        })
+        .detach();
     }
 }
 

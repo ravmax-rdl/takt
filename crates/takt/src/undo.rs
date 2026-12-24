@@ -10,8 +10,8 @@
 //! - A delete of a single event is undone by creating it again from the JSON
 //!   it had. Google gives the new event a new ID, and the guests' replies and
 //!   the old call are not part of it.
-//! - Deleting one occurrence or a whole series, and splitting a series, give
-//!   nothing: they cannot be taken back exactly.
+//! - Deleting one occurrence or a whole series, splitting a series, and
+//!   deleting an invitation someone else organised, give nothing: they cannot be taken back exactly.
 
 use std::collections::VecDeque;
 
@@ -51,8 +51,9 @@ pub enum Step {
         move_back_to: Option<String>,
         notify_guests: bool,
     },
-    /// Delete the event that was created.
-    Remove,
+    /// Delete the event that was created. Its guests are emailed about the
+    /// cancellation when they were emailed the invitation.
+    Remove { notify_guests: bool },
     /// Create the event again.
     Recreate { body: Value, notify_guests: bool },
 }
@@ -83,7 +84,9 @@ pub struct Entry {
 pub fn undoable(sent: &Sent) -> bool {
     match &sent.op {
         WriteOp::Create { .. } | WriteOp::Update { .. } => true,
-        WriteOp::Delete { instance, .. } => instance.is_none() && sent.deleted.is_some(),
+        WriteOp::Delete { instance, .. } => {
+            instance.is_none() && sent.deleted.as_ref().is_some_and(organised_by_the_user)
+        }
         WriteOp::Split { .. } => false,
     }
 }
@@ -111,7 +114,13 @@ pub fn entry_for(
         group: None,
     };
     match &sent.op {
-        WriteOp::Create { body } => Some(entry("Created".into(), Step::Remove, guests_in(body))),
+        WriteOp::Create { body } => Some(entry(
+            "Created".into(),
+            Step::Remove {
+                notify_guests: sent.notify_guests,
+            },
+            guests_in(body),
+        )),
         WriteOp::Update {
             event_id,
             patch,
@@ -150,6 +159,12 @@ pub fn entry_for(
         }
         WriteOp::Split { .. } => None,
     }
+}
+
+/// Whether the user organises the event. Making an invitation again would
+/// give a new event the user owns, with its real organiser as a plain guest.
+fn organised_by_the_user(raw: &Value) -> bool {
+    raw["organizer"].is_null() || raw["organizer"]["self"].as_bool() == Some(true)
 }
 
 fn guests_in(body: &Value) -> bool {
@@ -250,8 +265,12 @@ pub fn recreated(raw: &Value) -> Value {
 /// What to tell once a change is taken back.
 pub fn undone_text(entry: &Entry) -> String {
     match &entry.step {
-        Step::Remove if entry.group.is_some() => "Removed the new events.".into(),
-        Step::Remove => "Removed the new event.".into(),
+        Step::Remove { .. } if entry.group.is_some() => "Removed the new events.".into(),
+        Step::Remove { notify_guests } => match (entry.has_guests, notify_guests) {
+            (true, true) => "Removed the new event and emailed its guests.".into(),
+            (true, false) => "Removed the new event. Guests are not emailed.".into(),
+            (false, _) => "Removed the new event.".into(),
+        },
         Step::Restore { .. } => "Undone.".into(),
         Step::Recreate { notify_guests, .. } => match (entry.has_guests, notify_guests) {
             (true, true) => "Brought the event back and emailed its guests.".into(),
@@ -286,6 +305,18 @@ impl UndoStack {
             taken.extend(self.entries.pop_back());
         }
         taken
+    }
+
+    /// Own undo of a change gives the event a new etag: the entries below
+    /// that are about the same event must expect it, or they would take the
+    /// person's own undo for a change from outside.
+    pub fn refresh(&mut self, account_id: &str, event_id: &str, calendar_id: &str, etag: &str) {
+        for entry in &mut self.entries {
+            if entry.account_id == account_id && entry.event_id == event_id {
+                entry.calendar_id = calendar_id.to_owned();
+                entry.etag = Some(etag.to_owned());
+            }
+        }
     }
 
     pub fn last(&self) -> Option<&Entry> {
@@ -492,9 +523,27 @@ mod tests {
             (made.label.as_str(), made.event_id.as_str()),
             ("Created", "new01")
         );
-        assert_eq!(made.step, Step::Remove);
+        assert_eq!(
+            made.step,
+            Step::Remove {
+                notify_guests: false
+            }
+        );
         assert!(made.has_guests);
-        assert_eq!(undone_text(&made), "Removed the new event.");
+        assert_eq!(
+            undone_text(&made),
+            "Removed the new event. Guests are not emailed."
+        );
+        let told = Entry {
+            step: Step::Remove {
+                notify_guests: true,
+            },
+            ..made
+        };
+        assert_eq!(
+            undone_text(&told),
+            "Removed the new event and emailed its guests."
+        );
     }
 
     #[test]
@@ -503,7 +552,7 @@ mod tests {
             "kind": "calendar#event", "id": "e1", "etag": "\"3\"", "iCalUID": "e1@google.com",
             "htmlLink": "https://www.google.com/calendar/event?eid=x",
             "status": "confirmed", "created": "2026-12-01T10:00:00Z",
-            "creator": {"email": "me@example.com"}, "organizer": {"email": "me@example.com"},
+            "creator": {"email": "me@example.com"}, "organizer": {"email": "me@example.com", "self": true},
             "summary": "Lunch", "location": "Café Nero", "description": "Bring snacks",
             "start": {"dateTime": "2026-12-24T12:00:00Z", "timeZone": "UTC"},
             "end": {"dateTime": "2026-12-24T13:00:00Z", "timeZone": "UTC"},
@@ -559,6 +608,28 @@ mod tests {
         // No guests, nothing to say about them.
         quiet.has_guests = false;
         assert_eq!(undone_text(&quiet), "Brought the event back.");
+    }
+
+    #[test]
+    fn deleting_an_invitation_from_someone_else_cannot_be_taken_back() {
+        let mut raw = json!({
+            "id": "e1", "summary": "Review",
+            "organizer": {"email": "boss@example.com"},
+            "attendees": [
+                {"email": "me@example.com", "self": true, "responseStatus": "accepted"},
+                {"email": "boss@example.com", "organizer": true}
+            ]
+        });
+        let mut delete = sent(WriteOp::Delete {
+            event_id: "e1".into(),
+            instance: None,
+        });
+        delete.deleted = Some(raw.clone());
+        assert!(!undoable(&delete));
+        assert!(entry_for(&delete, &outcome("e1"), None, chrono_tz::UTC, true).is_none());
+        raw["organizer"]["self"] = json!(true);
+        delete.deleted = Some(raw);
+        assert!(undoable(&delete));
     }
 
     #[test]

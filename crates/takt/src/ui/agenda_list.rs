@@ -273,7 +273,7 @@ fn render_row(row: &AgendaRow, cx: &App) -> Div {
                             .min_w_0()
                             .truncate()
                             .text_color(t.text_tertiary)
-                            .child(location),
+                            .child(crate::calls::place(&location).to_owned()),
                     )
                 }),
         )

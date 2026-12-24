@@ -94,6 +94,16 @@ pub fn call_in_text(text: &str) -> Option<Call> {
     })
 }
 
+/// A location as it is shown in a list: one that is nothing but a call's
+/// address reads as the service.
+pub fn place(location: &str) -> &str {
+    let address = location.trim();
+    if !address.starts_with("https://") || address.contains(char::is_whitespace) {
+        return location;
+    }
+    call_in_text(address).map_or(location, |call| call.service.name())
+}
+
 /// Every `https://` address in `text`, in order. One that sits inside another
 /// (a redirect's target) is part of that one.
 fn candidates(text: &str) -> Vec<String> {
@@ -327,7 +337,7 @@ pub fn classify(url: &str) -> Option<Service> {
     if host == "gotomeet.me" || host == "meet.goto.com" {
         return has(1).then_some(Service::GoTo);
     }
-    if host.ends_with("gotomeeting.com") {
+    if on_domain(&host, "gotomeeting.com") {
         return ((first == "join" || first == "meet") && has(2)).then_some(Service::GoTo);
     }
     if host == "app.goto.com" {
@@ -344,6 +354,23 @@ mod tests {
 
     fn call(raw: Value) -> Option<(Service, String)> {
         find_call(&raw).map(|call| (call.service, call.url))
+    }
+
+    #[test]
+    fn a_location_that_is_only_a_call_reads_as_the_service() {
+        assert_eq!(
+            place("https://teams.microsoft.com/l/meetup-join/19%3ax%40thread.v2/0"),
+            "Teams"
+        );
+        assert_eq!(place(" https://zoom.us/j/123456789 "), "Zoom");
+        for other in [
+            "Room 4",
+            "",
+            "Room 4, https://zoom.us/j/123456789",
+            "https://example.com/venue",
+        ] {
+            assert_eq!(place(other), other);
+        }
     }
 
     #[test]
@@ -509,6 +536,8 @@ mod tests {
             "https://zoom.us@evil.example/j/123456789",
             "https://evil.example/?next=https://zoom.us/j/123456789",
             "https://evil.example:8443/j/1",
+            "https://notgotomeeting.com/join/123456789",
+            "https://evilgotomeeting.com/meet/1",
         ] {
             assert_eq!(call_in_text(url), None, "{url}");
         }

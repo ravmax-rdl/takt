@@ -302,3 +302,81 @@ fn a_failed_change_offers_nothing(cx: &mut TestAppContext) {
     rig.press("ctrl-z", cx);
     rig.no_write();
 }
+
+#[gpui_kit::test]
+fn a_new_event_can_still_be_taken_back_after_an_edit_of_it_was_undone(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Team decamp", cx);
+    rig.press("enter", cx);
+    let create = rig.write();
+    let mut created = lunch(today());
+    created["id"] = "new01".into();
+    created["etag"] = "\"1\"".into();
+    rig.accept(create.id, created.clone(), cx);
+
+    rig.drag(rig.block("new01"), rig.slot(14), cx);
+    let moving = rig.write();
+    let mut moved = moved_to_14();
+    moved["id"] = "new01".into();
+    rig.accept(moving.id, moved, cx);
+    assert_eq!(depth(&rig, cx), 2);
+
+    rig.press("ctrl-z", cx);
+    let back = rig.write();
+    // Google answers the restore with an etag of its own.
+    created["etag"] = "\"3\"".into();
+    rig.accept(back.id, created, cx);
+    assert_eq!(depth(&rig, cx), 1);
+
+    rig.press("ctrl-z", cx);
+    assert_eq!(
+        rig.write().op,
+        WriteOp::Delete {
+            event_id: "new01".into(),
+            instance: None
+        },
+        "the person's own undo is not a change from outside"
+    );
+}
+
+/// Creates "Team decamp" with sam@example.com as a guest, through the editor.
+fn create_with_a_guest(rig: &Rig, notify: bool, cx: &mut TestAppContext) -> u64 {
+    rig.press("shift-c", cx);
+    rig.input("Team decamp", cx);
+    let editor = rig.editor(cx).unwrap();
+    rig.act(cx, |window, cx| {
+        let guest = editor.read(cx).guest.clone();
+        guest.update(cx, |guest, cx| guest.focus(window, cx));
+    });
+    rig.input("sam@example.com", cx);
+    rig.press("enter", cx);
+    if !notify {
+        rig.click("editor-notify", cx);
+    }
+    rig.click("editor-save", cx);
+    let create = rig.write();
+    assert_eq!(create.notify_guests, notify);
+    let mut created = lunch(today());
+    created["id"] = "new01".into();
+    rig.accept(create.id, created, cx);
+    create.id
+}
+
+#[gpui_kit::test]
+fn taking_back_a_new_event_tells_the_guests_it_told_before(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    create_with_a_guest(&rig, true, cx);
+    rig.press("ctrl-z", cx);
+    let delete = rig.write();
+    assert!(matches!(delete.op, WriteOp::Delete { .. }));
+    assert!(delete.notify_guests, "the guests had the invitation");
+}
+
+#[gpui_kit::test]
+fn taking_back_a_new_event_does_not_email_guests_that_were_not_emailed(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    create_with_a_guest(&rig, false, cx);
+    rig.press("ctrl-z", cx);
+    assert!(!rig.write().notify_guests);
+}
