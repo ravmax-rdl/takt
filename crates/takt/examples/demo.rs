@@ -18,6 +18,13 @@
 //! registers takt's notification identity under
 //! `HKCU\Software\Classes\AppUserModelId\dev.takt.takt`.
 //!
+//! Add `underway` to start with an event that began twenty minutes ago, so the
+//! title bar shows the time left rather than the next event.
+//!
+//! Calls: "Team sync" (Zoom) starts four minutes after the demo opens, then
+//! come a Google Meet and a Teams event today. Nothing is opened: the demo has
+//! no browser to hand the links to, but `O` does ask for it.
+//!
 //! Add `first-run` to see the setup screen shown before Google access is set up.
 //!
 //! Add `light` or `dark` to override the system's appearance.
@@ -77,6 +84,59 @@ fn timed(id: &str, title: &str, day: NaiveDate, start: (u32, u32), minutes: i64)
         "start": {"dateTime": from.to_rfc3339(), "timeZone": "UTC"},
         "end": {"dateTime": (from + TimeDelta::minutes(minutes)).to_rfc3339(), "timeZone": "UTC"}
     })
+}
+
+fn timed_from(id: &str, title: &str, from: chrono::DateTime<Utc>, minutes: i64) -> Value {
+    json!({
+        "id": id, "summary": title,
+        "start": {"dateTime": from.to_rfc3339(), "timeZone": "UTC"},
+        "end": {"dateTime": (from + TimeDelta::minutes(minutes)).to_rfc3339(), "timeZone": "UTC"}
+    })
+}
+
+/// Events with a video call, counted from the moment the demo opens.
+fn seed_calls(db: &std::path::Path, underway: bool) {
+    let mut store = Store::open(db).unwrap();
+    let now = Utc::now();
+    let mut sync = timed_from("sync", "Team sync", now + TimeDelta::minutes(4), 30);
+    sync["description"] = json!(
+        "Weekly sync.<br><br>Join Zoom Meeting<br><a href=\"https://us02web.zoom.us/j/81234567890?pwd=abc&amp;from=addon\">https://us02web.zoom.us/j/81234567890</a>"
+    );
+    let mut roadmap = timed_from(
+        "roadmap",
+        "Roadmap review",
+        now + TimeDelta::minutes(75),
+        45,
+    );
+    roadmap["hangoutLink"] = json!("https://meet.google.com/abc-defg-hij");
+    roadmap["conferenceData"] = json!({"entryPoints": [
+        {"entryPointType": "video", "uri": "https://meet.google.com/abc-defg-hij"}]});
+    let mut customer = timed_from(
+        "customer",
+        "Customer call",
+        now + TimeDelta::minutes(190),
+        30,
+    );
+    customer["location"] =
+        json!("https://teams.microsoft.com/l/meetup-join/19%3ameeting_demo%40thread.v2/0");
+    let mut events = vec![sync, roadmap, customer];
+    if underway {
+        let mut debrief = timed_from(
+            "debrief",
+            "Interview debrief",
+            now - TimeDelta::minutes(20),
+            60,
+        );
+        debrief["hangoutLink"] = json!("https://meet.google.com/xyz-wxyz-abc");
+        events.push(debrief);
+    }
+    let items: Vec<Item<EventFields>> = events
+        .into_iter()
+        .map(|v| Item::from_value(v).unwrap())
+        .collect();
+    store
+        .apply_events_page("work", "work", &items, None)
+        .unwrap();
 }
 
 fn all_day(id: &str, title: &str, day: NaiveDate, days: i64) -> Value {
@@ -845,6 +905,7 @@ fn main() {
     let db = dir.path().join("takt.sqlite3");
     seed(&db, notify);
     seed_history(&db);
+    seed_calls(&db, has("underway"));
     seed_tasks(&db);
     let data_dir = dir.path().to_path_buf();
     takt::ui::icons::application().run(move |cx| {

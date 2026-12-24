@@ -12,6 +12,7 @@ use gpui_kit::*;
 use crate::agenda::RowKey;
 use crate::clock;
 use crate::config::ReminderSettings;
+use crate::next_up::TrayNext;
 use crate::reminders::service::{self, ServiceOptions};
 use crate::tray::{self, Tray, TrayAction};
 use crate::ui::active_main_view;
@@ -51,6 +52,17 @@ struct Shell {
 }
 
 impl Global for Shell {}
+
+/// Shows the event that is next in the tray's tooltip and menu. Does nothing
+/// without a tray.
+pub fn set_next(cx: &App, next: Option<TrayNext>) {
+    if let Some(tray) = cx
+        .try_global::<Shell>()
+        .and_then(|shell| shell._tray.as_ref())
+    {
+        tray.show_next(next);
+    }
+}
 
 /// Whether closing the window keeps takt running: the user wants it, and a
 /// tray icon exists to bring the window back.
@@ -162,6 +174,21 @@ fn do_action(action: TrayAction, window: AnyWindowHandle, cx: &mut App) {
         TrayAction::SyncNow => {
             if let Some(view) = active_main_view(cx) {
                 view.read(cx).request_sync();
+            }
+        }
+        TrayAction::OpenNext => {
+            let _ = window.update(cx, |_, window, cx| platform::show(window, cx));
+            if let Some(view) = active_main_view(cx) {
+                let _ = window.update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| view.open_up_next_event(window, cx));
+                });
+            }
+        }
+        TrayAction::JoinNext => {
+            if let Some(view) = active_main_view(cx) {
+                let _ = window.update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| view.join_next_call(window, cx));
+                });
             }
         }
     }

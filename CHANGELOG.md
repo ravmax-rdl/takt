@@ -23,6 +23,7 @@ Everything so far; no version has been released yet.
 - A menu on right click, for events and for empty parts of the calendar, with duplicate (`Ctrl+D`), copy as text (`Ctrl+C`) and open in Google Calendar.
 - The height of the hours can be changed, in the settings, with `Ctrl+=` and `Ctrl+-`, or with `Ctrl` and the wheel.
 - A sheet with every keyboard shortcut (`?`).
+- A pill in the title bar for the event on now or next, with a Join button for its video call; `o` joins from anywhere, `i` shows today at a glance, the tray and reminders name the next call, and `Ctrl+Z` undoes the last change.
 - A command palette (`Ctrl+K`) that finds events by title, jumps to a date and runs any command.
 - Continuous integration on Windows and Ubuntu, and release archives built from a tag.
 - Insights (`Shift+I`): where the week, day or month went, worked out from the local cache. Hours by day and by calendar, meetings against own time against free working time, the longest focus stretch, the titles with the most time, each against the average of the four periods before, and a year of busy days.

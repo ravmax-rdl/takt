@@ -38,6 +38,8 @@ use crate::ui::panes::{Pane, PaneKind};
 use crate::ui::sidebar::SIDEBAR_WIDTH;
 use crate::ui::tasks_panel::{self, TasksPanel, ToggleTasks};
 use crate::ui::theme::{RADIUS_LG, tokens};
+use crate::ui::undo_ui::UndoState;
+use crate::ui::up_next::UpNext;
 use crate::ui::{glass, month_grid, time_grid};
 use crate::view::ViewKind;
 
@@ -104,6 +106,10 @@ pub struct MainView {
     pub(super) overlay: Option<Overlay>,
     /// The menu a right click opened.
     pub(super) menu: Option<OpenMenu>,
+    /// The pill in the title bar and the card under it.
+    pub(super) up_next: UpNext,
+    /// The changes that can be taken back.
+    pub(super) undo: UndoState,
     /// What each part of the window is drawn by; see [`Pane`].
     bar: Entity<Pane>,
     sidebar: Entity<Pane>,
@@ -252,6 +258,7 @@ impl MainView {
                 cx.background_executor().timer(STATUS_TICK).await;
                 let tick = this.update(cx, |view, cx| {
                     view.model.update(cx, |m, cx| m.refresh_today(cx));
+                    view.tick_up_next(cx);
                     cx.notify();
                 });
                 if tick.is_err() {
@@ -303,6 +310,8 @@ impl MainView {
             insights_open: false,
             overlay: None,
             menu: None,
+            up_next: UpNext::new(cx),
+            undo: UndoState::default(),
             bar,
             sidebar,
             calendar,
@@ -354,6 +363,7 @@ impl MainView {
             self.open_event_detail(key, when, cx);
         }
         self.finish_reveal(window, cx);
+        self.refresh_up_next(cx);
         cx.notify();
     }
 
@@ -472,6 +482,7 @@ impl MainView {
                         view.detail_actions = DetailActions {
                             writable,
                             color,
+                            call: crate::calls::find_call(&raw),
                             response: raw["attendees"].as_array().and_then(|guests| {
                                 let me =
                                     guests.iter().find(|g| g["self"].as_bool() == Some(true))?;
@@ -631,7 +642,10 @@ impl MainView {
         self.after_move(cx);
     }
 
-    fn close_detail(&mut self, _: &CloseDetail, _: &mut Window, cx: &mut Context<Self>) {
+    fn close_detail(&mut self, _: &CloseDetail, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close_glance(window, cx) {
+            return;
+        }
         if self.detail.is_none() && self.detail_load.is_none() {
             // Nothing to close: a second escape drops the grid's selection.
             self.selected = None;
@@ -1090,6 +1104,9 @@ impl Render for MainView {
             .on_action(cx.listener(Self::on_edit_event))
             .on_action(cx.listener(Self::on_delete_event))
             .on_action(cx.listener(Self::on_duplicate_event))
+            .on_action(cx.listener(Self::on_join_call))
+            .on_action(cx.listener(Self::on_undo))
+            .on_action(cx.listener(Self::toggle_up_next))
             .on_action(cx.listener(Self::on_copy_event))
             .on_action(cx.listener(Self::toggle_shortcuts))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom(Some(true), None, cx)))
@@ -1180,6 +1197,7 @@ impl Render for MainView {
                     }),
             )
             .children(self.render_overlay(window, cx))
+            .children(self.render_glance(window, cx))
             .children(self.render_menu())
     }
 }

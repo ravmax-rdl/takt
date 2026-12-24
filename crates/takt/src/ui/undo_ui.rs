@@ -1,0 +1,271 @@
+//! Taking back changes: Ctrl+Z, and the notification that follows every
+//! change. What can be undone, and how, is in [`crate::undo`].
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::notification::Notification;
+use gpui_kit::*;
+use serde_json::Value;
+use takt_store::Store;
+use takt_sync::{WriteError, WriteOp, WriteOutcome};
+
+use crate::keys::Undo;
+use crate::ui::editing::Pending;
+use crate::ui::main_view::MainView;
+use crate::undo::{self, Entry, Sent, Step, UndoStack};
+
+/// How long the notification offers to undo.
+const OFFER: Duration = Duration::from_secs(8);
+
+/// Marks the notification, so the next change replaces it.
+struct UndoNotice;
+
+#[derive(Default)]
+pub(super) struct UndoState {
+    stack: UndoStack,
+    /// Writes sent and not yet answered, by write ID.
+    sent: HashMap<u64, Sent>,
+    /// The JSON of the single event a delete is about to remove.
+    deleted: Option<Value>,
+    /// Counts the notifications, so only the last one's timer removes it.
+    notices: u64,
+}
+
+impl MainView {
+    /// A delete of a single event is about to be sent: keep what it was, so it
+    /// can be made again.
+    pub(super) fn remember_deleted(&mut self, raw: Value) {
+        self.undo.deleted = Some(raw);
+    }
+
+    /// Called as a write is sent: remembers what it did, to undo it.
+    pub(super) fn plan_undo(
+        &mut self,
+        id: u64,
+        account_id: &str,
+        calendar_id: &str,
+        op: &WriteOp,
+        notify_guests: bool,
+        pending: &Pending,
+    ) {
+        let deleted = self.undo.deleted.take();
+        // Undoing is not itself undone.
+        if matches!(pending, Pending::Undo(_)) {
+            return;
+        }
+        let sent = Sent {
+            account_id: account_id.to_owned(),
+            calendar_id: calendar_id.to_owned(),
+            op: op.clone(),
+            notify_guests,
+            deleted,
+        };
+        if undo::undoable(&sent) {
+            self.undo.sent.insert(id, sent);
+        }
+    }
+
+    /// Called when a write was answered. A change Google accepted goes on the
+    /// stack once the event's etag is known, and is offered to be undone.
+    pub(super) fn offer_undo(
+        &mut self,
+        id: u64,
+        result: &Result<WriteOutcome, WriteError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(sent) = self.undo.sent.remove(&id) else {
+            return;
+        };
+        let Ok(outcome) = result else {
+            return;
+        };
+        let model = self.model.read(cx);
+        let (db, tz, use_24h) = (model.db().to_path_buf(), model.tz, model.snapshot.use_24h);
+        // The event the change left behind: the one the write named, in the
+        // calendar it ended in.
+        let event_id = match &sent.op {
+            WriteOp::Update { event_id, .. } => event_id.clone(),
+            _ => outcome.event_id.clone(),
+        };
+        let wanted = (
+            sent.account_id.clone(),
+            outcome.calendar_id.clone(),
+            event_id,
+        );
+        let outcome = outcome.clone();
+        let read = cx.background_spawn(async move { etag_of(&db, &wanted) });
+        cx.spawn_in(window, async move |this, cx| {
+            let etag = read.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                let Some(entry) = undo::entry_for(&sent, &outcome, etag, tz, use_24h) else {
+                    return;
+                };
+                let label = entry.label.clone();
+                view.undo.stack.push(entry);
+                view.show_undo_notice(label, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn show_undo_notice(&mut self, label: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.undo.notices += 1;
+        let token = self.undo.notices;
+        let this = cx.entity().downgrade();
+        window.push_notification(
+            Notification::new()
+                .message(label)
+                .id::<UndoNotice>()
+                .action(move |_, _, _| {
+                    let this = this.clone();
+                    Button::new("undo-last")
+                        .label("Undo")
+                        .tooltip("Undo (Ctrl+Z)")
+                        .on_click(move |_, window, cx| {
+                            let _ = this.update(cx, |view, cx| view.undo_last(window, cx));
+                        })
+                }),
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(OFFER).await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                if view.undo.notices == token {
+                    window.remove_notification::<UndoNotice>(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// What Ctrl+Z would take back, for the palette.
+    pub(super) fn undo_label(&self) -> Option<&str> {
+        self.undo.stack.last().map(|entry| entry.label.as_str())
+    }
+
+    pub(super) fn on_undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        self.undo_last(window, cx);
+    }
+
+    /// Takes back the last change.
+    pub(crate) fn undo_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.remove_notification::<UndoNotice>(cx);
+        let Some(entry) = self.undo.stack.pop() else {
+            return self.say("Nothing to undo.", window, cx);
+        };
+        match entry.step.clone() {
+            Step::Restore {
+                event_id,
+                patch,
+                base,
+                move_back_to,
+                notify_guests,
+            } => {
+                let op = WriteOp::Update {
+                    event_id,
+                    etag: entry.etag.clone(),
+                    patch,
+                    base,
+                    move_to: move_back_to,
+                };
+                self.send_undo(entry, op, notify_guests);
+            }
+            Step::Recreate {
+                body,
+                notify_guests,
+            } => {
+                let op = WriteOp::Create { body };
+                self.send_undo(entry, op, notify_guests);
+            }
+            Step::Remove => {
+                // A delete is not guarded by Google: look for changes here.
+                let db = self.model.read(cx).db().to_path_buf();
+                let wanted = (
+                    entry.account_id.clone(),
+                    entry.calendar_id.clone(),
+                    entry.event_id.clone(),
+                );
+                let read = cx.background_spawn(async move { etag_of(&db, &wanted) });
+                cx.spawn_in(window, async move |this, cx| {
+                    let now = read.await;
+                    let _ = this.update_in(cx, |view, window, cx| {
+                        if entry.etag.is_some() && now != entry.etag {
+                            view.notice(
+                                "Could not undo: the event changed since it was made.",
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let op = WriteOp::Delete {
+                            event_id: entry.event_id.clone(),
+                            instance: None,
+                        };
+                        view.send_undo(entry, op, false);
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    fn send_undo(&mut self, entry: Entry, op: WriteOp, notify_guests: bool) {
+        let (account_id, calendar_id) = (entry.account_id.clone(), entry.calendar_id.clone());
+        self.send_write(
+            account_id,
+            calendar_id,
+            op,
+            notify_guests,
+            Pending::Undo(Box::new(entry)),
+        );
+    }
+
+    /// The answer to a write that took a change back.
+    pub(super) fn on_undone(
+        &mut self,
+        entry: &Entry,
+        result: &Result<WriteOutcome, WriteError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(_) => {
+                window.push_notification(Notification::info(undo::undone_text(entry)), cx);
+            }
+            Err(WriteError::Conflict) => self.notice(
+                "Could not undo: the event changed in Google since.",
+                window,
+                cx,
+            ),
+            Err(WriteError::Gone) => self.notice(
+                "Could not undo: the event no longer exists in Google.",
+                window,
+                cx,
+            ),
+            Err(error) => self.notice(format!("Could not undo: {error}."), window, cx),
+        }
+    }
+}
+
+/// The etag of an event in the cache.
+fn etag_of(
+    db: &std::path::Path,
+    (account, calendar, event): &(String, String, String),
+) -> Option<String> {
+    let raw = Store::open_read_only(db)
+        .ok()?
+        .event_raw(account, calendar, event)
+        .ok()??;
+    raw["etag"].as_str().map(str::to_owned)
+}
+
+#[cfg(test)]
+impl MainView {
+    pub(super) fn undo_depth(&self) -> usize {
+        self.undo.stack.len()
+    }
+}

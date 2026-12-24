@@ -2,6 +2,7 @@
 
 pub mod agenda;
 pub mod appearance;
+pub mod calls;
 pub mod clock;
 pub mod config;
 pub mod detail;
@@ -14,6 +15,7 @@ pub mod keys;
 pub mod layout;
 pub mod logging;
 pub mod model;
+pub mod next_up;
 pub mod reminders;
 pub mod rule;
 pub mod search;
@@ -23,6 +25,7 @@ pub mod single_instance;
 pub mod tasks;
 pub mod tray;
 pub mod ui;
+pub mod undo;
 pub mod view;
 
 use gpui_kit::component::TitleBar;

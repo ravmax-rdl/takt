@@ -77,6 +77,9 @@ takt opens in the week view. The title bar switches between day, week, month and
 | `Esc` | Close details; pressed again, clear the selection |
 | `c` | New event |
 | `e` | Edit the selected event |
+| `o` | Join the call of the selected event, else of the one on now or next |
+| `i` | Today at a glance ("Up next") |
+| `Ctrl+Z` | Undo the last change made to an event |
 | `Delete` / `Backspace` | Delete the selected event, after asking |
 | `Ctrl+D` | Duplicate the selected event: the editor opens on the copy |
 | `Ctrl+C` | Copy the selected event as text |
@@ -92,11 +95,25 @@ takt opens in the week view. The title bar switches between day, week, month and
 
 On macOS, `Ctrl` is `Cmd`.
 
+### Next up and joining calls
+
+The title bar shows the event that matters: the one under way (`Design review, 25m left`) or the next one within 12 hours (`Standup in 12m`), with its calendar's colour. Click it to open the event. In the last 10 minutes before an event with a call, and while it is on, a **Join** button appears beside it. Declined and all-day events and hidden calendars are left out. On a narrow window the pill goes first.
+
+takt finds the call in the event's conference data, its Meet link, its location and its description, and knows Google Meet, Zoom, Teams, Webex, Whereby, Jitsi, Around, Discord, Slack huddles and GoTo. Only `https` links count, and a link to a service's help or pricing page is not a call. `o` opens the selected event's call; with no call there, the one on now or the next one's. The details have **Join Google Meet** (or the service's name) and **Copy link**, the right-click menu has the same, and the palette has **Join next call**.
+
+`i`, or pointing at the pill, opens **today at a glance**: how many events are left, how long they take and when you are free, then each event with its time and Join button, the gaps between them, and today's tasks. When the day is over it shows tomorrow's first event. `↑` `↓` and `Enter` open a row, `o` joins it and `Esc` closes the card.
+
+The tray icon's tooltip names the next event, and its menu starts with that event and a Join row. A reminder for an event with a call says where, and has a Join button where the system shows buttons.
+
+### Undoing
+
+`Ctrl+Z` takes back the last change made in takt to a single event: creating, editing, moving, resizing, deleting or replying, up to 20 of them. After each change a notification offers **Undo** for 8 seconds. An edit is undone by sending the old values of the fields that were changed; if the event was changed in Google meanwhile, takt says it could not undo. Deleting an event is undone by creating it again, as a new event without guests' replies or its call; its guests are emailed only if the delete emailed them. Deleting repeats and splitting a series cannot be undone.
+
 ### Reminders and the tray
 
 takt shows your events' popup reminders as OS notifications (email reminders are Google's to send). Clicking one brings takt forward and selects the event. A reminder that came due while the computer slept is still shown if it is at most 15 minutes old; older ones are skipped.
 
-**Closing the window keeps takt running in the tray** (Windows and macOS), so reminders still arrive. Click the tray icon to reopen the window; its menu has Open takt, New event, Sync now and Quit. Quit is the only way to stop takt. On Linux there is no tray, and closing the window quits. Starting takt a second time shows the running window instead of starting another.
+**Closing the window keeps takt running in the tray** (Windows and macOS), so reminders still arrive. Click the tray icon to reopen the window; its menu has the next event and its Join row (when there is a next event), Open takt, New event, Sync now and Quit. Quit is the only way to stop takt. On Linux there is no tray, and closing the window quits. Starting takt a second time shows the running window instead of starting another.
 
 Set what you want in `config.toml`; these are the defaults:
 
@@ -237,7 +254,19 @@ takt reads the file at startup, and rewrites it without your comments when you c
 cargo run -p takt --example demo -- month
 ```
 
-This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in; add `new` to open with the editor on a new event, `tasks` to open with the tasks panel, `insights` to open with where the time goes (the demo holds half a year of made-up weeks), `first-run` to see the setup screen, and `light` or `dark` to override the system's appearance. Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
+This opens the main window over made-up events in a temporary cache, with no sign-in and no sync. The argument is the view to open in, and more can follow it:
+
+| Argument | What it does |
+|---|---|
+| `light`, `dark` | override the system's appearance |
+| `new` | opens the editor on a new event |
+| `tasks` | opens the tasks panel |
+| `insights` | opens where the time goes, over half a year of made-up weeks |
+| `underway` | starts with a call that began twenty minutes ago; without it, "Team sync", which has a Zoom link, starts four minutes after the demo opens |
+| `away` | asks about time tracked while takt was closed |
+| `first-run` | shows the setup screen |
+
+Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.
 
 ## Tests
 

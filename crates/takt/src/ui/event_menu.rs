@@ -12,6 +12,7 @@ use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 
+use crate::calls::{Call, find_call};
 use crate::draft::{DraftTime, EventDraft, Meet};
 use crate::entry::format_time;
 use crate::keys::{CopyEvent, DeleteEvent, DuplicateEvent, EditEvent};
@@ -72,7 +73,8 @@ impl MainView {
         cx.notify();
     }
 
-    /// Selects the event and opens its menu at the pointer.
+    /// Selects the event and opens its menu at the pointer. Whether it has a
+    /// call is in its JSON, so the menu opens once that is read.
     pub(crate) fn open_event_menu(
         &mut self,
         event: EventRef,
@@ -83,6 +85,30 @@ impl MainView {
         // The actions act on the selected event.
         self.selected = Some(event.key());
         self.focus_view(window, cx);
+        let db = self.model.read(cx).db().to_path_buf();
+        let ids = (
+            event.account_id.clone(),
+            event.calendar_id.clone(),
+            event.event_id.clone(),
+        );
+        let read = cx.background_spawn(async move { call_of(&db, &ids) });
+        cx.spawn_in(window, async move |this, cx| {
+            let call = read.await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.show_event_menu(event, at, call, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn show_event_menu(
+        &mut self,
+        event: EventRef,
+        at: Point<Pixels>,
+        call: Option<Call>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let writable = self.can_change(&event, cx);
         let unanswered = find_chip(&self.model.read(cx).snapshot, &event.key())
             .is_some_and(|chip| chip.unanswered || chip.declined);
@@ -93,6 +119,29 @@ impl MainView {
                 menu = menu.action_context(focus);
             }
             menu = menu.min_w(px(210.));
+            if let Some(call) = &call {
+                let (this_join, this_copy) = (this.clone(), this.clone());
+                let (to_join, to_copy) = (call.clone(), call.clone());
+                menu = menu
+                    .item(
+                        menu_item(IconName::Video, call.join_label(), Some("O")).on_click(
+                            move |_, _, cx| {
+                                let _ =
+                                    this_join.update(cx, |view, cx| view.open_call(&to_join, cx));
+                            },
+                        ),
+                    )
+                    .item(
+                        menu_item(IconName::Link, "Copy link to call", None).on_click(
+                            move |_, window, cx| {
+                                let _ = this_copy.update(cx, |view, cx| {
+                                    view.copy_call_link(&to_copy, window, cx)
+                                });
+                            },
+                        ),
+                    )
+                    .separator();
+            }
             if unanswered {
                 for (response, mark, label) in [
                     ("accepted", IconName::Check, "Going"),
@@ -313,6 +362,13 @@ impl MainView {
             }
         });
     }
+}
+
+/// The call of the event with these account, calendar and event IDs.
+fn call_of(db: &std::path::Path, ids: &(String, String, String)) -> Option<Call> {
+    let store = takt_store::Store::open_read_only(db).ok()?;
+    let raw = store.event_raw(&ids.0, &ids.1, &ids.2).ok()??;
+    find_call(&raw)
 }
 
 /// What part of the calendar was clicked, outside any event.
