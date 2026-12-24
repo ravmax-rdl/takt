@@ -54,13 +54,24 @@ impl MainView {
     }
 
     /// Adds an entry to a calendar as an event: its own calendar if that can
-    /// be written to, else the first primary one.
+    /// be written to, else the first primary one. An entry tracked from an
+    /// event has its event already: that event gets the end instead.
     pub(crate) fn add_entry_to_calendar(
         &mut self,
         id: i64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        match self.time.tracker.read(cx).get(id) {
+            Some(entry) if matches!(entry.from, Origin::Event { .. }) => {
+                self.set_event_end(id, window, cx)
+            }
+            Some(_) => self.create_event_for_entry(id, window, cx),
+            None => {}
+        }
+    }
+
+    fn create_event_for_entry(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.time.tracker.read(cx).get(id) else {
             return;
         };
@@ -112,7 +123,7 @@ impl MainView {
             ..
         } = entry.from.clone()
         else {
-            return self.add_entry_to_calendar(id, window, cx);
+            return self.create_event_for_entry(id, window, cx);
         };
         if entry.end.is_none() {
             return self.notice("Stop the timer first.", window, cx);

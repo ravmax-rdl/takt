@@ -1025,3 +1025,34 @@ fn moving_an_entry_to_an_earlier_day_keeps_its_length(cx: &mut TestAppContext) {
     let earlier = form_entry(&rig, &entry, rig.today, "09:30", cx).unwrap();
     assert_eq!(earlier.end.unwrap() - earlier.start, TimeDelta::hours(1));
 }
+
+#[gpui_kit::test]
+fn the_card_of_an_entry_from_an_event_sets_its_end_and_adds_no_second_event(
+    cx: &mut TestAppContext,
+) {
+    let today = clock::now().date_naive();
+    let rig = Rig::open(ViewKind::Week, &[lunch(today)], cx);
+    let new = NewEntry {
+        account_id: Some("acc".into()),
+        calendar_id: Some("cal".into()),
+        from: Origin::Event {
+            account_id: "acc".into(),
+            calendar_id: "cal".into(),
+            event_id: "lunch".into(),
+            instance_id: "lunch".into(),
+        },
+        ..NewEntry::titled("Lunch")
+    };
+    let entry = finished_new(&rig, new, at(today, 12, 1), 84, cx);
+    rig.click(format!("lane-{}-{}", entry.id, today), cx);
+    assert!(exists(&rig, "entry-add", cx));
+    rig.click("entry-add", cx);
+    cx.run_until_parked();
+    let request = rig.write();
+    assert!(
+        !matches!(request.op, WriteOp::Create { .. }),
+        "a second event was made: {request:?}"
+    );
+    let (event_id, _, _) = crate::ui::editing_tests::patch_of(&request);
+    assert_eq!(event_id, "lunch");
+}

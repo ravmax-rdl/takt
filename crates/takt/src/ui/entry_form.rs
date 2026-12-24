@@ -1,7 +1,7 @@
 //! The fields that change one tracked entry: title, day, start, end and
 //! calendar. The entry card and the timesheet's inline edit both show it.
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::InputState;

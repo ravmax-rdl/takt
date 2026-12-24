@@ -9,7 +9,7 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{Escape, InputEvent};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use takt_time::Entry;
+use takt_time::{Entry, Origin};
 
 use crate::clock;
 use crate::keys::{CloseSettings, SETTINGS_CONTEXT};
@@ -242,9 +242,25 @@ impl Render for EntryCard {
                         )
                     })
                     .when(!running && !added, |row| {
-                        row.child(ghost_button("entry-add", "Add to calendar").on_click(
-                            cx.listener(|this, _, window, cx| this.add_to_calendar(window, cx)),
-                        ))
+                        let from_event = matches!(entry.from, Origin::Event { .. });
+                        row.child(
+                            ghost_button(
+                                "entry-add",
+                                if from_event {
+                                    "Set event end"
+                                } else {
+                                    "Add to calendar"
+                                },
+                            )
+                            .tooltip(if from_event {
+                                "The event ends when you stopped"
+                            } else {
+                                "Add this entry to your calendar as an event"
+                            })
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.add_to_calendar(window, cx)),
+                            ),
+                        )
                     })
                     .child(
                         primary_button("entry-save", "Save")
