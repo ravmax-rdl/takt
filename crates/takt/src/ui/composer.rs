@@ -523,7 +523,7 @@ impl Composer {
     fn on_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.text(cx);
         // A line that starts with "task " is a task.
-        if self.mode == Mode::Event {
+        if self.mode == Mode::Event && self.phase != Phase::Saving {
             let lower = text.to_lowercase();
             if let Some(rest) = ["task ", "todo "]
                 .iter()
@@ -543,7 +543,9 @@ impl Composer {
 
     /// Event or task, keeping the line.
     pub fn switch_to(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == mode {
+        // A create on its way is for this kind; changing it would let the
+        // same line go out again.
+        if self.mode == mode || self.phase == Phase::Saving {
             return;
         }
         self.mode = mode;
@@ -978,6 +980,10 @@ impl Composer {
     }
 
     fn expand(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        // The create on its way would make a second copy.
+        if self.phase == Phase::Saving {
+            return;
+        }
         let expand = match self.mode {
             Mode::Event => {
                 let draft = quick_plan::plan_event(&self.quick, &self.defaults());

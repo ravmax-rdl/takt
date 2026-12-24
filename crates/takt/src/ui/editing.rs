@@ -130,6 +130,8 @@ pub(super) enum Pending {
         /// The day it was put on, to show it there.
         day: Option<NaiveDate>,
         task: bool,
+        /// The card that sent it, if it is still the one that asked.
+        card: Option<EntityId>,
     },
 }
 
@@ -1048,7 +1050,8 @@ impl MainView {
                 account_id,
                 day,
                 task,
-            } => self.composer_write_done(account_id, day, task, result, window, cx),
+                card,
+            } => self.composer_write_done(account_id, day, task, card, result, window, cx),
             Pending::Quick {
                 failed,
                 closes_editor,

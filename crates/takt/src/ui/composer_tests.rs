@@ -12,6 +12,7 @@ use crate::quick::{Kind, Mode};
 use crate::ui::composer::Composer;
 use crate::ui::editing::Preview;
 use crate::ui::editing_tests::{Rig, lunch};
+use crate::ui::look;
 use crate::view::ViewKind;
 
 impl Rig {
@@ -482,4 +483,69 @@ fn enter_creates_once_a_known_person_is_typed_after_with(cx: &mut TestAppContext
     assert!(cx.read(|cx| card.read(cx).completions()).is_empty());
     rig.press("enter", cx);
     let _ = rig.write();
+}
+
+#[gpui_kit::test]
+fn the_bar_button_without_the_sidebar_opens_the_card(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    cx.update(|cx| look::update(cx, |look| look.sidebar = false));
+    cx.run_until_parked();
+    rig.click("bar-new-event", cx);
+    assert!(rig.composer(cx).is_some());
+    assert!(rig.editor(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn nothing_is_sent_twice_or_opened_elsewhere_while_a_create_is_on_its_way(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("Dentist friday", cx);
+    rig.press("enter", cx);
+    let _ = rig.write();
+    // Another kind, another Enter: still one create.
+    rig.press("ctrl-tab", cx);
+    assert_eq!(rig.mode(cx), Mode::Event);
+    rig.press("enter", cx);
+    rig.no_write();
+    // Nor the editor.
+    rig.press("ctrl-e", cx);
+    assert!(rig.composer(cx).is_some());
+    assert!(rig.editor(cx).is_none());
+    rig.no_write();
+    // Escape still closes the card.
+    rig.press("escape", cx);
+    assert!(rig.composer(cx).is_none());
+}
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_touch_a_newer_card(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.input("First", cx);
+    rig.press("enter", cx);
+    let first = rig.write();
+    rig.press("escape", cx);
+    rig.press("c", cx);
+    rig.input("Second", cx);
+    // A failure is not the second card's.
+    rig.answer(first.id, None, Err(WriteError::Offline), cx);
+    let card = rig.composer(cx).expect("the second card stays");
+    assert_eq!(rig.line(cx), "Second");
+    assert!(cx.read(|cx| card.read(cx).failure().is_none()));
+
+    // Nor is a success: the card stays, and the event is shown.
+    rig.press("escape", cx);
+    rig.press("c", cx);
+    rig.input("Third", cx);
+    rig.press("enter", cx);
+    let third = rig.write();
+    rig.press("escape", cx);
+    rig.press("c", cx);
+    rig.input("Fourth", cx);
+    let mut made = lunch(rig.today);
+    made["id"] = "made".into();
+    rig.accept(third.id, made, cx);
+    assert!(rig.composer(cx).is_some());
+    assert_eq!(rig.line(cx), "Fourth");
+    assert_eq!(rig.selected(cx).as_deref(), Some("made"));
 }
