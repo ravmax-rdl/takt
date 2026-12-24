@@ -172,6 +172,8 @@ pub(super) struct Moving {
 pub(super) struct Adding {
     outstanding: usize,
     added: Vec<TaskRef>,
+    /// Where the events that were made are, which count as busy.
+    spans: Vec<Span>,
     failed: Vec<(plan::Placement, String)>,
 }
 
@@ -364,6 +366,37 @@ impl MainView {
         }
         if matches!(self.planner.mode, Mode::Share(_)) {
             self.share_extend(window, cx);
+        } else {
+            self.refresh_plan(window, cx);
+        }
+    }
+
+    /// Reads busy time again and works the plan out again, keeping what the
+    /// person pinned and dropped. Not while adding: the plan is being sent.
+    /// Working a plan out does not reload anything, so this cannot loop.
+    fn refresh_plan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mode) = self.plan_mode() else {
+            return;
+        };
+        if mode.adding.is_some() {
+            return;
+        }
+        let days = mode.days;
+        self.read_busy(days, window, cx, |view, busy, _, cx| {
+            if let Some(mode) = view.plan_mode_mut() {
+                mode.busy = Some(busy);
+            }
+            view.replan(cx);
+        });
+    }
+
+    /// The tasks were read again: what is planned follows them.
+    pub(super) fn planner_after_tasks(&mut self, cx: &mut Context<Self>) {
+        if self
+            .plan_mode()
+            .is_some_and(|mode| mode.adding.is_none() && mode.ready())
+        {
+            self.replan(cx);
         }
     }
 
@@ -625,6 +658,22 @@ impl MainView {
         }
         let placements = mode.plan.placements.clone();
         let tz = self.model.read(cx).tz;
+        // A time that has gone by is no place for an event.
+        let now = self.planner.now();
+        if placements
+            .iter()
+            .any(|placement| placement.span.start < now)
+        {
+            if let Some(mode) = self.plan_mode_mut() {
+                mode.pins.retain(|pin| pin.span.start >= now);
+            }
+            self.replan(cx);
+            return self.notice(
+                "Some times have passed, so the plan was worked out again. Check it, then add.",
+                window,
+                cx,
+            );
+        }
         let batch = Some(self.planner.generation);
         let mut outstanding = 0;
         let mut failed = Vec::new();
@@ -642,6 +691,7 @@ impl MainView {
         mode.adding = Some(Adding {
             outstanding,
             added: Vec::new(),
+            spans: Vec::new(),
             failed,
         });
         if outstanding == 0 {
@@ -692,8 +742,14 @@ impl MainView {
             })
             .collect();
         mode.dropped.extend(adding.added);
+        // The events just made are busy time, whether or not the cache has
+        // them yet.
+        if let Some(busy) = mode.busy.take() {
+            mode.busy = Some(free::merge(busy.into_iter().chain(adding.spans).collect()));
+        }
         mode.error = Some(message.clone());
         self.replan(cx);
+        self.refresh_plan(window, cx);
         self.notice(message, window, cx);
     }
 
@@ -885,6 +941,9 @@ impl MainView {
                 if let Some(adding) = self.plan_mode_mut().and_then(|mode| mode.adding.as_mut()) {
                     adding.outstanding = adding.outstanding.saturating_sub(1);
                     adding.added.push(block.task);
+                    adding
+                        .spans
+                        .push(Span::new(instant(block.start, tz), instant(block.end, tz)));
                 }
             }
             Err(error) => {
@@ -1190,14 +1249,19 @@ impl MainView {
             return String::new();
         };
         let model = self.model.read(cx);
-        let picked: Vec<Span> = mode
-            .slots
-            .iter()
-            .filter(|slot| slot.picked)
-            .map(|slot| slot.span)
-            .collect();
+        let picked = |custom: bool| -> Vec<Span> {
+            mode.slots
+                .iter()
+                .filter(|slot| slot.picked && slot.custom == custom)
+                .map(|slot| slot.span)
+                .collect()
+        };
+        // The minimum hides short gaps of free time; a stretch the person
+        // drew is theirs, however short.
+        let mut spans = share::clean(&picked(false), mode.min_minutes);
+        spans.extend(picked(true));
         share::text(
-            &share::clean(&picked, mode.min_minutes),
+            &share::clean(&spans, 0),
             &Format {
                 tz: model.tz,
                 second: mode.second,
@@ -1290,6 +1354,18 @@ impl MainView {
             return true;
         }
         false
+    }
+
+    /// A stretch drawn by hand, as a drag would leave it.
+    #[cfg(test)]
+    pub(super) fn draw_stretch(&mut self, span: Span) {
+        if let Some(mode) = self.share_mode_mut() {
+            mode.slots.push(ShareSlot {
+                span,
+                picked: true,
+                custom: true,
+            });
+        }
     }
 
     /// The day of the week, for tests and labels.

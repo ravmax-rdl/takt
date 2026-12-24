@@ -93,6 +93,26 @@ impl Rig {
         self.reload_tasks(cx);
     }
 
+    /// An event arrives from sync: it is stored and the model reloads.
+    fn sync_in(&self, event: Value, cx: &mut TestAppContext) {
+        let changes = takt_store::Store::open(&self.db)
+            .unwrap()
+            .apply_event("acc", "cal", &crate::ui::editing_tests::item(event))
+            .unwrap();
+        let model = cx.read(|cx| self.view.read(cx).model().clone());
+        model.update(cx, |model, cx| {
+            model.handle_sync_event(
+                takt_sync::SyncEvent::Changed {
+                    account_id: "acc".into(),
+                    changes,
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        self.frame(cx);
+    }
+
     fn plan(&self, cx: &mut TestAppContext) -> Vec<(String, String)> {
         cx.read(|cx| {
             let mode = self.view.read(cx).plan_mode().expect("a plan is shown");
@@ -415,6 +435,139 @@ fn a_failed_event_is_named_and_the_rest_are_kept(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_event_that_syncs_in_while_the_plan_is_open_moves_the_proposals(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    seed_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    assert_eq!(
+        rig.plan(cx)[0],
+        ("Reply to Priya".into(), "Mon 09:00-09:30".into())
+    );
+    rig.sync_in(event("late", "Invitation", (9, 0), (10, 0)), cx);
+    assert!(rig.in_mode(cx));
+    let plan = rig.plan(cx);
+    assert_eq!(
+        plan[0],
+        ("Reply to Priya".into(), "Mon 10:05-10:35".into()),
+        "{plan:?}"
+    );
+    rig.no_write();
+}
+
+#[gpui_kit::test]
+fn a_task_completed_elsewhere_leaves_the_open_plan(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    seed_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    assert_eq!(rig.plan(cx).len(), 2);
+    let mut done = task("a", "Reply to Priya ~30m", Some(monday()));
+    done["status"] = "completed".into();
+    done["completed"] = at(monday(), 8, 40).to_rfc3339().into();
+    {
+        let mut store = takt_store::Store::open(&rig.db).unwrap();
+        let done: Item<TaskFields> = Item::from_value(done).unwrap();
+        store.apply_tasks_page("acc", "L", &[done], None).unwrap();
+    }
+    rig.reload_tasks(cx);
+    let plan = rig.plan(cx);
+    assert_eq!(plan.len(), 1, "{plan:?}");
+    assert_eq!(plan[0].0, "Quarterly report");
+}
+
+#[gpui_kit::test]
+fn a_replan_keeps_what_was_pinned_and_dropped(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    seed_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    rig.press("tab", cx);
+    rig.press("delete", cx);
+    let before = rig.plan(cx);
+    assert_eq!(before.len(), 1, "{before:?}");
+    rig.sync_in(event("far", "Elsewhere", (16, 0), (17, 0)), cx);
+    assert_eq!(rig.plan(cx), before, "the dropped task stays out");
+}
+
+/// Meetings leave a half hour at 09:00 and an hour at 11:00, for "a", "b"
+/// and a third task that fits nowhere else.
+fn seed_tight_plan(rig: &Rig, cx: &mut TestAppContext) {
+    let day = monday();
+    rig.seed_tasks(
+        vec![
+            task("a", "Reply to Priya ~30m", Some(day)),
+            task("b", "Quarterly report ~1h", Some(day)),
+            task("c", "Tidy the desk ~30m", Some(day)),
+        ],
+        cx,
+    );
+    rig.set_clock(at(day, 8, 30), cx);
+}
+
+#[gpui_kit::test]
+fn what_was_just_added_counts_as_busy_when_the_rest_is_planned_again(cx: &mut TestAppContext) {
+    let rig = Rig::open(
+        ViewKind::Week,
+        &[
+            event("m1", "First", (9, 35), (10, 55)),
+            event("m2", "Second", (12, 5), (17, 30)),
+        ],
+        cx,
+    );
+    seed_tight_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    assert_eq!(
+        rig.plan(cx),
+        [
+            ("Reply to Priya".into(), "Mon 09:00-09:30".into()),
+            ("Quarterly report".into(), "Mon 11:00-12:00".into()),
+        ]
+    );
+    rig.press("enter", cx);
+    let (first, second) = (rig.write(), rig.write());
+    rig.accept(first.id, created(&first, "e1"), cx);
+    rig.answer(
+        second.id,
+        None,
+        Err(WriteError::Rejected("quota exceeded".into())),
+        cx,
+    );
+    let remaining = rig.plan(cx);
+    assert_eq!(
+        remaining,
+        [("Quarterly report".into(), "Mon 11:00-12:00".into())],
+        "the new event holds 09:00, so the left-out task does not land on it"
+    );
+}
+
+#[gpui_kit::test]
+fn add_never_makes_an_event_that_starts_in_the_past(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    seed_plan(&rig, cx);
+    rig.press("shift-p", cx);
+    assert_eq!(
+        rig.plan(cx)[0],
+        ("Reply to Priya".into(), "Mon 09:00-09:30".into())
+    );
+    // The bar stays open past nine.
+    let later = at(monday(), 9, 10);
+    rig.view
+        .update(cx, |view, _| view.planner.clock = Some(later));
+    rig.press("enter", cx);
+    rig.no_write();
+    assert!(rig.in_mode(cx));
+    let plan = rig.plan(cx);
+    assert!(
+        plan.iter().all(|(_, when)| !when.contains("09:00-")),
+        "{plan:?}"
+    );
+    let notice = rig.notice(cx).unwrap();
+    assert!(notice.contains("passed"), "{notice}");
+
+    // The new proposals are in the future: Add sends them.
+    rig.press("enter", cx);
+    rig.write();
+}
+
+#[gpui_kit::test]
 fn escape_leaves_the_plan_and_gives_the_keys_back(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     seed_plan(&rig, cx);
@@ -649,6 +802,20 @@ fn the_minimum_length_hides_short_gaps(cx: &mut TestAppContext) {
         rig.share_text(cx)
             .starts_with(&format!("{day}  10:30–17:30"))
     );
+}
+
+#[gpui_kit::test]
+fn a_stretch_drawn_by_hand_is_copied_even_when_shorter_than_the_minimum(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.set_clock(at(monday(), 8, 30), cx);
+    rig.press("f", cx);
+    let day = monday();
+    // Outside working hours, so no free slot touches it.
+    let span = crate::free::Span::new(at(day, 19, 0), at(day, 19, 45));
+    rig.view.update(cx, |view, _| view.draw_stretch(span));
+    rig.click("share-min-60", cx);
+    let text = rig.share_text(cx);
+    assert!(text.contains("19:00–19:45"), "{text}");
 }
 
 #[gpui_kit::test]

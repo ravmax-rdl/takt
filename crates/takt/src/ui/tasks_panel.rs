@@ -97,6 +97,8 @@ pub enum TasksEvent {
     Block(TaskRef),
     /// The planner button in the header.
     Plan,
+    /// The tasks were read again from the cache.
+    Loaded,
     /// The place a planned task was put was clicked.
     ShowPlanned(Planned),
 }
@@ -311,6 +313,7 @@ impl TasksPanel {
                 {
                     self.edit = None;
                 }
+                cx.emit(TasksEvent::Loaded);
             }
             Err(error) => {
                 tracing::error!(%error, "cannot read the tasks");
