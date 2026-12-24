@@ -10,8 +10,8 @@
 //! - A delete of a single event is undone by creating it again from the JSON
 //!   it had. Google gives the new event a new ID, and the guests' replies and
 //!   the old call are not part of it.
-//! - Deleting one occurrence or a whole series, and splitting a series, give
-//!   nothing: they cannot be taken back exactly.
+//! - Deleting one occurrence or a whole series, splitting a series, and
+//!   deleting an invitation someone else organised, give nothing: they cannot be taken back exactly.
 
 use std::collections::VecDeque;
 
@@ -81,7 +81,9 @@ pub struct Entry {
 pub fn undoable(sent: &Sent) -> bool {
     match &sent.op {
         WriteOp::Create { .. } | WriteOp::Update { .. } => true,
-        WriteOp::Delete { instance, .. } => instance.is_none() && sent.deleted.is_some(),
+        WriteOp::Delete { instance, .. } => {
+            instance.is_none() && sent.deleted.as_ref().is_some_and(organised_by_the_user)
+        }
         WriteOp::Split { .. } => false,
     }
 }
@@ -153,6 +155,12 @@ pub fn entry_for(
         }
         WriteOp::Split { .. } => None,
     }
+}
+
+/// Whether the user organises the event. Making an invitation again would
+/// give a new event the user owns, with its real organiser as a plain guest.
+fn organised_by_the_user(raw: &Value) -> bool {
+    raw["organizer"].is_null() || raw["organizer"]["self"].as_bool() == Some(true)
 }
 
 fn guests_in(body: &Value) -> bool {
@@ -523,7 +531,7 @@ mod tests {
             "kind": "calendar#event", "id": "e1", "etag": "\"3\"", "iCalUID": "e1@google.com",
             "htmlLink": "https://www.google.com/calendar/event?eid=x",
             "status": "confirmed", "created": "2026-12-01T10:00:00Z",
-            "creator": {"email": "me@example.com"}, "organizer": {"email": "me@example.com"},
+            "creator": {"email": "me@example.com"}, "organizer": {"email": "me@example.com", "self": true},
             "summary": "Lunch", "location": "Café Nero", "description": "Bring snacks",
             "start": {"dateTime": "2026-12-24T12:00:00Z", "timeZone": "UTC"},
             "end": {"dateTime": "2026-12-24T13:00:00Z", "timeZone": "UTC"},
@@ -579,6 +587,28 @@ mod tests {
         // No guests, nothing to say about them.
         quiet.has_guests = false;
         assert_eq!(undone_text(&quiet), "Brought the event back.");
+    }
+
+    #[test]
+    fn deleting_an_invitation_from_someone_else_cannot_be_taken_back() {
+        let mut raw = json!({
+            "id": "e1", "summary": "Review",
+            "organizer": {"email": "boss@example.com"},
+            "attendees": [
+                {"email": "me@example.com", "self": true, "responseStatus": "accepted"},
+                {"email": "boss@example.com", "organizer": true}
+            ]
+        });
+        let mut delete = sent(WriteOp::Delete {
+            event_id: "e1".into(),
+            instance: None,
+        });
+        delete.deleted = Some(raw.clone());
+        assert!(!undoable(&delete));
+        assert!(entry_for(&delete, &outcome("e1"), None, chrono_tz::UTC, true).is_none());
+        raw["organizer"]["self"] = json!(true);
+        delete.deleted = Some(raw);
+        assert!(undoable(&delete));
     }
 
     #[test]

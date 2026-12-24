@@ -105,7 +105,7 @@ The tray icon's tooltip names the next event, and its menu starts with that even
 
 ### Undoing
 
-`Ctrl+Z` takes back the last change made in takt to a single event: creating, editing, moving, resizing, deleting or replying, up to 20 of them. After each change a notification offers **Undo** for 8 seconds. An edit is undone by sending the old values of the fields that were changed; if the event was changed in Google meanwhile, takt says it could not undo. Deleting an event is undone by creating it again, as a new event without guests' replies or its call; its guests are emailed only if the delete emailed them. Deleting repeats and splitting a series cannot be undone.
+`Ctrl+Z` takes back the last change made in takt to a single event: creating, editing, moving, resizing, deleting or replying, up to 20 of them. After each change a notification offers **Undo** for 8 seconds. An edit is undone by sending the old values of the fields that were changed; if the event was changed in Google meanwhile, takt says it could not undo. Deleting an event is undone by creating it again, as a new event without guests' replies or its call; its guests are emailed only if the delete emailed them. Undoing a new event emails its guests the cancellation if they got the invitation. Deleting repeats, splitting a series and deleting an invitation someone else organised cannot be undone.
 
 ### Reminders and the tray
 
