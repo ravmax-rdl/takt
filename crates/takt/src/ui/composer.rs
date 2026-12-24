@@ -340,12 +340,37 @@ impl Composer {
 
     fn names(&self) -> Vec<String> {
         match self.mode {
-            Mode::Event => self
-                .setup
-                .calendars
-                .iter()
-                .map(|c| short_name(&c.label))
-                .collect(),
+            Mode::Event => {
+                let shorts: Vec<String> = self
+                    .setup
+                    .calendars
+                    .iter()
+                    .map(|c| short_name(&c.label))
+                    .collect();
+                let normal = |name: &str| -> String {
+                    name.to_lowercase()
+                        .chars()
+                        .filter(|c| c.is_alphanumeric())
+                        .collect()
+                };
+                // The account tells two of one name apart.
+                self.setup
+                    .calendars
+                    .iter()
+                    .zip(&shorts)
+                    .map(|(c, short)| {
+                        let twins = shorts
+                            .iter()
+                            .filter(|other| normal(other) == normal(short))
+                            .count();
+                        if twins > 1 {
+                            c.label.clone()
+                        } else {
+                            short.clone()
+                        }
+                    })
+                    .collect()
+            }
             Mode::Task => self.setup.lists.iter().map(|l| l.title.clone()).collect(),
         }
     }
@@ -675,6 +700,7 @@ impl Composer {
         let today = self.today();
         let names = self.names();
         let target = self.target();
+        let mut origins: Vec<usize> = Vec::new();
         let (picks, colors): (Vec<Pick>, Vec<Option<u32>>) = match kind {
             PickKind::Date => (quick_plan::day_picks(today), Vec::new()),
             PickKind::Time => (quick_plan::time_picks(self.setup.use_24h), Vec::new()),
@@ -682,21 +708,30 @@ impl Composer {
             PickKind::Repeat => (quick_plan::repeat_picks(), Vec::new()),
             PickKind::Reminder => (quick_plan::reminder_picks(), Vec::new()),
             PickKind::Calendar => {
-                let picks = names
+                // A row is left out when it has no word; the colours and the
+                // chosen one follow the rows that are left.
+                let (kept, picks): (Vec<usize>, Vec<Pick>) = names
                     .iter()
                     .enumerate()
                     .filter_map(|(ix, name)| {
-                        Some(Pick {
-                            label: name.clone(),
-                            hint: String::new(),
-                            words: PickWords::Say(quick::calendar_word(&names, ix)?),
-                        })
+                        Some((
+                            ix,
+                            Pick {
+                                label: name.clone(),
+                                hint: String::new(),
+                                words: PickWords::Say(quick::calendar_word(&names, ix)?),
+                            },
+                        ))
                     })
-                    .collect();
+                    .unzip();
                 let colors = match self.mode {
-                    Mode::Event => self.setup.calendars.iter().map(|c| Some(c.color)).collect(),
+                    Mode::Event => kept
+                        .iter()
+                        .map(|ix| self.setup.calendars.get(*ix).map(|c| c.color))
+                        .collect(),
                     Mode::Task => Vec::new(),
                 };
+                origins = kept;
                 (picks, colors)
             }
         };
@@ -714,7 +749,7 @@ impl Composer {
             .enumerate()
             .map(|(ix, pick)| {
                 let chosen = match (kind, &pick.words) {
-                    (PickKind::Calendar, _) => target == Some(ix),
+                    (PickKind::Calendar, _) => target == origins.get(ix).copied(),
                     (PickKind::Time, PickWords::AllDay) => draft.time.is_all_day(),
                     (_, PickWords::Clear) => !self.quick.has(kind.kind()),
                     (_, PickWords::Say(words)) => {

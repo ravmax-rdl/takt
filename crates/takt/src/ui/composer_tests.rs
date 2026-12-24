@@ -591,3 +591,45 @@ fn a_picked_time_replaces_a_span_of_days(cx: &mut TestAppContext) {
     assert!(line.ends_with("9am") && !line.contains("mon-wed"), "{line}");
     assert!(matches!(rig.ghost(cx), Some(Preview::Timed { .. })));
 }
+
+/// A second account whose calendar is also called "Work", next to one of
+/// the first account's.
+fn with_two_works(rig: &Rig, cx: &mut TestAppContext) {
+    {
+        let mut store = takt_store::Store::open(&rig.db).unwrap();
+        store.upsert_account("acc2", "you@example.com").unwrap();
+        let work = |id: &str| {
+            Item::from_value(json!({"id": id, "summary": "Work", "selected": true,
+                   "accessRole": "owner"}))
+            .unwrap()
+        };
+        store
+            .apply_calendar_list_page("acc", &[work("w1")], None)
+            .ok();
+        store
+            .apply_calendar_list_page("acc2", &[work("w2")], None)
+            .unwrap();
+    }
+    let model = cx.read(|cx| rig.view.read(cx).model().clone());
+    model.update(cx, |model, cx| model.reload(cx));
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn same_named_calendars_of_two_accounts_are_told_apart(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    with_two_works(&rig, cx);
+    rig.press("c", cx);
+    rig.input("Standup", cx);
+    rig.press("alt-c", cx);
+    // Me, Work of the first account, Work of the second: 1, 2, 3.
+    rig.press("3", cx);
+    let card = rig.composer(cx).unwrap();
+    assert!(
+        cx.read(|cx| card.read(cx).reading().has(Kind::Calendar)),
+        "{}",
+        rig.line(cx)
+    );
+    rig.press("enter", cx);
+    assert_eq!(rig.write().account_id, "acc2");
+}

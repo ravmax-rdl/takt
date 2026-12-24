@@ -703,6 +703,14 @@ impl<'a> Reader<'a> {
                 found = exact;
             }
         }
+        // "/2" is the second calendar when it has no name to say.
+        if found.is_empty()
+            && all_digits(&rest)
+            && let Some(ix) = rest.parse::<usize>().ok().and_then(|n| n.checked_sub(1))
+            && names.get(ix).is_some_and(String::is_empty)
+        {
+            found = vec![ix];
+        }
         match found.as_slice() {
             [ix] => hit(1, Kind::Calendar, Set::Calendar(*ix)),
             _ => None,
@@ -1942,6 +1950,8 @@ pub fn calendar_word(names: &[String], ix: usize) -> Option<String> {
         // "work" is a name in full and the start of "workout".
         .or_else(|| (!mine.is_empty()).then_some(mine))
         .map(|prefix| format!("/{prefix}"))
+        // A name of no letters or digits (an emoji) is picked by its place.
+        .or_else(|| (normal(names.get(ix)?).is_empty()).then(|| format!("/{}", ix + 1)))
 }
 
 /// A reminder that reads back as it: "!10m", "!1h", "!2d".

@@ -962,3 +962,18 @@ fn an_end_long_before_the_start_is_not_a_range() {
     // Exactly twelve hours still runs over midnight.
     assert_eq!(between("Shift 9pm-9am"), (t(21, 0), t(9, 0)));
 }
+
+#[test]
+fn a_calendar_without_letters_is_picked_by_its_place() {
+    let names: Vec<String> = ["Work", "\u{1F4C5}", "Home"].map(String::from).to_vec();
+    assert_eq!(calendar_word(&names, 1).as_deref(), Some("/2"));
+    let ctx = Context {
+        calendars: &names,
+        ..Context::new(Mode::Event, today(), t(19, 20))
+    };
+    assert_eq!(read("Lunch /2", &ctx).calendar, Some(1));
+    // A name that is there is still read as a name.
+    assert_eq!(read("Lunch /work", &ctx).calendar, Some(0));
+    // No such place: only a word.
+    assert_eq!(read("Lunch /3", &ctx).calendar, None);
+}
