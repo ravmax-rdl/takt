@@ -461,3 +461,25 @@ fn the_new_event_button_and_the_palette_open_the_card(cx: &mut TestAppContext) {
     rig.press("m", cx);
     assert_eq!(rig.shown_view(cx), ViewKind::Month);
 }
+
+#[gpui_kit::test]
+fn enter_creates_once_a_known_person_is_typed_after_with(cx: &mut TestAppContext) {
+    let today = clock::now().date_naive();
+    let mut met = lunch(today - TimeDelta::days(3));
+    met["id"] = "met".into();
+    met["attendees"] = json!([
+        {"email": "me@example.com", "self": true, "responseStatus": "accepted"},
+        {"email": "sam@example.com", "displayName": "Sam Lee", "responseStatus": "accepted"}
+    ]);
+    let rig = Rig::open(ViewKind::Week, &[met], cx);
+    rig.press("c", cx);
+    rig.input("Lunch with Sa", cx);
+    let card = rig.composer(cx).unwrap();
+    assert_eq!(cx.read(|cx| card.read(cx).completions()), ["Sam"]);
+    rig.press("enter", cx);
+    rig.no_write();
+    assert_eq!(rig.line(cx), "Lunch with Sam ");
+    assert!(cx.read(|cx| card.read(cx).completions()).is_empty());
+    rig.press("enter", cx);
+    let _ = rig.write();
+}
