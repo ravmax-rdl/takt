@@ -168,10 +168,12 @@ pub fn day_heads(grid: &TimeGrid, tasks: &TaskDays, state: &GridState, cx: &App)
 }
 
 /// The hours, which scroll. `now` is today's column and the minute of the day,
-/// when today is shown.
+/// when today is shown. `height` is the most that can be on screen: the scroll
+/// handle only knows the last frame, which a window that just grew has outdone.
 pub fn render(
     grid: &TimeGrid,
     scroll: &ScrollHandle,
+    height: f32,
     now: Option<(NaiveDate, u32)>,
     state: &GridState,
     cx: &App,
@@ -183,11 +185,7 @@ pub fn render(
     let hour_height = state.hour;
     let y_of = |minutes| y_of(minutes, hour_height);
 
-    let seen = minutes_in_view(
-        -f32::from(scroll.offset().y),
-        f32::from(scroll.bounds().size.height),
-        hour_height,
-    );
+    let seen = minutes_in_view(-f32::from(scroll.offset().y), height, hour_height);
     // The current time is named in the gutter, in place of an hour too near.
     let now = now.filter(|(date, _)| dates.contains(date));
     let now_y = now.map(|(_, minute)| y_of(minute.min(DAY_MINUTES)));
@@ -286,12 +284,10 @@ pub fn render(
 
 /// The minutes of the day on screen when the grid is scrolled down by `top`,
 /// and an hour around them. Scrolling draws the grid again, so what is out of
-/// view does not have to be there.
+/// view does not have to be there. The grid may have been told to scroll past
+/// its end, where it stops by itself when it is laid out.
 fn minutes_in_view(top: f32, height: f32, hour: f32) -> Range<u32> {
-    if height <= 0. {
-        // Not drawn yet.
-        return 0..DAY_MINUTES;
-    }
+    let top = top.clamp(0., (24. * hour - height).max(0.));
     let minute = |y: f32| (y / hour * 60.).clamp(0., DAY_MINUTES as f32) as u32;
     minute(top - hour)..minute(top + height + hour)
 }
@@ -452,7 +448,7 @@ fn day_header(date: NaiveDate, week: bool, state: &GridState, t: &Tokens) -> Any
         .flex_1()
         .min_w_0()
         .h(px(HEADER_HEIGHT))
-        .gap(px(6.))
+        .gap(px(if week && state.tight_days { 2. } else { 6. }))
         .items_center()
         .justify_center()
         .when(week, |d| d.cursor_pointer())
@@ -471,7 +467,11 @@ fn day_header(date: NaiveDate, week: bool, state: &GridState, t: &Tokens) -> Any
                 } else {
                     t.text_tertiary
                 })
-                .child(date.format("%a").to_string()),
+                .child(if week && state.tight_days {
+                    date.format("%a").to_string()[..1].to_owned()
+                } else {
+                    date.format("%a").to_string()
+                }),
         )
         .child(number)
         .test_support()
@@ -821,8 +821,6 @@ mod tests {
 
     #[test]
     fn only_the_hours_near_the_screen_are_drawn() {
-        // Before the first frame the height is unknown.
-        assert_eq!(minutes_in_view(0., 0., HOUR_HEIGHT), 0..DAY_MINUTES);
         // Ten hours tall, from 08:00, and an hour on both sides.
         let (top, height) = (8. * HOUR_HEIGHT, 10. * HOUR_HEIGHT);
         assert_eq!(minutes_in_view(top, height, HOUR_HEIGHT), 7 * 60..19 * 60);
@@ -831,6 +829,16 @@ mod tests {
         assert_eq!(
             minutes_in_view(14. * HOUR_HEIGHT, height, HOUR_HEIGHT),
             13 * 60..DAY_MINUTES
+        );
+        // Told to begin at 22:00, the grid stops at the end of the day.
+        assert_eq!(
+            minutes_in_view(22. * HOUR_HEIGHT, height, HOUR_HEIGHT),
+            13 * 60..DAY_MINUTES
+        );
+        // A window taller than the day shows all of it.
+        assert_eq!(
+            minutes_in_view(5. * HOUR_HEIGHT, 30. * HOUR_HEIGHT, HOUR_HEIGHT),
+            0..DAY_MINUTES
         );
     }
 }

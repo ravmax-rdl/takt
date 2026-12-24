@@ -476,7 +476,10 @@ fn the_list_button_chooses_where_a_task_goes(cx: &mut TestAppContext) {
     rig.click("task-add-list", cx);
     rig.set_add("Fix the tap", "", cx);
     rig.click("task-add", cx);
-    assert_eq!(rig.write().list_id, "L1");
+    let first = rig.write();
+    assert_eq!(first.list_id, "L1");
+    // A task is not sent again while its first send is unanswered.
+    rig.fail(first.id, WriteError::Offline, cx);
     // Lists of every account are offered, in turn.
     rig.click("task-add-list", cx);
     rig.click("task-add", cx);
@@ -881,4 +884,52 @@ fn a_task_change_from_sync_reaches_the_grid_and_the_panel(cx: &mut TestAppContex
     rig.answer(u64::MAX, Some(changes), Err(WriteError::Gone), cx);
     assert!(rig.exists("task-row-L1-new", cx));
     assert!(rig.exists(&chip_id(&rig, "new", tomorrow), cx));
+}
+
+#[gpui_kit::test]
+fn pressing_add_twice_before_the_answer_sends_one_task(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, cx);
+    rig.open_panel(cx);
+    rig.set_add("Buy stamps", "", cx);
+    rig.click("task-add", cx);
+    rig.click("task-add", cx);
+    let request = rig.write();
+    rig.no_write();
+
+    // Once answered, the next task can be added.
+    rig.fail(request.id, WriteError::Offline, cx);
+    rig.click("task-add", cx);
+    rig.write();
+}
+
+#[gpui_kit::test]
+fn saving_an_edit_twice_before_the_answer_sends_one_change(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, cx);
+    rig.open_panel(cx);
+    rig.select("L1", "later", cx);
+    rig.click("task-edit-L1-later", cx);
+    rig.set_edit("Call Sam back", "", cx);
+    rig.click("task-edit-save", cx);
+    rig.click("task-edit-save", cx);
+    rig.write();
+    rig.no_write();
+}
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_close_the_form_of_another_task(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, cx);
+    rig.open_panel(cx);
+    rig.select("L1", "later", cx);
+    rig.click("task-edit-L1-later", cx);
+    rig.set_edit("Call Sam back", "", cx);
+    rig.click("task-edit-save", cx);
+    let request = rig.write();
+    // The form is dropped while the answer is on its way; another opens.
+    rig.click("task-edit-cancel", cx);
+    rig.select("L1", "rent", cx);
+    rig.click("task-edit-L1-rent", cx);
+    assert!(rig.editing(cx));
+
+    rig.accept(&request, json!({"id": "later", "title": "Call Sam back", "status": "needsAction", "position": position(3)}), cx);
+    assert!(rig.editing(cx), "the form of the other task stays");
 }

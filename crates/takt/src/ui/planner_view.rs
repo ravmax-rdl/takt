@@ -470,19 +470,12 @@ impl MainView {
 
     /// How wide the calendar is, with the sidebar and a side panel taken off.
     fn surface_width(&self, window: &Window, cx: &App) -> f32 {
-        let sidebar = if crate::ui::look::sidebar_shown(cx) {
+        let sidebar = if self.sidebar_visible(window, cx) {
             crate::ui::sidebar::SIDEBAR_WIDTH
         } else {
             0.
         };
-        let side = if self.editor.is_some() {
-            crate::ui::editor::EDITOR_WIDTH
-        } else if self.tasks_open {
-            crate::ui::tasks_panel::PANEL_WIDTH
-        } else {
-            0.
-        };
-        f32::from(window.viewport_size().width) - sidebar - side
+        f32::from(window.viewport_size().width) - sidebar - self.side_width()
     }
 
     fn plan_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {

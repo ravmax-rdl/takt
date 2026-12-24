@@ -900,3 +900,84 @@ fn in_the_month_c_and_a_double_click_start_all_day_events(cx: &mut TestAppContex
         );
     });
 }
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_close_a_newer_editor(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("c", cx);
+    rig.set(cx, |e| e.title.clone(), "First");
+    rig.press("enter", cx);
+    let first = rig.write();
+    // The answer is slow; the editor is discarded and another one opened.
+    rig.click("editor-cancel", cx);
+    rig.click("ok", cx);
+    assert!(rig.editor(cx).is_none());
+    rig.press("c", cx);
+    let second = rig.editor(cx).expect("c opens a new editor");
+    rig.set(cx, |e| e.title.clone(), "Second");
+
+    let mut created = lunch(rig.today);
+    created["id"] = "new01".into();
+    rig.accept(first.id, created, cx);
+    assert_eq!(rig.editor(cx), Some(second), "the second editor stays");
+}
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_end_the_drag_of_another_event(cx: &mut TestAppContext) {
+    let today = clock::now().date_naive();
+    let mut tea = lunch(today);
+    tea["id"] = "tea".into();
+    tea["summary"] = "Tea".into();
+    tea["start"]["dateTime"] = format!("{today}T16:00:00Z").into();
+    tea["end"]["dateTime"] = format!("{today}T17:00:00Z").into();
+    let rig = Rig::open(ViewKind::Week, &[lunch(today), tea], cx);
+    rig.drag(rig.block("lunch"), rig.slot(14), cx);
+    let request = rig.write();
+
+    // While the first move waits, the pointer goes down on the second event
+    // and moves.
+    let view = rig.view.clone();
+    rig.act(cx, |window, cx| {
+        view.update(cx, |view, cx| {
+            let event = view
+                .find_event(
+                    &crate::agenda::RowKey::Event {
+                        account_id: "acc".into(),
+                        calendar_id: "cal".into(),
+                        event_id: "tea".into(),
+                        instance_id: "tea".into(),
+                    },
+                    cx,
+                )
+                .unwrap();
+            let area = view.time_area.get().unwrap();
+            let at = |hour: f32| point(area.origin.x + px(5.), area.origin.y + px(hour * 52.));
+            view.press(
+                Some(event),
+                crate::ui::editing::DragMode::Move,
+                at(16.5),
+                1,
+                window,
+                cx,
+            );
+            view.drag_to(at(18.5), true, cx);
+        })
+    });
+    let held = |cx: &mut TestAppContext| {
+        cx.read(|cx| {
+            rig.view
+                .read(cx)
+                .drag
+                .as_ref()
+                .is_some_and(|drag| drag.moved && !drag.settling)
+        })
+    };
+    assert!(held(cx), "the second drag is under way");
+
+    let mut moved = lunch(today);
+    moved["etag"] = "\"2\"".into();
+    moved["start"]["dateTime"] = format!("{today}T14:00:00Z").into();
+    moved["end"]["dateTime"] = format!("{today}T15:00:00Z").into();
+    rig.accept(request.id, moved, cx);
+    assert!(held(cx), "the first move's answer leaves it alone");
+}

@@ -114,11 +114,15 @@ pub(super) enum Pending {
         account_id: String,
         /// `None` for a new event.
         event_id: Option<String>,
+        /// The editor that saved: an answer that outlives it is not for
+        /// whichever editor is open now.
+        editor: EntityId,
     },
     Quick {
         /// What to say when it fails, e.g. "The event was not moved".
         failed: &'static str,
-        closes_editor: bool,
+        /// The editor to close, if it is still the one that asked.
+        closes_editor: Option<EntityId>,
     },
 }
 
@@ -484,7 +488,7 @@ struct Quick {
     title: String,
     /// What to say when it fails, e.g. "The event was not moved".
     failed: &'static str,
-    closes_editor: bool,
+    closes_editor: Option<EntityId>,
 }
 
 impl MainView {
@@ -630,12 +634,11 @@ impl MainView {
                     last: day,
                 };
             }
-            let from = if day == today {
-                next_half_hour(clock::now().with_timezone(&tz).time())
+            let start = if day == today {
+                next_half_hour(clock::now().with_timezone(&tz).naive_local())
             } else {
-                NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()
+                day.and_time(NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default())
             };
-            let start = day.and_time(from);
             DraftTime::Timed {
                 start,
                 end: start + TimeDelta::hours(1),
@@ -782,6 +785,10 @@ impl MainView {
                     WriteOp::Split { series_id, .. } => Some(series_id.clone()),
                     _ => None,
                 };
+                // Only the open editor is subscribed to.
+                let Some(editor) = self.editor.as_ref().map(Entity::entity_id) else {
+                    return;
+                };
                 self.send_write(
                     request.account_id.clone(),
                     request.calendar_id.clone(),
@@ -790,6 +797,7 @@ impl MainView {
                     Pending::Editor {
                         account_id: request.account_id.clone(),
                         event_id,
+                        editor,
                     },
                 );
             }
@@ -854,7 +862,7 @@ impl MainView {
             "Both the old and the new series are in Google Calendar, and the change is not finished ({reason})."
         );
         let from_editor = matches!(pending, Pending::Editor { .. });
-        self.drag = None;
+        self.drop_settled_drag();
         self.unfinished = Some(Unfinished {
             request,
             from_editor,
@@ -877,15 +885,17 @@ impl MainView {
             return;
         }
         let (request, from_editor) = (unfinished.request.clone(), unfinished.from_editor);
-        let pending = if from_editor && self.editor.is_some() {
+        let open = self.editor.as_ref().map(Entity::entity_id);
+        let pending = if let Some(editor) = open.filter(|_| from_editor) {
             Pending::Editor {
                 account_id: request.account_id.clone(),
                 event_id: None,
+                editor,
             }
         } else {
             Pending::Quick {
                 failed: "The series was not split",
-                closes_editor: false,
+                closes_editor: None,
             }
         };
         let id = self.send_write(
@@ -972,8 +982,13 @@ impl MainView {
             Pending::Editor {
                 account_id,
                 event_id,
+                editor,
             } => {
-                let Some(editor) = self.editor.clone() else {
+                let Some(editor) = self
+                    .editor
+                    .clone()
+                    .filter(|open| open.entity_id() == editor)
+                else {
                     return;
                 };
                 match (result, event_id) {
@@ -1008,25 +1023,39 @@ impl MainView {
                 closes_editor,
             } => match result {
                 Ok(_) => {
-                    if closes_editor {
+                    if closes_editor
+                        .is_some_and(|id| self.editor.as_ref().map(Entity::entity_id) == Some(id))
+                    {
                         self.close_editor(window, cx);
                     }
                     // Keep a dropped event's preview until the read that
                     // shows it in its new place has landed.
-                    if self.model.read(cx).is_loading() {
-                        if let Some(drag) = &mut self.drag {
-                            drag.answered = true;
+                    // Not a drag that began since: it is the pointer's, not
+                    // this write's.
+                    if self.drag.as_ref().is_some_and(|drag| drag.settling) {
+                        if self.model.read(cx).is_loading() {
+                            if let Some(drag) = &mut self.drag {
+                                drag.answered = true;
+                            }
+                        } else {
+                            self.drag = None;
                         }
-                    } else {
-                        self.drag = None;
                     }
                     cx.notify();
                 }
                 Err(error) => {
-                    self.drag = None;
+                    self.drop_settled_drag();
                     self.notice(format!("{failed}: {error}."), window, cx);
                 }
             },
+        }
+    }
+
+    /// Removes the preview of a dropped event, not a drag the pointer is
+    /// making.
+    fn drop_settled_drag(&mut self) {
+        if self.drag.as_ref().is_some_and(|drag| drag.settling) {
+            self.drag = None;
         }
     }
 
@@ -1196,7 +1225,9 @@ impl MainView {
                 } else {
                     "The event is deleted from Google Calendar."
                 };
-                let closes_editor = view.editing.as_ref() == Some(&event);
+                let closes_editor = (view.editing.as_ref() == Some(&event))
+                    .then(|| view.editor.as_ref().map(Entity::entity_id))
+                    .flatten();
                 if existing.series.is_some() {
                     return view.ask_scope(
                         Quick {
@@ -1292,7 +1323,7 @@ impl MainView {
                             draft: Some(draft),
                             reply: true,
                             failed: "Your reply was not saved",
-                            closes_editor: false,
+                            closes_editor: None,
                         },
                         window,
                         cx,
@@ -1311,7 +1342,7 @@ impl MainView {
                     false,
                     Pending::Quick {
                         failed: "Your reply was not saved",
-                        closes_editor: false,
+                        closes_editor: None,
                     },
                 );
             },
@@ -1361,7 +1392,7 @@ impl MainView {
                             draft: Some(draft),
                             reply: false,
                             failed: "The event was not moved",
-                            closes_editor: false,
+                            closes_editor: None,
                         },
                         window,
                         cx,
@@ -1379,7 +1410,7 @@ impl MainView {
                     (event.account_id.clone(), event.calendar_id.clone());
                 let pending = || Pending::Quick {
                     failed: "The event was not moved",
-                    closes_editor: false,
+                    closes_editor: None,
                 };
                 if !guests {
                     view.send_write(account_id, calendar_id, op, false, pending());

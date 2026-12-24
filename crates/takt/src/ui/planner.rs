@@ -832,7 +832,7 @@ impl MainView {
             false,
             Pending::Quick {
                 failed: "The event was not added",
-                closes_editor: false,
+                closes_editor: None,
             },
         );
         self.planner.writes.insert(
