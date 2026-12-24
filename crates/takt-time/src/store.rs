@@ -220,10 +220,7 @@ impl TimeStore {
     /// take the end of a stopped entry away.
     pub fn update(&mut self, entry: &Entry) -> Result<Entry, TimeError> {
         let stored = self.get(entry.id)?.ok_or(TimeError::Missing)?;
-        let end = match stored.end {
-            None => None,
-            Some(kept) => Some(entry.end.unwrap_or(kept)),
-        };
+        let end = stored.end.map(|kept| entry.end.unwrap_or(kept));
         if end.is_some_and(|end| end <= entry.start) {
             return Err(TimeError::Backwards);
         }
