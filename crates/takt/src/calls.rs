@@ -327,7 +327,7 @@ pub fn classify(url: &str) -> Option<Service> {
     if host == "gotomeet.me" || host == "meet.goto.com" {
         return has(1).then_some(Service::GoTo);
     }
-    if host.ends_with("gotomeeting.com") {
+    if on_domain(&host, "gotomeeting.com") {
         return ((first == "join" || first == "meet") && has(2)).then_some(Service::GoTo);
     }
     if host == "app.goto.com" {
@@ -509,6 +509,8 @@ mod tests {
             "https://zoom.us@evil.example/j/123456789",
             "https://evil.example/?next=https://zoom.us/j/123456789",
             "https://evil.example:8443/j/1",
+            "https://notgotomeeting.com/join/123456789",
+            "https://evilgotomeeting.com/meet/1",
         ] {
             assert_eq!(call_in_text(url), None, "{url}");
         }
