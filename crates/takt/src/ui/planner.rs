@@ -35,6 +35,7 @@ use crate::share::{self, Format, Style};
 use crate::tasks::TaskRef;
 use crate::ui::editing::{Pending, calendar_choices};
 use crate::ui::main_view::MainView;
+use crate::ui::undo_ui::Offer;
 use crate::view::ViewKind;
 
 /// Events snap to this many minutes.
@@ -131,7 +132,8 @@ struct Block {
     end: NaiveDateTime,
     account_id: String,
     /// Part of adding a plan, not a block of its own.
-    batch: bool,
+    /// The plan it was added with; `None` for a block of its own.
+    batch: Option<u64>,
 }
 
 pub(super) struct PlanMode {
@@ -623,11 +625,12 @@ impl MainView {
         }
         let placements = mode.plan.placements.clone();
         let tz = self.model.read(cx).tz;
+        let batch = Some(self.planner.generation);
         let mut outstanding = 0;
         let mut failed = Vec::new();
         for placement in placements {
             let (start, end) = placement.span.local(tz);
-            match self.send_block(&placement.task, &placement.title, start, end, true, cx) {
+            match self.send_block(&placement.task, &placement.title, start, end, batch, cx) {
                 Ok(()) => outstanding += 1,
                 Err(message) => failed.push((placement, message)),
             }
@@ -659,14 +662,14 @@ impl MainView {
         let added = adding.added.len();
         if adding.failed.is_empty() {
             self.leave_mode(window, cx);
-            window.push_notification(
-                Notification::success(match added {
-                    1 => "Added 1 event.".to_owned(),
-                    n => format!("Added {n} events."),
-                }),
+            return self.show_undo_notice(
+                match added {
+                    1 => "Added 1 event".to_owned(),
+                    n => format!("Added {n} events"),
+                },
+                window,
                 cx,
             );
-            return;
         }
         let names: Vec<String> = adding
             .failed
@@ -776,8 +779,7 @@ impl MainView {
             return;
         };
         let end = start + TimeDelta::minutes(carrying.minutes.into());
-        if let Err(message) =
-            self.send_block(&carrying.task, &carrying.title, start, end, false, cx)
+        if let Err(message) = self.send_block(&carrying.task, &carrying.title, start, end, None, cx)
         {
             self.notice(message, window, cx);
         }
@@ -807,7 +809,7 @@ impl MainView {
         title: &str,
         start: NaiveDateTime,
         end: NaiveDateTime,
-        batch: bool,
+        batch: Option<u64>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let tz = self.model.read(cx).tz;
@@ -867,17 +869,19 @@ impl MainView {
             (model.snapshot.use_24h, model.tz)
         };
         let when = when_text(block.start, block.end, use_24h);
+        let offer = Offer {
+            label: match block.batch {
+                Some(_) => "Added the plan".into(),
+                None => format!("Blocked {when} for {}", block.title),
+            },
+            group: block.batch,
+        };
+        self.offer_undo(id, result, Some(offer), window, cx);
         match result {
             Ok(outcome) => {
                 self.planner.last_calendar =
                     Some((block.account_id.clone(), outcome.calendar_id.clone()));
                 self.tasks.update(cx, |panel, cx| panel.reload(cx));
-                if !block.batch {
-                    window.push_notification(
-                        Notification::success(format!("Blocked {when} for {}.", block.title)),
-                        cx,
-                    );
-                }
                 if let Some(adding) = self.plan_mode_mut().and_then(|mode| mode.adding.as_mut()) {
                     adding.outstanding = adding.outstanding.saturating_sub(1);
                     adding.added.push(block.task);
@@ -954,7 +958,7 @@ impl MainView {
                 );
             };
             let (start, end) = slot.local(tz);
-            if let Err(message) = view.send_block(&task, &title, start, end, false, cx) {
+            if let Err(message) = view.send_block(&task, &title, start, end, None, cx) {
                 view.notice(message, window, cx);
             }
         });

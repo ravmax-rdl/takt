@@ -990,7 +990,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.offer_undo(id, result, window, cx);
+        self.offer_undo(id, result, None, window, cx);
         let split = self.splits.remove(&id);
         let Some(pending) = self.pending.remove(&id) else {
             return;

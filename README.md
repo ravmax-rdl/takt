@@ -82,7 +82,7 @@ takt opens in the week view. The title bar switches between day, week, month and
 | `e` | Edit the selected event |
 | `o` | Join the call of the selected event, else of the one on now or next |
 | `i` | Today at a glance ("Up next") |
-| `Ctrl+Z` | Undo the last change made to an event |
+| `Ctrl+Z` | Undo the last change made to an event. A plan added with `Shift+P` counts as one change |
 | `Delete` / `Backspace` | Delete the selected event, after asking |
 | `Ctrl+D` | Duplicate the selected event: the editor opens on the copy |
 | `Ctrl+C` | Copy the selected event as text |

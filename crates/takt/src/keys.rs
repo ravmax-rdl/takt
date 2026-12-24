@@ -236,6 +236,12 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("o", JoinCall, Some(CONTEXT)),
         KeyBinding::new("i", OpenUpNext, Some(CONTEXT)),
         KeyBinding::new("secondary-z", Undo, Some(CONTEXT)),
+        // A block made from the tasks panel is taken back there too.
+        KeyBinding::new(
+            "secondary-z",
+            Undo,
+            Some(crate::ui::tasks_panel::TASKS_LIST_CONTEXT),
+        ),
         // The card under the title bar's pill.
         KeyBinding::new("escape", UpNextClose, Some(UP_NEXT_CONTEXT)),
         KeyBinding::new("i", UpNextClose, Some(UP_NEXT_CONTEXT)),

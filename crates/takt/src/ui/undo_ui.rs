@@ -23,6 +23,18 @@ const OFFER: Duration = Duration::from_secs(8);
 /// Marks the notification, so the next change replaces it.
 struct UndoNotice;
 
+/// Marks what is said once a change was taken back: several taken back in one
+/// go say it once.
+struct UndoneNotice;
+
+/// How a change is offered to be undone when its own words do not fit.
+pub(super) struct Offer {
+    /// "Blocked 14:00–15:00 for Tax return".
+    pub label: String,
+    /// See [`Entry::group`]. The caller says that the whole group was made.
+    pub group: Option<u64>,
+}
+
 #[derive(Default)]
 pub(super) struct UndoState {
     stack: UndoStack,
@@ -74,6 +86,7 @@ impl MainView {
         &mut self,
         id: u64,
         result: &Result<WriteOutcome, WriteError>,
+        offer: Option<Offer>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -101,18 +114,29 @@ impl MainView {
         cx.spawn_in(window, async move |this, cx| {
             let etag = read.await;
             let _ = this.update_in(cx, |view, window, cx| {
-                let Some(entry) = undo::entry_for(&sent, &outcome, etag, tz, use_24h) else {
+                let Some(mut entry) = undo::entry_for(&sent, &outcome, etag, tz, use_24h) else {
                     return;
                 };
-                let label = entry.label.clone();
+                if let Some(offer) = offer {
+                    entry.label = offer.label;
+                    entry.group = offer.group;
+                }
+                let (label, grouped) = (entry.label.clone(), entry.group.is_some());
                 view.undo.stack.push(entry);
-                view.show_undo_notice(label, window, cx);
+                if !grouped {
+                    view.show_undo_notice(label, window, cx);
+                }
             });
         })
         .detach();
     }
 
-    fn show_undo_notice(&mut self, label: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_undo_notice(
+        &mut self,
+        label: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.undo.notices += 1;
         let token = self.undo.notices;
         let this = cx.entity().downgrade();
@@ -154,9 +178,16 @@ impl MainView {
     /// Takes back the last change.
     pub(crate) fn undo_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.remove_notification::<UndoNotice>(cx);
-        let Some(entry) = self.undo.stack.pop() else {
+        let taken = self.undo.stack.pop();
+        if taken.is_empty() {
             return self.say("Nothing to undo.", window, cx);
-        };
+        }
+        for entry in taken {
+            self.take_back(entry, window, cx);
+        }
+    }
+
+    fn take_back(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
         match entry.step.clone() {
             Step::Restore {
                 event_id,
@@ -234,7 +265,10 @@ impl MainView {
     ) {
         match result {
             Ok(_) => {
-                window.push_notification(Notification::info(undo::undone_text(entry)), cx);
+                window.push_notification(
+                    Notification::info(undo::undone_text(entry)).id::<UndoneNotice>(),
+                    cx,
+                );
             }
             Err(WriteError::Conflict) => self.notice(
                 "Could not undo: the event changed in Google since.",

@@ -74,6 +74,9 @@ pub struct Entry {
     pub step: Step,
     /// Other guests than the user are on the event.
     pub has_guests: bool,
+    /// Changes made in one go, such as the events of a plan: they are taken
+    /// back in one go too.
+    pub group: Option<u64>,
 }
 
 /// Whether `sent` can be taken back at all.
@@ -105,6 +108,7 @@ pub fn entry_for(
         etag: etag.clone(),
         step,
         has_guests,
+        group: None,
     };
     match &sent.op {
         WriteOp::Create { body } => Some(entry("Created".into(), Step::Remove, guests_in(body))),
@@ -246,6 +250,7 @@ pub fn recreated(raw: &Value) -> Value {
 /// What to tell once a change is taken back.
 pub fn undone_text(entry: &Entry) -> String {
     match &entry.step {
+        Step::Remove if entry.group.is_some() => "Removed the new events.".into(),
         Step::Remove => "Removed the new event.".into(),
         Step::Restore { .. } => "Undone.".into(),
         Step::Recreate { notify_guests, .. } => match (entry.has_guests, notify_guests) {
@@ -270,8 +275,17 @@ impl UndoStack {
         self.entries.push_back(entry);
     }
 
-    pub fn pop(&mut self) -> Option<Entry> {
-        self.entries.pop_back()
+    /// The last change, with those made in the same go. Newest first.
+    pub fn pop(&mut self) -> Vec<Entry> {
+        let Some(last) = self.entries.pop_back() else {
+            return Vec::new();
+        };
+        let group = last.group;
+        let mut taken = vec![last];
+        while group.is_some() && self.entries.back().is_some_and(|e| e.group == group) {
+            taken.extend(self.entries.pop_back());
+        }
+        taken
     }
 
     pub fn last(&self) -> Option<&Entry> {
@@ -581,7 +595,7 @@ mod tests {
     #[test]
     fn the_stack_keeps_twenty_and_gives_the_newest_first() {
         let mut stack = UndoStack::default();
-        assert!(stack.is_empty() && stack.pop().is_none() && stack.last().is_none());
+        assert!(stack.is_empty() && stack.pop().is_empty() && stack.last().is_none());
         for n in 0..25 {
             let mut made = entry(&update(json!({"summary": "x"}), json!({"summary": "y"})));
             made.event_id = format!("e{n}");
@@ -589,12 +603,28 @@ mod tests {
         }
         assert_eq!(stack.len(), DEPTH);
         assert_eq!(stack.last().unwrap().event_id, "e24");
-        assert_eq!(stack.pop().unwrap().event_id, "e24");
-        assert_eq!(stack.pop().unwrap().event_id, "e23");
+        assert_eq!(stack.pop()[0].event_id, "e24");
+        assert_eq!(stack.pop()[0].event_id, "e23");
         let mut last = None;
-        while let Some(made) = stack.pop() {
+        while let Some(made) = stack.pop().pop() {
             last = Some(made.event_id);
         }
         assert_eq!(last.as_deref(), Some("e5"), "the five oldest were dropped");
+    }
+
+    #[test]
+    fn changes_made_in_one_go_come_off_the_stack_together() {
+        let mut stack = UndoStack::default();
+        for (id, group) in [("a", None), ("b", Some(1)), ("c", Some(2)), ("d", Some(2))] {
+            let mut made = entry(&update(json!({"summary": "x"}), json!({"summary": "y"})));
+            made.event_id = id.into();
+            made.group = group;
+            stack.push(made);
+        }
+        let mut ids = || -> Vec<String> { stack.pop().into_iter().map(|e| e.event_id).collect() };
+        assert_eq!(ids(), ["d", "c"]);
+        assert_eq!(ids(), ["b"]);
+        assert_eq!(ids(), ["a"]);
+        assert!(ids().is_empty());
     }
 }

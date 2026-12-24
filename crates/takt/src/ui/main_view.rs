@@ -1179,7 +1179,6 @@ impl Render for MainView {
             .on_action(cx.listener(Self::on_delete_event))
             .on_action(cx.listener(Self::on_duplicate_event))
             .on_action(cx.listener(Self::on_join_call))
-            .on_action(cx.listener(Self::on_undo))
             .on_action(cx.listener(Self::toggle_up_next))
             .on_action(cx.listener(Self::on_copy_event))
             .on_action(cx.listener(Self::toggle_shortcuts))
@@ -1237,6 +1236,7 @@ impl Render for MainView {
                 cx.listener(|this, _: &InsightsNextYear, _, cx| this.step_insights_year(1, cx)),
             )
             .on_action(cx.listener(Self::on_toggle_timer))
+            .on_action(cx.listener(Self::on_undo))
             .on_action(cx.listener(Self::on_toggle_compare))
             .on_action(cx.listener(Self::on_toggle_timesheet))
             .child(pointer_events)

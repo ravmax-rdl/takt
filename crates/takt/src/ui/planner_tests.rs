@@ -352,6 +352,37 @@ fn shift_p_proposes_a_plan_and_sends_nothing_until_add(cx: &mut TestAppContext) 
     rig.accept(second.id, created(&second, "e2"), cx);
     assert!(!rig.in_mode(cx), "all added: the plan is over");
     assert!(rig.planned("a", cx) && rig.planned("b", cx));
+
+    // The plan was one change: Ctrl+Z takes all of it back.
+    rig.press("ctrl-z", cx);
+    let mut removed = [rig.write(), rig.write()].map(|request| match request.op {
+        WriteOp::Delete { event_id, .. } => event_id,
+        other => panic!("expected a delete, got {other:?}"),
+    });
+    removed.sort();
+    assert_eq!(removed, ["e1", "e2"]);
+    rig.press("ctrl-z", cx);
+    rig.no_write();
+}
+
+#[gpui_kit::test]
+fn a_block_is_taken_back_with_ctrl_z(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.seed_tasks(vec![task("t1", "Tax return ~1h", None)], cx);
+    rig.set_clock(at(monday(), 8, 30), cx);
+    rig.press("g", cx);
+    rig.click(row("t1"), cx);
+    rig.press("b", cx);
+    let request = rig.write();
+    rig.accept(request.id, created(&request, "b1"), cx);
+    rig.press("ctrl-z", cx);
+    assert_eq!(
+        rig.write().op,
+        WriteOp::Delete {
+            event_id: "b1".into(),
+            instance: None
+        }
+    );
 }
 
 #[gpui_kit::test]
