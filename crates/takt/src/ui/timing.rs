@@ -489,6 +489,8 @@ impl MainView {
             self.time
                 .sheet
                 .update(cx, |sheet, cx| sheet.opened(window, cx));
+            // The tasks list may have held the keyboard, and is gone now.
+            self.focus_view(window, cx);
         } else {
             self.focus_view(window, cx);
         }

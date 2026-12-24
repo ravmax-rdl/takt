@@ -1056,3 +1056,15 @@ fn the_card_of_an_entry_from_an_event_sets_its_end_and_adds_no_second_event(
     let (event_id, _, _) = crate::ui::editing_tests::patch_of(&request);
     assert_eq!(event_id, "lunch");
 }
+
+#[gpui_kit::test]
+fn the_calendar_keeps_its_keys_when_the_timesheet_takes_the_place_of_the_tasks(
+    cx: &mut TestAppContext,
+) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.press("g", cx);
+    rig.press("shift-t", cx);
+    assert!(exists(&rig, "timesheet", cx));
+    rig.press("m", cx);
+    assert_eq!(rig.shown_view(cx), ViewKind::Month);
+}
