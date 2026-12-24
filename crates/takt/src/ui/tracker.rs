@@ -123,6 +123,11 @@ impl Tracker {
     pub fn start(&mut self, new: NewEntry, cx: &mut Context<Self>) -> Result<Entry, String> {
         let now = clock::now();
         let result = self.with_store(|store| store.start(new, now));
+        if result.is_ok() {
+            // Seen from the first moment: a timer that is closed within its
+            // first minute is still asked about.
+            self.touch_seen(now);
+        }
         self.changed(result, cx)
     }
 
@@ -136,6 +141,9 @@ impl Tracker {
     ) -> Result<Entry, String> {
         let now = clock::now();
         let result = self.with_store(|store| store.start_at(new, start, now));
+        if result.is_ok() {
+            self.touch_seen(now);
+        }
         self.changed(result, cx)
     }
 

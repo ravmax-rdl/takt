@@ -942,3 +942,40 @@ fn a_question_about_one_timer_is_not_put_to_the_next_one(cx: &mut TestAppContext
     });
     assert_eq!(running(&rig, cx).map(|e| e.title), Some("Fresh".into()));
 }
+
+#[gpui_kit::test]
+fn a_timer_closed_within_its_first_minute_is_asked_about_on_the_next_start(
+    cx: &mut TestAppContext,
+) {
+    let rig = Rig::open_with(
+        ViewKind::Week,
+        &[],
+        |db| {
+            let mut store = TimeStore::open(&db.with_file_name(takt_time::FILE_NAME)).unwrap();
+            // The last session saw takt a day before this timer began.
+            store
+                .touch_seen(clock::now() - TimeDelta::days(1))
+                .unwrap();
+            store
+                .start_at(
+                    NewEntry::titled("Left on"),
+                    clock::now() - TimeDelta::hours(10),
+                    clock::now(),
+                )
+                .unwrap();
+        },
+        cx,
+    );
+    assert!(exists(&rig, "away-card", cx));
+}
+
+#[gpui_kit::test]
+fn starting_a_timer_notes_that_takt_is_there(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    with_view(&rig, cx, |view, window, cx| {
+        view.start_timer(NewEntry::titled("Now"), window, cx)
+    });
+    let tracker = tracker(&rig, cx);
+    let seen = cx.read(|cx| tracker.read(cx).last_seen());
+    assert!(seen.is_some_and(|seen| seconds_apart(seen, clock::now()) <= 1));
+}

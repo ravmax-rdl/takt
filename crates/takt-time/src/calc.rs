@@ -356,8 +356,10 @@ pub fn stale_since(
     now: DateTime<Utc>,
     grace: TimeDelta,
 ) -> Option<DateTime<Utc>> {
-    let seen = last_seen?;
-    (now - seen > grace && seen > running.start).then_some(seen)
+    // Not seen since it began, or never: the start is the last moment it is
+    // known to have run.
+    let seen = last_seen.map_or(running.start, |seen| seen.max(running.start));
+    (now - seen > grace).then_some(seen)
 }
 
 #[cfg(test)]
@@ -644,11 +646,16 @@ mod tests {
             stale_since(&e, Some(utc(21, 12, 0)), utc(21, 14, 0), grace),
             Some(utc(21, 12, 0))
         );
-        assert_eq!(stale_since(&e, None, utc(21, 14, 0), grace), None);
-        // Seen before it began: nothing to trim back to.
+        // Never seen, or last seen before it began: it is known to have run
+        // since its start, and not after.
         assert_eq!(
-            stale_since(&e, Some(utc(21, 8, 0)), utc(21, 14, 0), grace),
-            None
+            stale_since(&e, None, utc(21, 14, 0), grace),
+            Some(utc(21, 9, 0))
         );
+        assert_eq!(
+            stale_since(&e, Some(utc(20, 8, 0)), utc(21, 19, 0), grace),
+            Some(utc(21, 9, 0))
+        );
+        assert_eq!(stale_since(&e, None, utc(21, 9, 2), grace), None);
     }
 }
