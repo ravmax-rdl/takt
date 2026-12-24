@@ -19,8 +19,8 @@ use crate::ui::timing::CalChoice;
 pub(super) struct EntryForm {
     pub entry: Entry,
     pub title: Entity<InputState>,
-    date: Entity<InputState>,
-    start: Entity<InputState>,
+    pub(super) date: Entity<InputState>,
+    pub(super) start: Entity<InputState>,
     /// Not there while the entry runs: it ends when it is stopped.
     end: Option<Entity<InputState>>,
     pub calendar: Entity<SelectState<Vec<SharedString>>>,
@@ -131,12 +131,11 @@ impl EntryForm {
             let date = parse_date(&date_text, today).ok_or("The day is not a date takt reads.")?;
             let time = parse_time(&start_text).ok_or("The start is not a time takt reads.")?;
             entry.start = local_instant(date.and_time(time), self.tz).with_timezone(&Utc);
-            // A day moved moves the end with it.
-            if let Some(end) = self.entry.end {
-                let moved = (entry.start - self.entry.start).num_days();
-                if date_text != self.shown[0] {
-                    entry.end = Some(end + TimeDelta::days(moved));
-                }
+            // A day moved moves the end with it: the entry keeps its length.
+            if let Some(end) = self.entry.end
+                && date_text != self.shown[0]
+            {
+                entry.end = Some(entry.start + (end - self.entry.start));
             }
         }
         if let Some(end_input) = &self.end {

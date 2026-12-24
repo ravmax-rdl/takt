@@ -953,9 +953,7 @@ fn a_timer_closed_within_its_first_minute_is_asked_about_on_the_next_start(
         |db| {
             let mut store = TimeStore::open(&db.with_file_name(takt_time::FILE_NAME)).unwrap();
             // The last session saw takt a day before this timer began.
-            store
-                .touch_seen(clock::now() - TimeDelta::days(1))
-                .unwrap();
+            store.touch_seen(clock::now() - TimeDelta::days(1)).unwrap();
             store
                 .start_at(
                     NewEntry::titled("Left on"),
@@ -978,4 +976,52 @@ fn starting_a_timer_notes_that_takt_is_there(cx: &mut TestAppContext) {
     let tracker = tracker(&rig, cx);
     let seen = cx.read(|cx| tracker.read(cx).last_seen());
     assert!(seen.is_some_and(|seen| seconds_apart(seen, clock::now()) <= 1));
+}
+
+/// What the card's form makes of a day and a start typed into it.
+fn form_entry(
+    rig: &Rig,
+    entry: &Entry,
+    day: NaiveDate,
+    start: &str,
+    cx: &mut TestAppContext,
+) -> Result<Entry, String> {
+    rig.click(
+        format!("lane-{}-{}", entry.id, entry.start.date_naive()),
+        cx,
+    );
+    let card = cx.read(|cx| rig.view.read(cx).entry_card().expect("the card is open"));
+    let mut parsed = Err(String::new());
+    rig.act(cx, |window, cx| {
+        card.update(cx, |card, cx| {
+            let day = crate::entry::format_date(day);
+            card.form
+                .date
+                .update(cx, |input, cx| input.set_value(day, window, cx));
+            card.form.start.update(cx, |input, cx| {
+                input.set_value(start.to_owned(), window, cx)
+            });
+            parsed = card.form.parse(clock::now(), cx);
+        });
+    });
+    parsed
+}
+
+#[gpui_kit::test]
+fn moving_an_entry_to_another_day_keeps_its_length(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    let entry = finished(&rig, "Write", at(rig.today, 9, 0), 60, cx);
+    // A day later and half an hour earlier in the day.
+    let later = form_entry(&rig, &entry, rig.today.succ_opt().unwrap(), "08:30", cx).unwrap();
+    assert_eq!(later.end.unwrap() - later.start, TimeDelta::hours(1));
+    assert_eq!(later.start, at(rig.today.succ_opt().unwrap(), 8, 30));
+}
+
+#[gpui_kit::test]
+fn moving_an_entry_to_an_earlier_day_keeps_its_length(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    let day = rig.today.succ_opt().unwrap();
+    let entry = finished(&rig, "Write", at(day, 9, 0), 60, cx);
+    let earlier = form_entry(&rig, &entry, rig.today, "09:30", cx).unwrap();
+    assert_eq!(earlier.end.unwrap() - earlier.start, TimeDelta::hours(1));
 }
