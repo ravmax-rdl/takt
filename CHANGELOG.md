@@ -4,9 +4,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Added
 
 - The MIT License, in the repository and in the release archives.
+
+### Changed
+
+- A task dragged onto the hours stays a task, with the date and time it was dropped on and no length, instead of becoming an event. It can be dragged again, dropped above the hours to take the time off, and put back with `Ctrl+Z`. The time is kept by takt only: Google Tasks stores no more than the date. `b` and Plan my day still make events.
+- Views, the title bar, reminders and the insights read a calendar with years of history faster, a week about 7 times in a cache of 29,000 events: every read went through all past events and every changed occurrence of a series.
+- Scrolling the calendar with a long task list open no longer draws the list again at each step: a third of the time a frame with 200 open tasks.
+
+### Fixed
+
+- takt no longer crashes when the insights panel is closed with its X button.
+- The task panel writes times on the 12-hour clock when Google Calendar is set to it.
 
 ## [0.1.0] - 2026-12-24
 
@@ -64,5 +77,6 @@ The first release.
 - Reading a week with 300 repeating events that began years ago takes a third of the time.
 - Release builds start about a fifth quicker.
 
-[Unreleased]: https://github.com/ravmax-rdl/takt/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ravmax-rdl/takt/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ravmax-rdl/takt/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ravmax-rdl/takt/releases/tag/v0.1.0

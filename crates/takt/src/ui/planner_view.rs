@@ -11,16 +11,16 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::entry::{format_minutes, format_time};
-use crate::grid::DAY_MINUTES;
+use crate::grid::{DAY_MINUTES, MIN_BLOCK_MINUTES};
 use crate::plan::{self, Reach};
 use crate::share::{Style, zone_name};
 use crate::ui::controls::{
     floating_card, ghost_button, icon, key_hint, pill, primary_button, segment, segmented,
     small_icon_button,
 };
-use crate::ui::grid_common::GridState;
+use crate::ui::grid_common::{BAR_HEIGHT, GridState};
 use crate::ui::main_view::MainView;
-use crate::ui::planner::{Mode, Preset, drawn_range};
+use crate::ui::planner::{Mode, Preset, Target, drawn_range};
 use crate::ui::theme::{RADIUS_LG, RADIUS_PILL, RADIUS_SM, TextStyles as _, Tokens, tokens};
 
 /// Width of the share card.
@@ -77,6 +77,8 @@ pub struct Paint {
     pub lights: Vec<Light>,
     /// A stretch being drawn.
     pub drawing: Option<(NaiveDateTime, NaiveDateTime)>,
+    /// The day a carried task would go on, without a time.
+    pub drop_day: Option<NaiveDate>,
 }
 
 /// The part of `start..end` that lies on `date`, as minutes of that day.
@@ -94,17 +96,25 @@ pub fn piece(start: NaiveDateTime, end: NaiveDateTime, date: NaiveDate) -> Optio
 impl MainView {
     /// What the hours should draw for the mode or the drag that is on.
     pub(super) fn paint_planner(&self, cx: &App) -> Option<Paint> {
-        let tz = self.model.read(cx).tz;
+        let model = self.model.read(cx);
+        let (tz, use_24h) = (model.tz, model.snapshot.use_24h);
         let mut paint = Paint::default();
-        if let Some(carrying) = &self.planner.carrying
-            && carrying.moved
-            && let Some(start) = carrying.target
-        {
+        let carrying = self.planner.carrying.as_ref().filter(|c| c.moved);
+        if let Some(Target::Day(day)) = carrying.and_then(|c| c.target) {
+            paint.drop_day = Some(day);
+        }
+        let carried = carrying.and_then(|c| match c.target {
+            Some(Target::Time(start)) => Some((&c.title, start)),
+            _ => None,
+        });
+        // What was just dropped stays in sight until the calendar has it.
+        let dropped = self.planner.dropped.as_ref().map(|d| (&d.title, d.start));
+        for (title, start) in carried.into_iter().chain(dropped) {
             paint.ghosts.push(Ghost {
                 index: 0,
-                title: carrying.title.clone(),
+                title: format!("{title}, {}", format_time(start.time(), use_24h)),
                 start,
-                end: start + TimeDelta::minutes(carrying.minutes.into()),
+                end: start + TimeDelta::minutes(MIN_BLOCK_MINUTES.into()),
                 kind: GhostKind::Carried,
                 part: None,
                 pinned: false,
@@ -150,8 +160,7 @@ impl MainView {
                     .map(|(anchor, current)| drawn_range(anchor, current));
             }
         }
-        (!paint.ghosts.is_empty() || !paint.lights.is_empty() || paint.drawing.is_some())
-            .then_some(paint)
+        (paint != Paint::default()).then_some(paint)
     }
 }
 
@@ -263,6 +272,12 @@ fn ghost_element(
 ) -> AnyElement {
     let proposal = ghost.kind == GhostKind::Proposal;
     let height = y_of(bottom - top, state.hour);
+    // A carried task has no length, like the task it will be drawn as.
+    let height = if proposal {
+        height
+    } else {
+        height.min(BAR_HEIGHT - 2.)
+    };
     let title = match ghost.part {
         Some((n, of)) => format!("{} ({n}/{of})", ghost.title),
         None => ghost.title.clone(),
@@ -420,7 +435,7 @@ impl MainView {
     /// not over the hours, which show a block instead.
     pub(super) fn render_carried(&self, cx: &App) -> Option<AnyElement> {
         let carrying = self.planner.carrying.as_ref()?;
-        if !carrying.moved || carrying.target.is_some() {
+        if !carrying.moved || matches!(carrying.target, Some(Target::Time(_))) {
             return None;
         }
         let t = tokens(cx);
@@ -436,19 +451,16 @@ impl MainView {
                 .gap(px(8.))
                 .items_center()
                 .rounded(px(RADIUS_PILL))
-                .bg(t.accent_subtle)
+                .bg(t.bg_surface.blend(t.accent_subtle))
                 .border_1()
                 .border_color(t.accent)
                 .text_color(t.accent_text)
                 .caption_medium()
                 .shadow_md()
                 .child(div().min_w_0().truncate().child(carrying.title.clone()))
-                .child(
-                    div()
-                        .flex_none()
-                        .micro()
-                        .child(format_minutes(carrying.minutes.into())),
-                )
+                .when(carrying.target.is_some(), |d| {
+                    d.child(div().flex_none().micro().child("All day"))
+                })
                 .into_any_element(),
         )
     }

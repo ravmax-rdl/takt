@@ -108,6 +108,19 @@ fn shift_i_opens_the_panel_with_the_weeks_numbers_and_closes_it(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn the_close_button_hides_the_panel(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[lunch(today())], cx);
+    rig.press("shift-i", cx);
+    assert!(visible(&rig, cx));
+    rig.click("insights-close", cx);
+    assert!(!visible(&rig, cx));
+    // It opens again with its numbers, and the calendar has the keys.
+    rig.press("shift-i", cx);
+    assert!(visible(&rig, cx));
+    assert_eq!(total(&rig, cx), Some(60.));
+}
+
+#[gpui_kit::test]
 fn the_panel_and_the_tasks_take_turns(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     rig.act(cx, |window, cx| {

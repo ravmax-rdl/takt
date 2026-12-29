@@ -245,6 +245,15 @@ impl MainView {
             cx.subscribe_in(&list, window, |this, _, event: &ListEvent, window, cx| {
                 this.on_list_event(event, window, cx)
             }),
+            // The tasks are drawn from their last frame; see `Pane`.
+            cx.observe_self(|this, cx| this.tasks.update(cx, |_, cx| cx.notify())),
+            cx.observe(&model, |this, model, cx| {
+                let use_24h = model.read(cx).snapshot.use_24h;
+                this.tasks.update(cx, |panel, cx| {
+                    panel.use_24h = use_24h;
+                    cx.notify()
+                })
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();
                 let _ = this.commands.try_send(Command::WindowFocus(active));
@@ -368,6 +377,7 @@ impl MainView {
     fn on_reloaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh_list(window, cx);
         self.settle_drag();
+        self.settle_dropped();
         self.planner_after_reload(window, cx);
         let snapshot = &self.model.read(cx).snapshot;
         // An event that left the grid is no longer selected.
@@ -1136,9 +1146,14 @@ impl Render for MainView {
             Some(editor) => Some(editor.clone().into_any_element()),
             None if self.insights_visible() => Some(self.insights_pane()),
             None if self.timesheet_visible() => Some(self.time.sheet.clone().into_any_element()),
-            None => self
-                .tasks_visible()
-                .then(|| self.tasks.clone().into_any_element()),
+            // Cached like the panes: a long list is most of a frame's work.
+            None => self.tasks_visible().then(|| {
+                let style = StyleRefinement::default()
+                    .w(px(tasks_panel::PANEL_WIDTH))
+                    .h_full()
+                    .flex_none();
+                self.tasks.clone().cached(style).into_any_element()
+            }),
         };
         let joined = side.is_some();
         // The calendar's surface. With a side panel its right edge is the

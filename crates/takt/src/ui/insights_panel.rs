@@ -590,7 +590,8 @@ fn section() -> Div {
 mod tests;
 
 impl InsightsPanel {
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn header(&self, cx: &App) -> Div {
+        let main = self.main.clone();
         h_flex()
             .w_full()
             .h(px(PANEL_HEADER_HEIGHT))
@@ -608,11 +609,11 @@ impl InsightsPanel {
             )
             .child(
                 icon_button("insights-close", IconName::X, "Close (Shift+I)").on_click(
-                    cx.listener(|this, _, window, cx| {
-                        let _ = this
-                            .main
-                            .update(cx, |main, cx| main.toggle_insights(window, cx));
-                    }),
+                    // Not a listener: the main view updates this panel to
+                    // close it, which panics while a listener holds it.
+                    move |_, window, cx| {
+                        let _ = main.update(cx, |main, cx| main.toggle_insights(window, cx));
+                    },
                 ),
             )
     }

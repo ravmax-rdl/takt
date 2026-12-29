@@ -716,6 +716,7 @@ mod tests {
             task_id: id.into(),
             title: id.into(),
             due_date: due,
+            time: None,
             completed,
         };
         let data = UpNextData {

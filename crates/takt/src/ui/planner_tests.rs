@@ -4,14 +4,15 @@
 
 use std::cell::Cell;
 
-use chrono::{DateTime, Datelike as _, NaiveDate, TimeDelta, TimeZone as _, Utc};
+use chrono::{DateTime, Datelike as _, NaiveDate, NaiveTime, TimeDelta, TimeZone as _, Utc};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Point, TestAppContext};
 use serde_json::{Value, json};
 use takt_google::model::{Item, TaskFields, TaskListFields};
-use takt_sync::{WriteError, WriteOp};
+use takt_sync::{Command, TaskOp, WriteError, WriteOp, WriteOutcome};
 
 use crate::clock;
+use crate::grid::GridDay;
 use crate::tasks::TaskRef;
 use crate::ui::editing_tests::{Rig, lunch};
 use crate::ui::planner::{GRID_IN_MODE, MAIN_IN_MODE, MODE_CONTEXT, Mode};
@@ -186,11 +187,115 @@ fn body_of(request: &takt_sync::WriteRequest) -> &Value {
 
 // ---- Dragging a task to the hours ----
 
+/// The next command, which puts a task somewhere: its write's ID, the day and
+/// the time.
+fn scheduled(rig: &Rig) -> (u64, Option<NaiveDate>, Option<NaiveTime>) {
+    match rig.next_command() {
+        Command::WriteTask(request) => match request.op {
+            TaskOp::Schedule { task_id, due, time } => {
+                assert_eq!((request.list_id.as_str(), task_id.as_str()), ("L", "t1"));
+                (request.id, due, time)
+            }
+            other => panic!("expected a schedule, got {other:?}"),
+        },
+        other => panic!("expected a task write, got {other:?}"),
+    }
+}
+
+fn time(hour: u32, minute: u32) -> Option<NaiveTime> {
+    NaiveTime::from_hms_opt(hour, minute, 0)
+}
+
+/// The chip of the task "t1" on `day`.
+fn chip(day: NaiveDate) -> String {
+    format!("task-acc-L-t1-{day}")
+}
+
+impl Rig {
+    /// What sync does once Google has the date of the task "t1".
+    fn accept_schedule(
+        &self,
+        (id, due, time): (u64, Option<NaiveDate>, Option<NaiveTime>),
+        cx: &mut TestAppContext,
+    ) {
+        let mut store = takt_store::Store::open(&self.db).unwrap();
+        let mut raw = store.task_raw("acc", "L", "t1").unwrap().unwrap();
+        raw["due"] = takt_sync::due_patch(due)["due"].clone();
+        let mut changes = store
+            .apply_task("acc", "L", &Item::from_value(raw).unwrap())
+            .unwrap();
+        let at = due.zip(time).map(|(due, time)| due.and_time(time));
+        changes.merge(store.set_task_time("acc", "L", "t1", at).unwrap());
+        self.answer(
+            id,
+            Some(changes),
+            Ok(WriteOutcome {
+                calendar_id: "L".into(),
+                event_id: "t1".into(),
+            }),
+            cx,
+        );
+        cx.run_until_parked();
+        self.frame(cx);
+    }
+
+    /// Where "t1" is on the hours: its day and the minute it is drawn at.
+    fn on_the_hours(&self, cx: &mut TestAppContext) -> Option<(NaiveDate, u32)> {
+        cx.read(|cx| {
+            let grid = &self.view.read(cx).model().read(cx).snapshot.grid;
+            let on = |day: &GridDay| day.tasks.first().map(|task| (day.date, task.top));
+            grid.days.iter().find_map(on)
+        })
+    }
+
+    fn found(&self, id: String, cx: &mut TestAppContext) -> bool {
+        let mut found = false;
+        self.act(cx, |window, _| found = window.try_find(id).is_some());
+        found
+    }
+}
+
 #[gpui_kit::test]
-fn dragging_a_task_onto_the_hours_makes_an_event_linked_to_it(cx: &mut TestAppContext) {
+fn a_task_beside_an_event_gives_its_checkbox_up_for_its_title(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[lunch(clock::now().date_naive())], cx);
+    rig.seed_tasks(vec![task("t1", "Tax return", None)], cx);
+    // The panel leaves the days of the week little room. Lunch is at 12.
+    rig.press("g", cx);
+    let check = format!("task-check-acc-L-t1-{}", rig.today);
+    for (hour, shown) in [(14, true), (12, false)] {
+        let due = Some(rig.today);
+        rig.accept_schedule((1, due, time(hour, 0)), cx);
+        let model = cx.read(|cx| rig.view.read(cx).model().clone());
+        model.update(cx, |model, cx| model.reload(cx));
+        cx.run_until_parked();
+        rig.frame(cx);
+        assert_eq!(rig.on_the_hours(cx), Some((rig.today, hour * 60)));
+        assert!(rig.found(chip(rig.today), cx));
+        assert_eq!(rig.found(check.clone(), cx), shown, "at {hour}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_panel_writes_times_on_the_clock_google_is_set_to(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    let panel = cx.read(|cx| rig.view.read(cx).tasks_panel().clone());
+    assert!(cx.read(|cx| panel.read(cx).use_24h));
+    let setting = json!({"id": "format24HourTime", "value": "false"});
+    takt_store::Store::open(&rig.db)
+        .unwrap()
+        .put_settings("acc", &[Item::from_value(setting).unwrap()])
+        .unwrap();
+    let model = cx.read(|cx| rig.view.read(cx).model().clone());
+    model.update(cx, |model, cx| model.reload(cx));
+    cx.run_until_parked();
+    assert!(!cx.read(|cx| panel.read(cx).use_24h));
+}
+
+#[gpui_kit::test]
+fn a_task_dropped_on_the_hours_stays_a_task_and_takes_the_time(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     rig.seed_tasks(vec![task("t1", "Tax return ~45m", None)], cx);
-    // Early today, so the block is still to come.
+    // Early today, so the time is still to come.
     rig.set_clock(at(rig.today, 8, 0), cx);
     rig.press("g", cx);
     assert!(
@@ -199,25 +304,125 @@ fn dragging_a_task_onto_the_hours_makes_an_event_linked_to_it(cx: &mut TestAppCo
     );
 
     rig.drag(row("t1"), rig.slot(14), cx);
+    let write = scheduled(&rig);
+    // The pointer was in the middle of the hour; times are on a quarter.
+    assert_eq!((write.1, write.2), (Some(rig.today), time(14, 30)));
+    rig.no_write();
+    // It is drawn where it was dropped while Google is asked.
+    assert!(cx.read(|cx| rig.view.read(cx).planner.dropped.is_some()));
+
+    rig.accept_schedule(write, cx);
+    assert!(cx.read(|cx| rig.view.read(cx).planner.dropped.is_none()));
+    assert_eq!(rig.on_the_hours(cx), Some((rig.today, 14 * 60 + 30)));
+    assert!(rig.found(chip(rig.today), cx));
+    assert!(!rig.has("task-strip", cx), "it is not above the hours too");
+    assert!(rig.planned("t1", cx), "Plan my day leaves it where it is");
+}
+
+#[gpui_kit::test]
+fn a_task_on_the_hours_can_be_dragged_again_and_taken_off_them(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Day, &[], cx);
+    rig.seed_tasks(vec![task("t1", "Tax return", Some(rig.today))], cx);
+    let model = cx.read(|cx| rig.view.read(cx).model().clone());
+    model.update(cx, |model, cx| model.reload(cx));
+    cx.run_until_parked();
+    rig.frame(cx);
+    assert!(rig.has("task-strip", cx));
+    // From above the hours, without the panel.
+    rig.drag(chip(rig.today), rig.slot(14), cx);
+    let write = scheduled(&rig);
+    assert_eq!((write.1, write.2), (Some(rig.today), time(14, 30)));
+    rig.accept_schedule(write, cx);
+
+    rig.drag(chip(rig.today), rig.slot(12), cx);
+    let write = scheduled(&rig);
+    assert_eq!((write.1, write.2), (Some(rig.today), time(12, 30)));
+    rig.accept_schedule(write, cx);
+    assert_eq!(rig.on_the_hours(cx), Some((rig.today, 12 * 60 + 30)));
+
+    // Dropped where it already is, nothing is sent.
+    rig.drag(chip(rig.today), rig.slot(12), cx);
+    rig.no_write();
+
+    rig.drag(chip(rig.today), "all-day", cx);
+    let write = scheduled(&rig);
+    assert_eq!((write.1, write.2), (Some(rig.today), None));
+    rig.accept_schedule(write, cx);
+    assert_eq!(rig.on_the_hours(cx), None);
+    assert!(rig.has("task-strip", cx));
+    // None of it drew or opened an event.
+    rig.no_write();
+    assert!(cx.read(|cx| rig.view.read(cx).drag.is_none()));
+}
+
+#[gpui_kit::test]
+fn ctrl_z_puts_a_dropped_task_back(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.seed_tasks(vec![task("t1", "Tax return", None)], cx);
+    rig.press("g", cx);
+    rig.drag(row("t1"), rig.slot(14), cx);
+    let write = scheduled(&rig);
+    rig.accept_schedule(write, cx);
+    rig.drag(chip(rig.today), rig.slot(12), cx);
+    let write = scheduled(&rig);
+    rig.accept_schedule(write, cx);
+
+    rig.press("ctrl-z", cx);
+    let write = scheduled(&rig);
+    assert_eq!((write.1, write.2), (Some(rig.today), time(14, 30)));
+    rig.accept_schedule(write, cx);
+    rig.press("ctrl-z", cx);
+    let write = scheduled(&rig);
+    assert_eq!((write.1, write.2), (None, None), "it had no date");
+    rig.accept_schedule(write, cx);
+    rig.press("ctrl-z", cx);
+    rig.no_write();
+}
+
+#[gpui_kit::test]
+fn a_task_changed_since_it_was_dropped_is_not_put_back(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.seed_tasks(vec![task("t1", "Tax return", None)], cx);
+    rig.press("g", cx);
+    rig.drag(row("t1"), rig.slot(14), cx);
+    let write = scheduled(&rig);
+    rig.accept_schedule(write, cx);
+    // Another device gives it another date.
+    let later = rig.today + TimeDelta::days(20);
+    rig.seed_tasks(vec![task("t1", "Tax return", Some(later))], cx);
+    rig.press("ctrl-z", cx);
+    rig.no_write();
+}
+
+#[gpui_kit::test]
+fn a_drop_google_refuses_leaves_the_task_where_it_was(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.seed_tasks(vec![task("t1", "Tax return", None)], cx);
+    rig.press("g", cx);
+    rig.drag(row("t1"), rig.slot(14), cx);
+    let (id, ..) = scheduled(&rig);
+    rig.answer(id, None, Err(WriteError::Offline), cx);
+    assert!(cx.read(|cx| rig.view.read(cx).planner.dropped.is_none()));
+    assert_eq!(rig.on_the_hours(cx), None);
+    rig.press("ctrl-z", cx);
+    rig.no_write();
+}
+
+#[gpui_kit::test]
+fn the_panel_says_where_a_block_of_a_task_is(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    rig.seed_tasks(vec![task("t1", "Tax return ~45m", None)], cx);
+    rig.set_clock(at(rig.today, 8, 0), cx);
+    rig.press("g", cx);
+    rig.click(row("t1"), cx);
+    rig.press("b", cx);
     let request = rig.write();
     assert_eq!(
         (request.account_id.as_str(), request.calendar_id.as_str()),
         ("acc", "cal"),
         "the account's main calendar"
     );
-    let body = body_of(&request);
-    assert_eq!(
-        body["summary"], "Tax return",
-        "the estimate is not in the title"
-    );
-    let day = rig.today;
-    // The pointer was in the middle of the hour; blocks start on a quarter.
-    assert_eq!(
-        body["start"]["dateTime"],
-        format!("{day}T14:30:00Z").as_str()
-    );
-    assert_eq!(body["end"]["dateTime"], format!("{day}T15:15:00Z").as_str());
-    let private = &body["extendedProperties"]["private"];
+    let private = &body_of(&request)["extendedProperties"]["private"];
     assert_eq!(
         (&private["takt_task"], &private["takt_list"]),
         (&json!("t1"), &json!("L"))

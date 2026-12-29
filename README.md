@@ -267,9 +267,10 @@ days = ["mon", "tue", "wed", "thu", "fri"]
 |---|---|
 | ![Plan my day, dark](docs/images/plan-dark.png) | ![Share free time, light](docs/images/share-light.png) |
 
-Three things work from the same idea: what is free in your working day.
+Four things put your tasks and your free time on the calendar.
 
-- **Drag a task onto the hours.** In the day or week view, press on a task in the panel (or on a task chip above the hours) and drag. A block the length of its estimate follows the pointer, snapping to 15 minutes. Dropping it creates an event with the task's title in your main calendar (the one the last block went to, once there is one). The event remembers its task, so the panel shows where the task is, for example `Thu 14:00`; click that to go there. Completing the task leaves the event. `b` on a selected task puts it into the next free slot that holds it and says where.
+- **Drag a task onto the hours.** In the day or week view, press on a task in the panel (or on a task chip in the calendar) and drag; it snaps to 15 minutes. Dropping it gives the task that date and time. It stays a task: it has no length, blocks no time, and can be ticked off or dragged again where it is. Drop it above the hours to keep the day and take the time off; `Ctrl+Z` puts it back where it was. Google Tasks stores only the date of a task, so the time is kept in takt's cache: it does not show in Google Calendar or on another device, it goes when the date is changed anywhere, and deleting the cache deletes it.
+- **Block time for a task.** `b` on a selected task makes an event as long as its estimate in the next free slot that holds it, and says where. The event goes to your main calendar (the one the last block went to, once there is one) and remembers its task, so the panel shows where the task is, for example `Thu 14:00`; click that to go there. Completing the task leaves the event.
 - **Plan my day** (`Shift+P`, the sparkles button in the tasks panel, or Ctrl+K). takt proposes blocks for your open tasks, drawn dashed on the grid: overdue first, then what is due on that day, then by date, with `Undated` to include tasks with no date. Drag a proposal to move it (the others flow around it), or press its × to leave the task out. **Again tomorrow** (**Again Monday** on a Friday) and **This week** change the range. When today's working hours are over, the first plan is for the next working day. Nothing is sent until **Add** (`Enter`); then every proposal becomes an event, and one that fails is named and kept. `Esc` leaves.
 - **Share free time** (`f`, or Ctrl+K). The free slots of the shown days light up. Click one to take it or leave it, drag on empty time to add your own. The card shows the text that `Enter` or **Copy** puts on the clipboard, with a minimum length (30m or 1h), plain or bullet style and an optional second time zone.
 
@@ -357,6 +358,7 @@ This opens the main window over made-up events in a temporary cache, with no sig
 | `insights` | opens where the time goes, over half a year of made-up weeks |
 | `underway` | starts with a call that began twenty minutes ago; without it, "Team sync", which has a Zoom link, starts four minutes after the demo opens |
 | `away` | asks about time tracked while takt was closed |
+| `idle` | asks about time away after 1 minute without input, not 10 |
 | `first-run` | shows the setup screen |
 
 Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.

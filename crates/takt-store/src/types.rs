@@ -167,6 +167,8 @@ pub struct TaskItem {
     pub task_id: String,
     pub title: String,
     pub due_date: NaiveDate,
+    /// The local time of day it was put on in takt. Google keeps no time.
+    pub time: Option<NaiveTime>,
     pub completed: bool,
 }
 

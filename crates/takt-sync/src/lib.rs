@@ -11,4 +11,4 @@ pub use messages::{
     WriteRequest,
 };
 pub use runtime::{Intervals, SyncConfig, SyncHandle, start};
-pub use task_messages::{TaskOp, TaskWriteRequest};
+pub use task_messages::{TaskOp, TaskWriteRequest, due_patch};

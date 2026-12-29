@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use serde_json::json;
 use takt_google::model::{Item, TaskFields, TaskListFields};
 use takt_store::*;
@@ -122,4 +122,64 @@ fn the_raw_json_of_a_task_is_kept() {
     let raw = store.task_raw("acc", "L1", "a").unwrap().unwrap();
     assert_eq!(raw["webViewLink"], "https://example.com");
     assert!(store.task_raw("acc", "L1", "none").unwrap().is_none());
+}
+
+fn at(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
+    let date = NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+    date.and_hms_opt(hour, minute, 0).unwrap()
+}
+
+fn due(id: &str, day: u32) -> Item<TaskFields> {
+    task(json!({"id": id, "title": id, "status": "needsAction",
+                "due": format!("2026-12-{day}T00:00:00.000Z")}))
+}
+
+/// The time of the task "a", as the panel and as the calendar read it.
+fn time_of_a(store: &Store) -> Option<NaiveTime> {
+    let rows = store.tasks_all().unwrap();
+    let panel = rows.iter().find(|r| r.task_id == "a").unwrap().time;
+    let (from, to) = (at(1, 0, 0).date(), at(31, 0, 0).date());
+    let due = store.tasks_due(from, to).unwrap();
+    assert_eq!(due.iter().find(|t| t.task_id == "a").unwrap().time, panel);
+    panel
+}
+
+#[test]
+fn a_time_outlives_a_sync_and_holds_for_its_date_only() {
+    let mut store = seeded();
+    store.apply_task("acc", "L1", &due("a", 24)).unwrap();
+    assert_eq!(time_of_a(&store), None);
+
+    let changes = store
+        .set_task_time("acc", "L1", "a", Some(at(24, 14, 30)))
+        .unwrap();
+    assert!(changes.task_lists.contains("L1"));
+    assert_eq!(time_of_a(&store), NaiveTime::from_hms_opt(14, 30, 0));
+
+    // Google sends the task again, without a time as always.
+    store.apply_task("acc", "L1", &due("a", 24)).unwrap();
+    assert_eq!(time_of_a(&store), NaiveTime::from_hms_opt(14, 30, 0));
+
+    // Its date was changed somewhere else: the time was for the old one.
+    store.apply_task("acc", "L1", &due("a", 25)).unwrap();
+    assert_eq!(time_of_a(&store), None);
+
+    store
+        .set_task_time("acc", "L1", "a", Some(at(25, 9, 0)))
+        .unwrap();
+    assert_eq!(time_of_a(&store), NaiveTime::from_hms_opt(9, 0, 0));
+    store.set_task_time("acc", "L1", "a", None).unwrap();
+    assert_eq!(time_of_a(&store), None);
+}
+
+#[test]
+fn a_deleted_task_takes_its_time_with_it() {
+    let mut store = seeded();
+    store.apply_task("acc", "L1", &due("a", 24)).unwrap();
+    store
+        .set_task_time("acc", "L1", "a", Some(at(24, 14, 30)))
+        .unwrap();
+    store.mark_task_deleted("acc", "L1", "a").unwrap();
+    store.apply_task("acc", "L1", &due("a", 24)).unwrap();
+    assert_eq!(time_of_a(&store), None);
 }

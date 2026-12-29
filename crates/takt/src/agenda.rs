@@ -9,6 +9,8 @@ use takt_store::{
     display_instant,
 };
 
+use crate::draft::local_instant;
+
 pub const DEFAULT_COLOR: u32 = 0x039be5;
 pub const TASK_COLOR: u32 = 0x4285f4;
 
@@ -196,7 +198,10 @@ pub fn build_agenda(input: &AgendaInput) -> Vec<DaySection> {
                 list_id: t.list_id.clone(),
                 task_id: t.task_id.clone(),
             },
-            time_label: "All day".into(),
+            time_label: t.time.map_or_else(
+                || "All day".into(),
+                |time| crate::entry::format_time(time, input.use_24h),
+            ),
             title: if t.title.trim().is_empty() {
                 "(No title)".into()
             } else {
@@ -211,11 +216,19 @@ pub fn build_agenda(input: &AgendaInput) -> Vec<DaySection> {
             warning: false,
             times: None,
         };
-        let key = (
-            1,
-            t.due_date.and_time(NaiveTime::MIN).and_utc(),
-            row.title.clone(),
-        );
+        // One with a time goes among the events of its day.
+        let key = match t.time {
+            Some(time) => (
+                2,
+                local_instant(t.due_date.and_time(time), input.tz).with_timezone(&Utc),
+                row.title.clone(),
+            ),
+            None => (
+                1,
+                t.due_date.and_time(NaiveTime::MIN).and_utc(),
+                row.title.clone(),
+            ),
+        };
         days.entry(t.due_date).or_default().push((key, row));
     }
 
@@ -442,6 +455,7 @@ mod tests {
             task_id: "t".into(),
             title: "Pay rent".into(),
             due_date: d(20),
+            time: None,
             completed: false,
         }];
         let sections = f.build();
@@ -453,6 +467,30 @@ mod tests {
         assert_eq!(sections[0].rows[2].time_label, "09:00–10:00");
         assert_eq!(sections[0].rows[1].location.as_deref(), Some("My Tasks"));
         assert!(sections[0].rows[1].is_task);
+    }
+
+    #[test]
+    fn a_task_with_a_time_is_among_the_events() {
+        let mut f = Fixture::new();
+        f.occurrences = [("Early", 9), ("Late", 15)]
+            .map(|(title, hour)| {
+                let time = |hour| at(&format!("2026-10-20T{hour:02}:00:00Z"));
+                occ("a", title, Some(title), time(hour), time(hour + 1))
+            })
+            .into();
+        f.tasks = vec![TaskItem {
+            account_id: "a".into(),
+            list_id: "L".into(),
+            list_title: "My Tasks".into(),
+            task_id: "t".into(),
+            title: "Pay rent".into(),
+            due_date: d(20),
+            time: NaiveTime::from_hms_opt(12, 30, 0),
+            completed: false,
+        }];
+        let sections = f.build();
+        assert_eq!(titles(&sections[0]), ["Early", "Pay rent", "Late"]);
+        assert_eq!(sections[0].rows[1].time_label, "12:30");
     }
 
     #[test]

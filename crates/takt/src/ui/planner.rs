@@ -9,17 +9,21 @@
 //! before the person says so: plan proposals are only drawn, and the share
 //! text only goes to the clipboard.
 //!
+//! A task dragged onto the hours stays a task: it gets the day and the time it
+//! was dropped on, and no length. "Block time" and the plan make events, which
+//! do have one.
+//!
 //! Drawing is in `planner_view.rs`.
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeDelta, Timelike as _, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike as _, Utc};
 use chrono_tz::Tz;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 use takt_store::{Store, StoreError, local_days};
-use takt_sync::{WriteError, WriteOp, WriteOutcome};
+use takt_sync::{Command, TaskOp, TaskWriteRequest, WriteError, WriteOp, WriteOutcome};
 
 use crate::clock;
 use crate::config::PlanSettings;
@@ -36,6 +40,7 @@ use crate::tasks::TaskRef;
 use crate::ui::editing::{Pending, calendar_choices};
 use crate::ui::main_view::MainView;
 use crate::ui::undo_ui::Offer;
+use crate::undo::{Entry, Step, TaskWhen};
 use crate::view::ViewKind;
 
 /// Events snap to this many minutes.
@@ -79,6 +84,8 @@ pub(super) struct Planner {
     pub mode: Mode,
     /// A task being carried to the hours.
     pub carrying: Option<Carrying>,
+    /// The one last dropped on them, until the calendar shows it.
+    pub dropped: Option<Dropped>,
     /// Event writes sent for tasks, until sync answers them.
     writes: HashMap<u64, Block>,
     /// The calendar the last block went to.
@@ -110,18 +117,36 @@ pub(super) enum Mode {
     Share(Box<ShareMode>),
 }
 
+/// Where a carried task would go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Target {
+    /// Over the hours.
+    Time(NaiveDateTime),
+    /// Over what is above them: that day, without a time.
+    Day(NaiveDate),
+}
+
+/// A task that was let go over the hours.
+pub(super) struct Dropped {
+    /// The write that puts it there.
+    write: u64,
+    pub title: String,
+    pub start: NaiveDateTime,
+    /// Google has it; the read that shows it is under way.
+    answered: bool,
+}
+
 /// A task on its way to the hours.
 pub(super) struct Carrying {
     pub task: TaskRef,
     pub title: String,
-    pub minutes: u32,
     /// Where the button went down, and where the pointer is.
     pressed_at: Point<Pixels>,
     pub pointer: Point<Pixels>,
     /// Past [`DRAG_DISTANCE`]: it is a drag, not a click.
     pub moved: bool,
-    /// Where it would start if dropped, when the pointer is over the hours.
-    pub target: Option<NaiveDateTime>,
+    /// Where it would go if dropped now.
+    pub target: Option<Target>,
 }
 
 /// An event write sent for a task.
@@ -791,15 +816,13 @@ impl MainView {
         if self.in_mode() {
             return;
         }
-        let settings = settings(cx);
-        let Some((title, minutes)) = self.tasks.read(cx).block_of(&task, settings.block_minutes)
-        else {
+        let minutes = settings(cx).block_minutes;
+        let Some((title, _)) = self.tasks.read(cx).block_of(&task, minutes) else {
             return;
         };
         self.planner.carrying = Some(Carrying {
             task,
             title,
-            minutes,
             pressed_at: position,
             pointer: position,
             moved: false,
@@ -807,19 +830,25 @@ impl MainView {
         });
     }
 
-    /// Where on the hours the pointer is, as the start of a block of
-    /// `minutes`, if it is over them.
-    fn hours_target(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDateTime> {
-        // Over the hours as they are on screen, not the part scrolled away.
-        let over = self
-            .time_area
-            .get()
-            .is_some_and(|area| area.contains(&position))
-            && self.grid_scroll.bounds().contains(&position);
-        if !over || !self.model.read(cx).snapshot.view.has_time_grid() {
+    /// The time or the day the pointer is over, in the day and week views.
+    fn carry_target(&self, position: Point<Pixels>, cx: &App) -> Option<Target> {
+        if !self.model.read(cx).snapshot.view.has_time_grid() {
             return None;
         }
-        self.time_at(position, cx).map(snap)
+        // The hours as they are on screen, not the part scrolled away.
+        let shown = self.grid_scroll.bounds();
+        if self.time_area.get()?.contains(&position) && shown.contains(&position) {
+            let at = self.time_at(position, cx)?;
+            // The end of the day is not the next one's start.
+            let last =
+                at.date().and_time(NaiveTime::MIN) + TimeDelta::minutes(24 * 60 - SNAP_MINUTES);
+            return Some(Target::Time(snap(at).min(last)));
+        }
+        // From the all-day events down to the hours: those and the tasks.
+        let heads = self.day_area.get()?;
+        let over = (heads.left()..heads.right()).contains(&position.x)
+            && (heads.top()..shown.top()).contains(&position.y);
+        over.then(|| self.day_at(position, cx).map(Target::Day))?
     }
 
     /// The pointer moved, or the button was let go somewhere unseen.
@@ -834,7 +863,7 @@ impl MainView {
             cx.notify();
             return;
         }
-        let target = self.hours_target(position, cx);
+        let target = self.carry_target(position, cx);
         let Some(carrying) = &mut self.planner.carrying else {
             return;
         };
@@ -851,19 +880,148 @@ impl MainView {
         cx.notify();
     }
 
-    /// The button came up: a task over the hours becomes a block there.
+    /// The button came up: a task over the hours or a day goes there.
     pub(super) fn carry_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(carrying) = self.planner.carrying.take() else {
             return;
         };
         cx.notify();
-        let (true, Some(start)) = (carrying.moved, carrying.target) else {
+        let (true, Some(target)) = (carrying.moved, carrying.target) else {
             return;
         };
-        let end = start + TimeDelta::minutes(carrying.minutes.into());
-        if let Err(message) = self.send_block(&carrying.task, &carrying.title, start, end, None, cx)
+        let after = match target {
+            Target::Time(start) => (Some(start.date()), Some(start.time())),
+            Target::Day(day) => (Some(day), None),
+        };
+        let Some(before) = self.tasks.read(cx).when_of(&carrying.task) else {
+            return;
+        };
+        if before == after {
+            return;
+        }
+        let use_24h = self.model.read(cx).snapshot.use_24h;
+        let label = match target {
+            Target::Time(start) => format!(
+                "Moved to {} {}",
+                start.format("%a"),
+                crate::entry::format_time(start.time(), use_24h)
+            ),
+            Target::Day(day) => format!("Moved to {}", day.format("%a %-d %b")),
+        };
+        let entry = Entry {
+            account_id: carrying.task.account_id.clone(),
+            calendar_id: carrying.task.list_id.clone(),
+            event_id: carrying.task.task_id.clone(),
+            label,
+            etag: None,
+            step: Step::Reschedule { before, after },
+            has_guests: false,
+            group: None,
+        };
+        let Some(write) =
+            self.send_schedule(&carrying.task, after, Pending::Schedule(Box::new(entry)))
+        else {
+            return self.notice("The task was not moved: sync is not running.", window, cx);
+        };
+        self.planner.dropped = match target {
+            Target::Time(start) => Some(Dropped {
+                write,
+                title: carrying.title,
+                start,
+                answered: false,
+            }),
+            Target::Day(_) => None,
+        };
+    }
+
+    /// Sends the day and time a task goes on; the ID of the write, or `None`
+    /// when sync is not there to take it.
+    fn send_schedule(
+        &mut self,
+        task: &TaskRef,
+        (due, time): TaskWhen,
+        pending: Pending,
+    ) -> Option<u64> {
+        self.next_write += 1;
+        let id = self.next_write;
+        let write = TaskWriteRequest {
+            id,
+            account_id: task.account_id.clone(),
+            list_id: task.list_id.clone(),
+            op: TaskOp::Schedule {
+                task_id: task.task_id.clone(),
+                due,
+                time,
+            },
+        };
+        if self
+            .commands
+            .try_send(Command::WriteTask(Box::new(write)))
+            .is_err()
         {
-            self.notice(message, window, cx);
+            tracing::error!("sync is not running; the task was not sent");
+            return None;
+        }
+        self.pending.insert(id, pending);
+        Some(id)
+    }
+
+    /// Google answered a drop.
+    pub(super) fn on_scheduled(
+        &mut self,
+        id: u64,
+        entry: Entry,
+        result: &Result<WriteOutcome, WriteError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let loading = self.model.read(cx).is_loading();
+        if let Some(dropped) = self.planner.dropped.as_mut().filter(|d| d.write == id) {
+            dropped.answered = true;
+            if result.is_err() || !loading {
+                self.planner.dropped = None;
+            }
+        }
+        match result {
+            Ok(_) => self.made(entry, window, cx),
+            Err(error) => self.notice(format!("The task was not moved: {error}."), window, cx),
+        }
+        cx.notify();
+    }
+
+    /// A read landed: a dropped task whose write was answered is now drawn
+    /// where it was dropped.
+    pub(super) fn settle_dropped(&mut self) {
+        if self.planner.dropped.as_ref().is_some_and(|d| d.answered) {
+            self.planner.dropped = None;
+        }
+    }
+
+    /// Puts a task back where it was before it was dropped.
+    pub(super) fn unschedule(
+        &mut self,
+        entry: Entry,
+        before: TaskWhen,
+        after: TaskWhen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let task = TaskRef {
+            account_id: entry.account_id.clone(),
+            list_id: entry.calendar_id.clone(),
+            task_id: entry.event_id.clone(),
+        };
+        // Google does not guard changes to tasks: look for others here.
+        if self.tasks.read(cx).when_of(&task) != Some(after) {
+            return self.notice(
+                "Could not undo: the task changed since it was moved.",
+                window,
+                cx,
+            );
+        }
+        let sent = self.send_schedule(&task, before, Pending::Undo(Box::new(entry)));
+        if sent.is_none() {
+            self.notice("Could not undo: sync is not running.", window, cx);
         }
     }
 

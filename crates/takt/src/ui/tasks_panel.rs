@@ -340,9 +340,25 @@ impl TasksPanel {
         clock::now()
     }
 
-    /// The tasks that have an event planned, from now on.
+    /// The tasks that have an event planned from now on, or that were put on
+    /// a time still to come.
     pub fn planned_tasks(&self) -> HashSet<TaskRef> {
-        self.planned.keys().cloned().collect()
+        let now = self.now().with_timezone(&self.tz).naive_local();
+        let timed = self.lists.iter().flat_map(|l| &l.open).filter(|task| {
+            task.due
+                .zip(task.time)
+                .is_some_and(|(due, time)| due.and_time(time) >= now)
+        });
+        timed
+            .map(|task| &task.task)
+            .chain(self.planned.keys())
+            .cloned()
+            .collect()
+    }
+
+    /// The day and time a task is on.
+    pub fn when_of(&self, task: &TaskRef) -> Option<crate::undo::TaskWhen> {
+        self.find(task).map(|task| (task.due, task.time))
     }
 
     /// A task's title without its estimate, and how long a block for it is.
@@ -1069,6 +1085,12 @@ impl TasksPanel {
                     }),
             )
             .when_some(task.due_label.clone(), |row, label| {
+                let label = match task.time {
+                    Some(time) => {
+                        format!("{label} {}", crate::entry::format_time(time, self.use_24h))
+                    }
+                    None => label,
+                };
                 row.child(
                     div()
                         .flex_none()

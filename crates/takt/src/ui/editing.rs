@@ -127,6 +127,8 @@ pub(super) enum Pending {
     },
     /// A write that takes a change back.
     Undo(Box<Entry>),
+    /// A task dropped on a day or on the hours, with what takes it back.
+    Schedule(Box<Entry>),
     /// Made by the quick-add card.
     Compose(Composed),
 }
@@ -1089,6 +1091,7 @@ impl MainView {
                 }
             },
             Pending::Undo(entry) => self.on_undone(&entry, result, window, cx),
+            Pending::Schedule(entry) => self.on_scheduled(id, *entry, result, window, cx),
         }
     }
 
@@ -1528,7 +1531,7 @@ impl MainView {
     }
 
     /// The day under `position` in the month, or in a week's all-day strip.
-    fn day_at(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDate> {
+    pub(super) fn day_at(&self, position: Point<Pixels>, cx: &App) -> Option<NaiveDate> {
         let bounds = self.day_area.get()?;
         let snapshot = &self.model.read(cx).snapshot;
         let rows: Vec<Vec<NaiveDate>> = if snapshot.view == ViewKind::Month {

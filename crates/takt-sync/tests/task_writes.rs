@@ -2,6 +2,7 @@
 
 mod common;
 
+use chrono::{NaiveDate, NaiveTime};
 use common::*;
 use serde_json::{Value, json};
 use takt_google::model::{Item, TaskListFields};
@@ -233,4 +234,71 @@ async fn offline_fails_with_a_message_and_changes_nothing() {
         .await;
     assert_eq!(result, Err(WriteError::Offline));
     assert!(store.lock().unwrap().tasks_all().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_scheduled_task_sends_its_date_and_keeps_its_time_here() {
+    let f = fake().await;
+    seed_list(&f);
+    let day = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+    let half_two = NaiveTime::from_hms_opt(14, 30, 0);
+    let mut stored = google_task("t1", "Pay rent");
+    stored["due"] = "2026-12-24T00:00:00.000Z".into();
+    Mock::given(method("PATCH"))
+        .and(path(format!("{TASKS}/t1")))
+        .and(body_json(json!({"due": "2026-12-24T00:00:00.000Z"})))
+        .respond_with(ok(stored))
+        .expect(2)
+        .mount(&f.server)
+        .await;
+    let when = |f: &Fake| {
+        let rows = f.store.lock().unwrap().tasks_all().unwrap();
+        (rows[0].due_date, rows[0].time)
+    };
+    let schedule = |time| {
+        request(TaskOp::Schedule {
+            task_id: "t1".into(),
+            due: Some(day),
+            time,
+        })
+    };
+    let outcome = f.engine.write_task(&schedule(half_two)).await.unwrap();
+    assert_eq!(
+        (outcome.calendar_id.as_str(), outcome.event_id.as_str()),
+        ("L1", "t1")
+    );
+    assert_eq!(when(&f), (Some(day), half_two));
+    // Told once, when both are stored.
+    assert!(matches!(f.events.try_recv(), Ok(SyncEvent::Changed { .. })));
+    assert!(f.events.try_recv().is_err());
+
+    f.engine.write_task(&schedule(None)).await.unwrap();
+    assert_eq!(when(&f), (Some(day), None));
+}
+
+#[tokio::test]
+async fn a_schedule_google_refuses_keeps_no_time() {
+    let f = fake().await;
+    seed_list(&f);
+    let day = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+    let mut old = google_task("t1", "Pay rent");
+    old["due"] = "2026-12-24T00:00:00.000Z".into();
+    f.store
+        .lock()
+        .unwrap()
+        .apply_task("acc", "L1", &Item::from_value(old).unwrap())
+        .unwrap();
+    Mock::given(method("PATCH"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&f.server)
+        .await;
+    f.engine
+        .write_task(&request(TaskOp::Schedule {
+            task_id: "t1".into(),
+            due: Some(day),
+            time: NaiveTime::from_hms_opt(14, 30, 0),
+        }))
+        .await
+        .unwrap_err();
+    assert_eq!(f.store.lock().unwrap().tasks_all().unwrap()[0].time, None);
 }

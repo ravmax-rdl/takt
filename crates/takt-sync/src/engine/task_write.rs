@@ -4,7 +4,7 @@ use takt_google::GoogleError;
 use takt_google::model::{Item, TaskFields};
 
 use super::{AccountEngine, cache_error, write_error};
-use crate::{TaskOp, TaskWriteRequest, WriteError, WriteOutcome};
+use crate::{TaskOp, TaskWriteRequest, WriteError, WriteOutcome, due_patch};
 
 impl AccountEngine {
     /// Sends one change to a task and stores what Google answers, so the UI
@@ -38,6 +38,28 @@ impl AccountEngine {
                     .await
                     .map_err(|error| self.task_failed(error, list, task_id))?;
                 self.store_task(list, &updated)
+            }
+            TaskOp::Schedule { task_id, due, time } => {
+                let updated = self
+                    .client
+                    .patch_task(list, task_id, &due_patch(*due))
+                    .await
+                    .map_err(|error| self.task_failed(error, list, task_id))?;
+                let at = due.zip(*time).map(|(date, time)| date.and_time(time));
+                // Both at once, so the task is not shown without its time in
+                // between.
+                let changes = self
+                    .with_store(|s| {
+                        let mut changes = s.apply_task(&self.account_id, list, &updated)?;
+                        changes.merge(s.set_task_time(&self.account_id, list, task_id, at)?);
+                        Ok(changes)
+                    })
+                    .map_err(cache_error)?;
+                self.emit(changes);
+                Ok(WriteOutcome {
+                    calendar_id: list.to_owned(),
+                    event_id: task_id.clone(),
+                })
             }
             TaskOp::Move {
                 task_id,

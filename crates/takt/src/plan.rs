@@ -3,8 +3,9 @@
 //! The rules, which make the same input give the same plan:
 //!
 //! 1. **Which tasks.** Open tasks that are not already planned (an event made
-//!    from them exists from now on), have a title, and are not the parent of
-//!    open subtasks (the subtasks are the work). A task with an estimate
+//!    from them exists from now on, or they were put on a time still to come),
+//!    have a title, and are not the parent of open subtasks (the subtasks are
+//!    the work). A task with an estimate
 //!    ("~45m", "(1h)", "1h30" in its title or notes) takes that long, one
 //!    without takes `block_minutes`. No task takes longer than `max_minutes`
 //!    in one block: a longer one goes into several.
@@ -945,6 +946,7 @@ mod tests {
             title: title.into(),
             notes: String::new(),
             due: None,
+            time: None,
             due_label: None,
             done: false,
             overdue: false,
