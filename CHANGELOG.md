@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - A task dragged onto the hours stays a task, with the date and time it was dropped on and no length, instead of becoming an event. It can be dragged again, dropped above the hours to take the time off, and put back with `Ctrl+Z`. The time is kept by takt only: Google Tasks stores no more than the date. `b` and Plan my day still make events.
+- Views, the title bar, reminders and the insights read a calendar with years of history faster, a week about 7 times in a cache of 29,000 events: every read went through all past events and every changed occurrence of a series.
+- Scrolling the calendar with a long task list open no longer draws the list again at each step: a third of the time a frame with 200 open tasks.
 
 ### Fixed
 

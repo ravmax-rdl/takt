@@ -375,3 +375,100 @@ fn local_visibility_overrides_selected_but_not_hidden() {
             .is_empty()
     );
 }
+
+/// Reading a day looks only at the changed instances near it. Whatever was
+/// done to them, a day holds what a read of the whole time has on it.
+#[test]
+fn each_day_agrees_with_a_read_of_the_whole_time() {
+    let timed = |date: &str, hour: u32| json!({"dateTime": format!("{date}T{hour:02}:00:00Z")});
+    let series = |id: &str, start: serde_json::Value, end: serde_json::Value, rule: &str| {
+        ev(json!({"id": id, "summary": id, "start": start, "end": end, "recurrence": [rule]}))
+    };
+    let change = |of: &str, n: u32, was: serde_json::Value, to: Option<_>| {
+        let mut e =
+            json!({"id": format!("{of}_{n}"), "recurringEventId": of, "originalStartTime": was});
+        match to {
+            Some((start, end)) => {
+                (e["start"], e["end"]) = (start, end);
+                e["summary"] = json!("Moved");
+            }
+            None => e["status"] = json!("cancelled"),
+        }
+        ev(e)
+    };
+    let on = |date: &str| json!({"date": date});
+    let events = [
+        series(
+            "night",
+            timed("2026-10-01", 22),
+            timed("2026-10-02", 2),
+            "RRULE:FREQ=DAILY",
+        ),
+        // Far ahead, far back, by an hour, made days long, and cancelled.
+        change(
+            "night",
+            1,
+            timed("2026-10-05", 22),
+            Some((timed("2026-11-10", 9), timed("2026-11-10", 10))),
+        ),
+        change(
+            "night",
+            2,
+            timed("2026-11-05", 22),
+            Some((timed("2026-10-08", 9), timed("2026-10-08", 10))),
+        ),
+        change(
+            "night",
+            3,
+            timed("2026-10-12", 22),
+            Some((timed("2026-10-12", 23), timed("2026-10-13", 3))),
+        ),
+        change(
+            "night",
+            4,
+            timed("2026-10-15", 22),
+            Some((timed("2026-10-15", 22), timed("2026-10-19", 2))),
+        ),
+        change("night", 5, timed("2026-10-20", 22), None),
+        // Five whole days, every other week.
+        series(
+            "trip",
+            on("2026-10-05"),
+            on("2026-10-10"),
+            "RRULE:FREQ=WEEKLY;INTERVAL=2",
+        ),
+        change("trip", 1, on("2026-10-19"), None),
+        change(
+            "trip",
+            2,
+            on("2026-11-02"),
+            Some((on("2026-10-28"), on("2026-10-30"))),
+        ),
+    ];
+    let mut store = store_with("acc", visible());
+    store
+        .apply_events_page("acc", "cal", &events, None)
+        .unwrap();
+    for tz in [Tz::UTC, Tz::Pacific__Kiritimati, Tz::Pacific__Pago_Pago] {
+        let whole = store
+            .occurrences(&local_days(d(2026, 9, 1), d(2027, 1, 1), tz), tz)
+            .unwrap();
+        assert_eq!(whole.iter().filter(|o| o.event_id.contains('_')).count(), 5);
+        for date in d(2026, 9, 28).iter_days().take(60) {
+            let day = local_days(date, date.succ_opt().unwrap(), tz);
+            let expected: Vec<Occurrence> = whole
+                .iter()
+                .filter(|o| {
+                    display_instant(&o.start, tz) < day.end
+                        && display_instant(&o.end, tz) > day.start
+                })
+                .cloned()
+                .collect();
+            assert_eq!(
+                store.occurrences(&day, tz).unwrap(),
+                expected,
+                "{date} {tz}"
+            );
+        }
+    }
+}

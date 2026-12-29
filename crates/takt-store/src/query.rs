@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::TimeDelta;
+use chrono::{DateTime, TimeDelta, Utc};
 use chrono_tz::Tz;
 use rusqlite::params;
-use takt_google::model::EventFields;
+use takt_google::model::{EventDateTime, EventFields};
 use takt_recur::{Range, Source, When};
 
 use crate::convert::{exception_of, master_of, when_of, zone};
@@ -21,6 +21,13 @@ pub(crate) const VISIBLE: &str = "FROM events e JOIN calendars c
      ON c.account_id = e.account_id AND c.calendar_id = e.calendar_id
      WHERE COALESCE(c.local_visible, c.selected) = 1 AND c.hidden = 0";
 
+/// [`VISIBLE`] for rows picked by their start and end. Left to itself SQLite
+/// takes `events_series`, which has no `end_utc`: it then loads every past
+/// event from the table to see that it is over.
+const VISIBLE_IN_RANGE: &str = "FROM events e INDEXED BY events_range JOIN calendars c
+     ON c.account_id = e.account_id AND c.calendar_id = e.calendar_id
+     WHERE COALESCE(c.local_visible, c.selected) = 1 AND c.hidden = 0";
+
 impl Store {
     /// Everything visible in `range`, expanded and filtered exactly in `tz`.
     pub fn occurrences(&self, range: &Range, tz: Tz) -> Result<Vec<Occurrence>, StoreError> {
@@ -34,7 +41,9 @@ impl Store {
         let mut out = Vec::new();
 
         for row in self.rows(
-            &format!("{VISIBLE} AND e.kind = 'single' AND e.start_utc < ?2 AND e.end_utc >= ?1"),
+            &format!(
+                "{VISIBLE_IN_RANGE} AND e.kind = 'single' AND e.start_utc < ?2 AND e.end_utc >= ?1"
+            ),
             lo,
             hi,
         )? {
@@ -72,7 +81,7 @@ impl Store {
         // and those of a series that failed to expand.
         for row in self.rows(
             &format!(
-                "{VISIBLE} AND e.kind = 'exception' AND (e.status IS NULL OR e.status != 'cancelled')
+                "{VISIBLE_IN_RANGE} AND e.kind = 'exception' AND (e.status IS NULL OR e.status != 'cancelled')
                  AND e.start_utc < ?2 AND e.end_utc >= ?1"
             ),
             lo,
@@ -107,8 +116,12 @@ impl Store {
         range: &Range,
         out: &mut Vec<Occurrence>,
     ) -> Result<bool, StoreError> {
-        let exception_rows =
-            self.exceptions_of(&master.account_id, &master.calendar_id, &master.fields.id)?;
+        let exception_rows = self.exceptions_near(
+            &master.account_id,
+            &master.calendar_id,
+            &master.fields,
+            range,
+        )?;
         let exceptions: Vec<_> = exception_rows.iter().filter_map(exception_of).collect();
         let by_id: HashMap<&str, &EventFields> =
             exception_rows.iter().map(|f| (f.id.as_str(), f)).collect();
@@ -178,18 +191,43 @@ impl Store {
         Ok(rows)
     }
 
-    fn exceptions_of(
+    /// The changed and cancelled instances of a series that matter to `range`:
+    /// those that are in it now, and those that were before they were changed.
+    /// A long series has hundreds, and reading their JSON is most of the work.
+    fn exceptions_near(
         &self,
         account_id: &str,
         calendar_id: &str,
-        master_id: &str,
+        master: &EventFields,
+        range: &Range,
     ) -> Result<Vec<EventFields>, StoreError> {
+        let when = |t: &Option<EventDateTime>| t.as_ref().and_then(when_of);
+        let length = when(&master.start)
+            .zip(when(&master.end))
+            .map_or(TimeDelta::zero(), |(start, end)| {
+                (end.as_utc() - start.as_utc()).max(TimeDelta::zero())
+            });
+        // `original_start` begins with its date whether it is timed or not, so
+        // dates a day wider compare with both as text.
+        let day = |t: DateTime<Utc>| t.format("%Y-%m-%d").to_string();
         let mut stmt = self.conn.prepare_cached(
-            "SELECT raw_json FROM events WHERE account_id = ?1 AND calendar_id = ?2 AND recurring_event_id = ?3",
+            "SELECT raw_json FROM events
+             WHERE account_id = ?1 AND calendar_id = ?2 AND recurring_event_id = ?3
+               AND ((start_utc <= ?5 AND end_utc >= ?4)
+                 OR (original_start >= ?6 AND original_start < ?7))",
         )?;
-        let raws = stmt.query_map(params![account_id, calendar_id, master_id], |row| {
-            row.get::<_, String>(0)
-        })?;
+        let raws = stmt.query_map(
+            params![
+                account_id,
+                calendar_id,
+                master.id,
+                range.start.timestamp(),
+                range.end.timestamp(),
+                day(range.start - length - TimeDelta::days(1)),
+                day(range.end + TimeDelta::days(2)),
+            ],
+            |row| row.get::<_, String>(0),
+        )?;
         let mut out = Vec::new();
         for raw in raws {
             out.push(serde_json::from_str(&raw?)?);
