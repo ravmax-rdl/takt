@@ -10,12 +10,13 @@
 //! - A delete of a single event is undone by creating it again from the JSON
 //!   it had. Google gives the new event a new ID, and the guests' replies and
 //!   the old call are not part of it.
+//! - A task put on another day or time is put back on the one it had.
 //! - Deleting one occurrence or a whole series, splitting a series, and
 //!   deleting an invitation someone else organised, give nothing: they cannot be taken back exactly.
 
 use std::collections::VecDeque;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use chrono_tz::Tz;
 use serde_json::{Map, Value};
 use takt_store::When;
@@ -38,6 +39,9 @@ pub struct Sent {
     pub deleted: Option<Value>,
 }
 
+/// The day and the time of day a task is on.
+pub type TaskWhen = (Option<NaiveDate>, Option<NaiveTime>);
+
 /// The write that takes a change back.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -56,6 +60,13 @@ pub enum Step {
     Remove { notify_guests: bool },
     /// Create the event again.
     Recreate { body: Value, notify_guests: bool },
+    /// Put a task back where it was. The entry names its list as the calendar
+    /// and the task as the event.
+    Reschedule {
+        before: TaskWhen,
+        /// Where the change put it: undoing goes ahead only while it is there.
+        after: TaskWhen,
+    },
 }
 
 /// One change that can be taken back.
@@ -271,7 +282,7 @@ pub fn undone_text(entry: &Entry) -> String {
             (true, false) => "Removed the new event. Guests are not emailed.".into(),
             (false, _) => "Removed the new event.".into(),
         },
-        Step::Restore { .. } => "Undone.".into(),
+        Step::Restore { .. } | Step::Reschedule { .. } => "Undone.".into(),
         Step::Recreate { notify_guests, .. } => match (entry.has_guests, notify_guests) {
             (true, true) => "Brought the event back and emailed its guests.".into(),
             (true, false) => "Brought the event back. Guests are not emailed.".into(),

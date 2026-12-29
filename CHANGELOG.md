@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The MIT License, in the repository and in the release archives.
 
+### Changed
+
+- A task dragged onto the hours stays a task, with the date and time it was dropped on and no length, instead of becoming an event. It can be dragged again, dropped above the hours to take the time off, and put back with `Ctrl+Z`. The time is kept by takt only: Google Tasks stores no more than the date. `b` and Plan my day still make events.
+
 ### Fixed
 
 - takt no longer crashes when the insights panel is closed with its X button.

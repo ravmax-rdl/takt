@@ -79,7 +79,7 @@ impl GridState<'_> {
                 moved: true,
                 ..
             }) => Some(*day),
-            _ => None,
+            _ => self.planner.as_ref().and_then(|paint| paint.drop_day),
         }
     }
 }

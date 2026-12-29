@@ -368,6 +368,7 @@ impl MainView {
     fn on_reloaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh_list(window, cx);
         self.settle_drag();
+        self.settle_dropped();
         self.planner_after_reload(window, cx);
         let snapshot = &self.model.read(cx).snapshot;
         // An event that left the grid is no longer selected.

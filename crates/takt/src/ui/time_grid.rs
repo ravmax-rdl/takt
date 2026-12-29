@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::entry::format_time;
-use crate::grid::{DAY_MINUTES, GridDay, TimeGrid, TimedBlock};
+use crate::grid::{DAY_MINUTES, GridDay, TimeGrid, TimedBlock, TimedTask};
 use crate::ui::editing::{Drag, DragMode, EventRef, Preview};
 use crate::ui::event_menu::Slot;
 use crate::ui::glass;
@@ -272,7 +272,7 @@ pub fn render(
                         .child(grid_lines(columns, 1..24, hour_height, &t))
                         .children(grid.days.iter().map(|day| {
                             let minute = now.filter(|(date, _)| *date == day.date).map(|(_, m)| m);
-                            day_column(day, minute, &seen, state, &t)
+                            day_column(day, minute, &seen, state, cx)
                         }))
                         .child(record_area(state.time_area)),
                 ),
@@ -560,8 +560,9 @@ fn day_column(
     now: Option<u32>,
     seen: &Range<u32>,
     state: &GridState,
-    t: &Tokens,
+    cx: &App,
 ) -> AnyElement {
+    let t = &tokens(cx);
     let (this, menu) = (state.this.clone(), state.this.clone());
     let date = day.date;
     let is_selected = |block: &&TimedBlock| state.selected == Some(&block.chip.key);
@@ -580,7 +581,9 @@ fn day_column(
             .right(inset)
     };
     let in_view = |block: &&TimedBlock| block.top < seen.end && block.bottom > seen.start;
-    let levels = day.blocks.iter().map(|b| b.slot.level + 1).max();
+    let blocks = day.blocks.iter().map(|b| b.slot.level);
+    let levels = blocks.chain(day.tasks.iter().map(|task| task.slot.level));
+    let levels = levels.max().map_or(0, |level| level + 1);
     div()
         .relative()
         .flex_1()
@@ -634,7 +637,7 @@ fn day_column(
                     ),
             )
         })
-        .children((0..levels.unwrap_or(0)).map(|level| {
+        .children((0..levels).map(|level| {
             let blocks: Vec<&TimedBlock> = day
                 .blocks
                 .iter()
@@ -650,6 +653,14 @@ fn day_column(
                     blocks
                         .into_iter()
                         .map(|block| block_element(block, date, state, t)),
+                )
+                // After the events, whose glow is noted by their order.
+                .children(
+                    day.tasks
+                        .iter()
+                        .filter(|task| task.slot.level == level)
+                        .filter(|task| task.top < seen.end && task.bottom > seen.start)
+                        .map(|task| task_element(task, date, state, cx)),
                 )
         }))
         .children(day.blocks.iter().filter(is_selected).map(|block| {
@@ -698,6 +709,23 @@ fn named_hours(_: NaiveDate, _: f32) -> Option<AnyElement> {
 fn block_glow(block: &TimedBlock) -> Option<u32> {
     let filled = !(block.chip.declined || block.chip.unanswered);
     filled.then_some(block.chip.color)
+}
+
+/// A task on the hours. It has no end to drag, and is no taller than a task
+/// above them however far the hours are zoomed in.
+fn task_element(task: &TimedTask, day: NaiveDate, state: &GridState, cx: &App) -> AnyElement {
+    let columns = task.slot.columns.max(1) as f32;
+    let height = y_of(task.bottom - task.top, state.hour).clamp(MIN_BLOCK, BAR_HEIGHT - 2.);
+    div()
+        .absolute()
+        .top(px(y_of(task.top, state.hour)))
+        .h(px(height))
+        .left(relative(task.slot.column as f32 / columns))
+        .w(relative(task.slot.span as f32 / columns))
+        .pl(px(1.))
+        .pr(px(3.))
+        .child(task_chips::timed(task, day, height, state, cx))
+        .into_any_element()
 }
 
 fn block_element(block: &TimedBlock, day: NaiveDate, state: &GridState, t: &Tokens) -> AnyElement {

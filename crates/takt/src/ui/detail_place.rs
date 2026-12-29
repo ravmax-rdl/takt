@@ -64,9 +64,13 @@ impl MainView {
                 let hour = look::hour_height(cx);
                 let y = |minutes: u32| px(minutes as f32 / 60. * hour);
                 let block = grid.days.iter().enumerate().find_map(|(column, day)| {
-                    let block = day.blocks.iter().find(|block| block.chip.key == *key)?;
+                    let block = day.blocks.iter().find(|block| block.chip.key == *key);
+                    let task = day.tasks.iter().find(|task| task.chip.task.key() == *key);
+                    let (from, to) = block
+                        .map(|block| (block.top, block.bottom))
+                        .or(task.map(|task| (task.top, task.bottom)))?;
                     let area = self.time_area.get()?;
-                    let (top, height) = (area.top() + y(block.top), y(block.bottom - block.top));
+                    let (top, height) = (area.top() + y(from), y(to - from));
                     Some(cells(area, columns, (column, 1), top, height))
                 });
                 if let Some(block) = block {

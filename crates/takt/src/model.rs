@@ -130,6 +130,7 @@ pub fn load_snapshot(db: &Path, query: &Query) -> Result<Snapshot, StoreError> {
             from,
             to,
             use_24h,
+            tasks: &snapshot.tasks,
         };
         if query.view == ViewKind::Month {
             snapshot.month = build_month_grid(&input);

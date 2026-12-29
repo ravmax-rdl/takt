@@ -105,12 +105,14 @@ impl MainView {
         };
         self.detail_at = self.drawn_at(&key, cx);
         self.detail_key = Some(key);
+        let model = self.model.read(cx);
+        let time = chip.time.map_or_else(
+            || "all day".to_owned(),
+            |time| crate::entry::format_time(time, model.snapshot.use_24h),
+        );
         self.detail = Some(DetailContent::Task {
             title: chip.title.clone(),
-            when: format!(
-                "{}, all day",
-                crate::agenda::short_date(day, self.model.read(cx).today())
-            ),
+            when: format!("{}, {time}", crate::agenda::short_date(day, model.today())),
             list: chip.list_title.clone(),
             completed: chip.done,
         });

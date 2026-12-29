@@ -610,7 +610,12 @@ impl MainView {
                         .truncate()
                         .caption()
                         .text_color(t.text_tertiary)
-                        .child(task.list_title.clone()),
+                        .child(match task.time {
+                            Some(time) => {
+                                crate::entry::format_time(time, self.up_next.data.use_24h)
+                            }
+                            None => task.list_title.clone(),
+                        }),
                 )
                 .into_any_element(),
         }

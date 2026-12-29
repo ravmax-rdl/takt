@@ -12,7 +12,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use serde_json::{Value, json};
 use takt_store::{AccountRow, TaskItem, TaskListRow, TaskRow};
 
@@ -103,6 +103,8 @@ pub struct PanelTask {
     pub title: String,
     pub notes: String,
     pub due: Option<NaiveDate>,
+    /// The time of that day it was put on, if it was.
+    pub time: Option<NaiveTime>,
     /// "Today", "Tomorrow" or a short date.
     pub due_label: Option<String>,
     pub done: bool,
@@ -146,6 +148,7 @@ fn panel_task(row: &TaskRow, depth: usize, moves: Moves, today: NaiveDate) -> Pa
         title: row.title.clone(),
         notes: row.notes.clone(),
         due: row.due_date,
+        time: row.time,
         due_label: row.due_date.map(|d| due_label(d, today)),
         done: row.completed,
         overdue: !row.completed && row.due_date.is_some_and(|d| d < today),
@@ -339,12 +342,14 @@ pub struct TaskChip {
     pub task: TaskRef,
     pub title: String,
     pub list_title: String,
+    /// When it has a time of day it is drawn on the hours, not above them.
+    pub time: Option<NaiveTime>,
     pub done: bool,
     pub overdue: bool,
 }
 
-/// Dated tasks of `from..to` by day, each day's open tasks first, then by
-/// title.
+/// Dated tasks of `from..to` by day, each day's open tasks first, then those
+/// without a time, by time and by title.
 pub fn chips_by_day(
     tasks: &[TaskItem],
     today: NaiveDate,
@@ -369,12 +374,20 @@ pub fn chips_by_day(
                 crate::plan::strip_estimate(&t.title)
             },
             list_title: t.list_title.clone(),
+            time: t.time,
             done: t.completed,
             overdue: !t.completed && t.due_date < today,
         });
     }
     for chips in days.values_mut() {
-        chips.sort_by_cached_key(|c| (c.done, c.title.to_lowercase(), c.task.task_id.clone()));
+        chips.sort_by_cached_key(|c| {
+            (
+                c.done,
+                c.time,
+                c.title.to_lowercase(),
+                c.task.task_id.clone(),
+            )
+        });
     }
     days
 }
@@ -398,6 +411,7 @@ mod tests {
             notes: String::new(),
             completed: false,
             due_date: None,
+            time: None,
             parent: parent.map(str::to_owned),
             position: position.into(),
             completed_at: None,
@@ -636,6 +650,7 @@ mod tests {
             task_id: id.into(),
             title: title.into(),
             due_date: d(day),
+            time: None,
             completed,
         }
     }
@@ -657,6 +672,18 @@ mod tests {
         assert!(on_20[0].overdue && on_20[0].title == "late");
         assert!(!on_20[1].overdue, "a completed task is never overdue");
         assert_eq!(on_20[1].title, "(No title)");
+    }
+
+    #[test]
+    fn grid_chips_without_a_time_come_before_those_with_one() {
+        let at = |id: &str, hour| TaskItem {
+            time: NaiveTime::from_hms_opt(hour, 0, 0),
+            ..item(id, id, 24, false)
+        };
+        let tasks = [at("a", 15), at("b", 9), item("c", "c", 24, false)];
+        let days = chips_by_day(&tasks, d(23), d(19), d(26));
+        let order: Vec<_> = days[&d(24)].iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(order, ["c", "b", "a"]);
     }
 
     #[test]

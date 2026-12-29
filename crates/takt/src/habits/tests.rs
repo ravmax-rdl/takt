@@ -50,6 +50,7 @@ fn task(title: &str, list: &str) -> TaskRow {
         notes: String::new(),
         completed: false,
         due_date: None,
+        time: None,
         parent: None,
         position: "1".into(),
         completed_at: None,

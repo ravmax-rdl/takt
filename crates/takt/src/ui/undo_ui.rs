@@ -212,6 +212,7 @@ impl MainView {
                 let op = WriteOp::Create { body };
                 self.send_undo(entry, op, notify_guests);
             }
+            Step::Reschedule { before, after } => self.unschedule(entry, before, after, window, cx),
             Step::Remove { notify_guests } => {
                 // A delete is not guarded by Google: look for changes here.
                 let db = self.model.read(cx).db().to_path_buf();
@@ -242,6 +243,14 @@ impl MainView {
                 .detach();
             }
         }
+    }
+
+    /// Adds a change that was made without [`MainView::plan_undo`], and
+    /// offers to undo it.
+    pub(super) fn made(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
+        let label = entry.label.clone();
+        self.undo.stack.push(entry);
+        self.show_undo_notice(label, window, cx);
     }
 
     fn send_undo(&mut self, entry: Entry, op: WriteOp, notify_guests: bool) {
@@ -276,11 +285,17 @@ impl MainView {
                 window,
                 cx,
             ),
-            Err(WriteError::Gone) => self.notice(
-                "Could not undo: the event no longer exists in Google.",
-                window,
-                cx,
-            ),
+            Err(WriteError::Gone) => {
+                let what = match entry.step {
+                    Step::Reschedule { .. } => "task",
+                    _ => "event",
+                };
+                self.notice(
+                    format!("Could not undo: the {what} no longer exists in Google."),
+                    window,
+                    cx,
+                )
+            }
             Err(error) => self.notice(format!("Could not undo: {error}."), window, cx),
         }
     }

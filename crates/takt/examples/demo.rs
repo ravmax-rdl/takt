@@ -559,6 +559,15 @@ fn seed_tasks(db: &std::path::Path) {
         .unwrap();
 }
 
+/// Puts one of today's tasks on a time of day.
+fn seed_task_time(db: &std::path::Path) {
+    let at = Utc::now().date_naive().and_hms_opt(17, 30, 0);
+    Store::open(db)
+        .unwrap()
+        .set_task_time("home", "groceries", "coffee", at)
+        .unwrap();
+}
+
 /// Busy hours around now, in the zone the window shows, so a plan has
 /// something to flow around whatever the day is.
 fn seed_planner(db: &std::path::Path) {
@@ -729,6 +738,18 @@ fn apply_task(
                 raw["completed"] = Utc::now().to_rfc3339().into();
             }
             Ok((put_task(store, request, raw)?, done(task_id)))
+        }
+        TaskOp::Schedule { task_id, due, time } => {
+            let mut raw = existing(store, task_id)?;
+            merge_patch(&mut raw, &takt_sync::due_patch(*due));
+            let mut changes = put_task(store, request, raw)?;
+            let at = due.zip(*time).map(|(date, time)| date.and_time(time));
+            changes.merge(
+                store
+                    .set_task_time(&request.account_id, &request.list_id, task_id, at)
+                    .map_err(|e| e.to_string())?,
+            );
+            Ok((changes, done(task_id)))
         }
         TaskOp::Move {
             task_id,
@@ -990,6 +1011,7 @@ fn main() {
     seed_history(&db);
     seed_calls(&db, has("underway"));
     seed_tasks(&db);
+    seed_task_time(&db);
     // `away` pretends takt was closed for 20 minutes with the timer running.
     let closed_for = has("away").then(|| TimeDelta::minutes(20));
     takt::time_demo::seed(&db, Utc::now(), closed_for);

@@ -1,6 +1,6 @@
 //! What the tasks panel reads, and what a task write stores.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use takt_google::model::{Item, TaskFields};
@@ -26,6 +26,8 @@ pub struct TaskRow {
     pub notes: String,
     pub completed: bool,
     pub due_date: Option<NaiveDate>,
+    /// See [`crate::TaskItem::time`].
+    pub time: Option<NaiveTime>,
     /// The parent task's ID for a subtask.
     pub parent: Option<String>,
     /// Google's sort key: digits, compared as text, shorter first.
@@ -52,8 +54,12 @@ impl Store {
     /// Every visible task of every list, in no particular order.
     pub fn tasks_all(&self) -> Result<Vec<TaskRow>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT account_id, list_id, task_id, title, status, due_date, parent, position, completed, raw_json
-             FROM tasks WHERE hidden = 0",
+            "SELECT t.account_id, t.list_id, t.task_id, t.title, t.status, t.due_date, t.parent, t.position,
+                    t.completed, t.raw_json, h.time
+             FROM tasks t
+             LEFT JOIN task_times h ON h.account_id = t.account_id AND h.list_id = t.list_id
+                 AND h.task_id = t.task_id AND h.date = t.due_date
+             WHERE t.hidden = 0",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -67,12 +73,24 @@ impl Store {
                 row.get::<_, Option<String>>(7)?,
                 row.get::<_, Option<String>>(8)?,
                 row.get::<_, String>(9)?,
+                row.get::<_, Option<String>>(10)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (account_id, list_id, task_id, title, status, due, parent, position, done, raw) =
-                row?;
+            let (
+                account_id,
+                list_id,
+                task_id,
+                title,
+                status,
+                due,
+                parent,
+                position,
+                done,
+                raw,
+                time,
+            ) = row?;
             let raw: Value = serde_json::from_str(&raw)
                 .map_err(|e| StoreError::Corrupt(format!("task {task_id}: {e}")))?;
             out.push(TaskRow {
@@ -87,6 +105,7 @@ impl Store {
                     .to_owned(),
                 completed: status.as_deref() == Some("completed"),
                 due_date: due.and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()),
+                time: time.as_deref().and_then(crate::tasks::time_of),
                 parent,
                 position: position.unwrap_or_default(),
                 completed_at: done

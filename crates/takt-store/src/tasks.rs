@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Utc};
 use rusqlite::{OptionalExtension, params};
 use takt_google::model::{Item, TaskFields, TaskListFields};
 
@@ -148,10 +148,12 @@ impl Store {
 
     pub fn tasks_due(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<TaskItem>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT t.account_id, t.list_id, l.title, t.task_id, t.title, t.due_date, t.status
+            "SELECT t.account_id, t.list_id, l.title, t.task_id, t.title, t.due_date, t.status, h.time
              FROM tasks t JOIN task_lists l ON l.account_id = t.account_id AND l.list_id = t.list_id
+             LEFT JOIN task_times h ON h.account_id = t.account_id AND h.list_id = t.list_id
+                 AND h.task_id = t.task_id AND h.date = t.due_date
              WHERE t.hidden = 0 AND t.due_date >= ?1 AND t.due_date < ?2
-             ORDER BY t.due_date, t.title COLLATE NOCASE, t.account_id, t.list_id, t.task_id",
+             ORDER BY t.due_date, h.time, t.title COLLATE NOCASE, t.account_id, t.list_id, t.task_id",
         )?;
         let rows = stmt.query_map(
             params![
@@ -167,12 +169,13 @@ impl Store {
                     row.get::<_, String>(4)?,
                     row.get::<_, String>(5)?,
                     row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             },
         )?;
         let mut out = Vec::new();
         for row in rows {
-            let (account_id, list_id, list_title, task_id, title, due, status) = row?;
+            let (account_id, list_id, list_title, task_id, title, due, status, time) = row?;
             let due_date = NaiveDate::parse_from_str(&due, "%Y-%m-%d")
                 .map_err(|e| StoreError::Corrupt(format!("due date {due}: {e}")))?;
             out.push(TaskItem {
@@ -182,11 +185,56 @@ impl Store {
                 task_id,
                 title,
                 due_date,
+                time: time.as_deref().and_then(time_of),
                 completed: status.as_deref() == Some("completed"),
             });
         }
         Ok(out)
     }
+
+    /// Puts a task at a time of day, or with `None` takes its time away. The
+    /// time holds only while the task's date is the one in `at`: a date that
+    /// is changed anywhere leaves the task without one.
+    pub fn set_task_time(
+        &mut self,
+        account_id: &str,
+        list_id: &str,
+        task_id: &str,
+        at: Option<NaiveDateTime>,
+    ) -> Result<ChangeSet, StoreError> {
+        match at {
+            Some(at) => self.conn.execute(
+                "INSERT INTO task_times (account_id, list_id, task_id, date, time)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (account_id, list_id, task_id) DO UPDATE SET
+                     date = excluded.date, time = excluded.time",
+                params![
+                    account_id,
+                    list_id,
+                    task_id,
+                    at.date().format("%Y-%m-%d").to_string(),
+                    at.time().format(TIME_FORMAT).to_string(),
+                ],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM task_times WHERE account_id = ?1 AND list_id = ?2 AND task_id = ?3",
+                params![account_id, list_id, task_id],
+            )?,
+        };
+        let mut changes = ChangeSet::default();
+        changes.task_lists.insert(list_id.to_owned());
+        if let Some(at) = at {
+            changes.touch_task_list(list_id, Some(day_span(at.date())));
+        }
+        Ok(changes)
+    }
+}
+
+const TIME_FORMAT: &str = "%H:%M";
+
+/// A stored time of day. One that cannot be read is as good as none.
+pub(crate) fn time_of(text: &str) -> Option<NaiveTime> {
+    NaiveTime::parse_from_str(text, TIME_FORMAT).ok()
 }
 
 /// A task's date as a span, a day wider each side for display zones.

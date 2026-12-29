@@ -1,6 +1,8 @@
 //! Turns store rows into what the day, week and month views draw. Pure: no
 //! GPUI types.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, TimeZone as _, Timelike as _, Utc};
 use chrono_tz::Tz;
 use takt_store::{Occurrence, When, display_instant};
@@ -9,6 +11,7 @@ use crate::agenda::{
     RowKey, Styling, day_span, event_key, format_time, label_for, short_date, title_of,
 };
 use crate::layout::{BarSpan, Slot, Span, pack_lanes, stack};
+use crate::tasks::TaskChip;
 use crate::view::zone_label;
 
 pub const DAY_MINUTES: u32 = 24 * 60;
@@ -24,6 +27,8 @@ pub struct GridInput<'a> {
     /// Exclusive.
     pub to: NaiveDate,
     pub use_24h: bool,
+    /// Dated tasks by day. Those with a time go on the hours.
+    pub tasks: &'a BTreeMap<NaiveDate, Vec<TaskChip>>,
 }
 
 /// What every drawn event carries, whatever its shape.
@@ -63,6 +68,17 @@ pub struct TimedBlock {
     pub clear: u32,
 }
 
+/// A task put on a time of day. It has no length; it takes the room of the
+/// shortest event, so its title can be read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimedTask {
+    pub chip: TaskChip,
+    /// Minutes from local midnight, drawn extent.
+    pub top: u32,
+    pub bottom: u32,
+    pub slot: Slot,
+}
+
 /// An event drawn across the day columns `first..first + len` of a row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bar {
@@ -83,6 +99,7 @@ pub struct Bar {
 pub struct GridDay {
     pub date: NaiveDate,
     pub blocks: Vec<TimedBlock>,
+    pub tasks: Vec<TimedTask>,
 }
 
 /// A second zone's hour labels beside the main ones.
@@ -368,14 +385,39 @@ pub fn build_time_grid(input: &GridInput, secondary: Option<Tz>) -> TimeGrid {
                     (p, top, bottom)
                 })
                 .collect();
+            let timed: Vec<(&TaskChip, u32)> = input
+                .tasks
+                .get(&date)
+                .into_iter()
+                .flatten()
+                .filter_map(|task| {
+                    let top = minutes(task.time?).min(DAY_MINUTES - MIN_BLOCK_MINUTES);
+                    Some((task, top))
+                })
+                .collect();
+            // Tasks share the room with the events: first those, then these.
             let spans: Vec<Span> = pieces
                 .iter()
                 .map(|(_, top, bottom)| Span {
                     start: *top,
                     end: *bottom,
                 })
+                .chain(timed.iter().map(|(_, top)| Span {
+                    start: *top,
+                    end: top + MIN_BLOCK_MINUTES,
+                }))
                 .collect();
             let slots = stack(&spans);
+            let tasks = timed
+                .iter()
+                .zip(&slots[pieces.len()..])
+                .map(|((task, top), slot)| TimedTask {
+                    chip: (*task).clone(),
+                    top: *top,
+                    bottom: top + MIN_BLOCK_MINUTES,
+                    slot: *slot,
+                })
+                .collect();
             let blocks = pieces
                 .into_iter()
                 .zip(&slots)
@@ -397,7 +439,11 @@ pub fn build_time_grid(input: &GridInput, secondary: Option<Tz>) -> TimeGrid {
                     }
                 })
                 .collect();
-            GridDay { date, blocks }
+            GridDay {
+                date,
+                blocks,
+                tasks,
+            }
         })
         .collect();
 
@@ -478,6 +524,7 @@ mod tests {
         from: NaiveDate,
         to: NaiveDate,
         use_24h: bool,
+        tasks: BTreeMap<NaiveDate, Vec<TaskChip>>,
     }
 
     impl Fixture {
@@ -508,6 +555,7 @@ mod tests {
                 from: d(19),
                 to: d(26),
                 use_24h: true,
+                tasks: BTreeMap::new(),
             }
         }
 
@@ -521,6 +569,7 @@ mod tests {
                 from: self.from,
                 to: self.to,
                 use_24h: self.use_24h,
+                tasks: &self.tasks,
             })
         }
 
@@ -535,6 +584,52 @@ mod tests {
 
     fn block_titles(day: &GridDay) -> Vec<&str> {
         day.blocks.iter().map(|b| b.chip.title.as_str()).collect()
+    }
+
+    #[test]
+    fn tasks_with_a_time_share_the_hours_with_the_events() {
+        let task = |id: &str, time: Option<(u32, u32)>| TaskChip {
+            task: crate::tasks::TaskRef {
+                account_id: "a".into(),
+                list_id: "L".into(),
+                task_id: id.into(),
+            },
+            title: id.into(),
+            list_title: "Home".into(),
+            time: time.and_then(|(hour, minute)| NaiveTime::from_hms_opt(hour, minute, 0)),
+            done: false,
+            overdue: false,
+        };
+        let mut f = Fixture::week(vec![occ(
+            "standup",
+            at("2026-10-20T09:00:00Z"),
+            at("2026-10-20T09:30:00Z"),
+        )]);
+        f.tasks.insert(
+            d(20),
+            vec![
+                task("any time", None),
+                task("same", Some((9, 0))),
+                task("last", Some((23, 45))),
+            ],
+        );
+        let grid = f.time_grid();
+        let day = &grid.days[1];
+        let placed: Vec<_> = day
+            .tasks
+            .iter()
+            .map(|t| (t.chip.title.as_str(), t.top, t.bottom))
+            .collect();
+        // The one without a time is not on the hours, and none leaves the day.
+        assert_eq!(
+            placed,
+            [("same", 540, 560), ("last", DAY_MINUTES - 20, DAY_MINUTES)]
+        );
+        // Neither covers the other.
+        let (event, same) = (day.blocks[0].slot, day.tasks[0].slot);
+        assert_eq!((event.columns, same.columns), (2, 2));
+        assert_ne!(event.column, same.column);
+        assert_eq!(day.tasks[1].slot.columns, 1);
     }
 
     #[test]
