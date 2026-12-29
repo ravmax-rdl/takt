@@ -357,6 +357,7 @@ This opens the main window over made-up events in a temporary cache, with no sig
 | `insights` | opens where the time goes, over half a year of made-up weeks |
 | `underway` | starts with a call that began twenty minutes ago; without it, "Team sync", which has a Zoom link, starts four minutes after the demo opens |
 | `away` | asks about time tracked while takt was closed |
+| `idle` | asks about time away after 1 minute without input, not 10 |
 | `first-run` | shows the setup screen |
 
 Changes are applied to the temporary cache, so the editor, drags and deletes can be tried. Repeating events answer all three scopes of the prompt; the demo does not reset occurrences changed on their own when a series changes, as Google does.

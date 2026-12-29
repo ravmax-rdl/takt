@@ -28,6 +28,9 @@
 //! timer running, which it asks about. The demo has a week of tracked time,
 //! a timer that runs, and `s`, `y` and Shift+T to try it with.
 //!
+//! Add `idle` to be asked about time away after 1 minute without input, not
+//! 10: leave the mouse and the keyboard alone, then move the mouse.
+//!
 //! Add `first-run` to see the setup screen shown before Google access is set up.
 //!
 //! Add `light` or `dark` to override the system's appearance.
@@ -43,7 +46,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use takt::appearance::Mode;
-use takt::config::{ReminderSettings, ViewSettings};
+use takt::config::{ReminderSettings, TimeSettings, ViewSettings};
 use takt::draft::{merge_patch, occurrence_raw};
 use takt::series::when_of;
 use takt::ui::MainView;
@@ -974,6 +977,7 @@ fn main() {
     let open_tasks = has("tasks");
     let open_insights = has("insights");
     let notify = has("notify");
+    let idle = has("idle");
     let first_run = has("first-run");
     let mode = match (has("light"), has("dark")) {
         (true, _) => Some(Mode::Light),
@@ -1002,6 +1006,12 @@ fn main() {
             takt::ui::look::update(cx, |look| look.mode = mode);
         }
         takt::keys::bind(cx);
+        if idle {
+            cx.set_global(TimeSettings {
+                idle_minutes: 1,
+                ..TimeSettings::default()
+            });
+        }
         let options = WindowOptions {
             titlebar: Some(TitleBar::title_bar_options()),
             window_bounds: Some(WindowBounds::Windowed(Bounds {
