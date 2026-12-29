@@ -933,3 +933,57 @@ fn a_late_answer_does_not_close_the_form_of_another_task(cx: &mut TestAppContext
     rig.accept(&request, json!({"id": "later", "title": "Call Sam back", "status": "needsAction", "position": position(3)}), cx);
     assert!(rig.editing(cx), "the form of the other task stays");
 }
+
+/// The panel is drawn from its last frame until something in it changes. The
+/// other tests refresh the whole window, which would hide a missed change.
+#[gpui_kit::test]
+fn the_panel_shows_a_change_without_a_refresh_of_the_window(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, cx);
+    rig.open_panel(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(rig.window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    };
+    draw(cx);
+    assert!(rig.exists("task-row-L1-plan", cx));
+    assert!(!rig.exists("task-row-L1-milk", cx));
+
+    // A task that sync brought.
+    let changes = takt_store::Store::open(&rig.db)
+        .unwrap()
+        .apply_task(
+            "acc",
+            "L1",
+            &task(
+                json!({"id": "milk", "title": "Buy milk", "status": "needsAction",
+                "position": position(9)}),
+            ),
+        )
+        .unwrap();
+    let model = cx.read(|cx| rig.view.read(cx).model().clone());
+    model.update(cx, |model, cx| {
+        let account_id = "acc".into();
+        model.handle_sync_event(
+            SyncEvent::Changed {
+                account_id,
+                changes,
+            },
+            cx,
+        )
+    });
+    draw(cx);
+    assert!(rig.exists("task-row-L1-milk", cx));
+
+    // Something done in the panel itself.
+    let panel = rig.panel(cx);
+    cx.update_window(rig.window, |_, window, cx| {
+        panel.update(cx, |panel, cx| {
+            panel.start_edit(tref("L1", "milk"), window, cx)
+        })
+    })
+    .unwrap();
+    draw(cx);
+    assert!(rig.exists("task-edit-form", cx));
+    assert!(!rig.exists("task-row-L1-milk", cx));
+}
