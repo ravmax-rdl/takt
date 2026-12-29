@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The MIT License, in the repository and in the release archives.
 
+### Performance
+
+- Views, the title bar, reminders and the insights read a calendar with years of history faster, a week about 8 times in a cache of 29,000 events: every read went through all past events and every changed occurrence of a series.
+
 ## [0.1.0] - 2026-12-24
 
 The first release.
