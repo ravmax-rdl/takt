@@ -33,18 +33,19 @@ fn chip_name(prefix: &str, chip: &TaskChip, day: NaiveDate) -> ElementId {
 /// One task: a checkbox and the title. Overdue ones are in the warning
 /// colour, completed ones struck through. Clicking the title opens its
 /// details. On the hours it is `height` tall, and has an edge and a ground of
-/// its own.
+/// its own. A `tight` one has room for its title only.
 fn chip(
     chip: &TaskChip,
     day: NaiveDate,
     height: Option<f32>,
+    tight: bool,
     state: &GridState,
     cx: &App,
 ) -> AnyElement {
     let t = tokens(cx);
     let title = match chip.time {
-        Some(time) => format!("{}, {}", chip.title, format_time(time, state.use_24h)),
-        None => chip.title.clone(),
+        Some(time) if !tight => format!("{}, {}", chip.title, format_time(time, state.use_24h)),
+        _ => chip.title.clone(),
     };
     let (complete, open, carry) = (state.this.clone(), state.this.clone(), state.this.clone());
     let (task, open_task, carried) = (chip.task.clone(), chip.clone(), chip.task.clone());
@@ -52,7 +53,7 @@ fn chip(
     h_flex()
         .id(chip_name("task", chip, day))
         .w_full()
-        .px(px(5.))
+        .px(px(if tight { 3. } else { 5. }))
         .gap(px(6.))
         .items_center()
         .rounded(px(RADIUS_SM))
@@ -88,23 +89,29 @@ fn chip(
                 view.open_task_chip(&open_task, day, window, cx)
             });
         })
-        .child(
-            task_check(chip_name("task-check", chip, day), done, chip.overdue, cx)
-                .size(px(height.map_or(14., |height| (height - 4.).min(14.))))
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    let task = task.clone();
-                    let _ = complete.update(cx, |view: &mut MainView, cx| {
-                        view.complete_task(task, !done, cx)
-                    });
-                })
-                .test_support(),
-        )
+        .when(!tight, |d| {
+            d.child(
+                task_check(chip_name("task-check", chip, day), done, chip.overdue, cx)
+                    .size(px(height.map_or(14., |height| (height - 4.).min(14.))))
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        let task = task.clone();
+                        let _ = complete.update(cx, |view: &mut MainView, cx| {
+                            view.complete_task(task, !done, cx)
+                        });
+                    })
+                    .test_support(),
+            )
+        })
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
+                // An ellipsis would take the room of two letters.
+                .map(|d| match tight {
+                    true => d.overflow_hidden().whitespace_nowrap(),
+                    false => d.truncate(),
+                })
                 .when(chip.done, |d| d.line_through().text_color(t.text_tertiary))
                 .when(chip.overdue, |d| d.text_color(t.danger))
                 .child(title),
@@ -121,7 +128,9 @@ pub fn timed(
     state: &GridState,
     cx: &App,
 ) -> AnyElement {
-    chip(&task.chip, day, Some(height), state, cx)
+    // Beside an event in a narrow day the checkbox would be all there is.
+    let tight = state.narrow_days && task.slot.span < task.slot.columns;
+    chip(&task.chip, day, Some(height), tight, state, cx)
 }
 
 /// The tasks of `day` that go above the hours.
@@ -176,7 +185,7 @@ pub fn strip(
                         chips
                             .iter()
                             .take(if more > 0 { STRIP_CAP } else { chips.len() })
-                            .map(|c| chip(c, date, None, state, cx)),
+                            .map(|c| chip(c, date, None, false, state, cx)),
                     )
                     .when(more > 0, |column| {
                         column.child(
@@ -224,7 +233,7 @@ pub fn month_lane(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(chip(first, date, None, state, cx)),
+                    .child(chip(first, date, None, false, state, cx)),
             )
             .when(more > 0, |row| {
                 row.child(

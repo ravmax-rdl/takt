@@ -247,8 +247,12 @@ impl MainView {
             }),
             // The tasks are drawn from their last frame; see `Pane`.
             cx.observe_self(|this, cx| this.tasks.update(cx, |_, cx| cx.notify())),
-            cx.observe(&model, |this, _, cx| {
-                this.tasks.update(cx, |_, cx| cx.notify())
+            cx.observe(&model, |this, model, cx| {
+                let use_24h = model.read(cx).snapshot.use_24h;
+                this.tasks.update(cx, |panel, cx| {
+                    panel.use_24h = use_24h;
+                    cx.notify()
+                })
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();

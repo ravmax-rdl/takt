@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - takt no longer crashes when the insights panel is closed with its X button.
+- The task panel writes times on the 12-hour clock when Google Calendar is set to it.
 
 ## [0.1.0] - 2026-12-24
 

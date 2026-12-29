@@ -256,6 +256,42 @@ impl Rig {
 }
 
 #[gpui_kit::test]
+fn a_task_beside_an_event_gives_its_checkbox_up_for_its_title(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[lunch(clock::now().date_naive())], cx);
+    rig.seed_tasks(vec![task("t1", "Tax return", None)], cx);
+    // The panel leaves the days of the week little room. Lunch is at 12.
+    rig.press("g", cx);
+    let check = format!("task-check-acc-L-t1-{}", rig.today);
+    for (hour, shown) in [(14, true), (12, false)] {
+        let due = Some(rig.today);
+        rig.accept_schedule((1, due, time(hour, 0)), cx);
+        let model = cx.read(|cx| rig.view.read(cx).model().clone());
+        model.update(cx, |model, cx| model.reload(cx));
+        cx.run_until_parked();
+        rig.frame(cx);
+        assert_eq!(rig.on_the_hours(cx), Some((rig.today, hour * 60)));
+        assert!(rig.found(chip(rig.today), cx));
+        assert_eq!(rig.found(check.clone(), cx), shown, "at {hour}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_panel_writes_times_on_the_clock_google_is_set_to(cx: &mut TestAppContext) {
+    let rig = Rig::open(ViewKind::Week, &[], cx);
+    let panel = cx.read(|cx| rig.view.read(cx).tasks_panel().clone());
+    assert!(cx.read(|cx| panel.read(cx).use_24h));
+    let setting = json!({"id": "format24HourTime", "value": "false"});
+    takt_store::Store::open(&rig.db)
+        .unwrap()
+        .put_settings("acc", &[Item::from_value(setting).unwrap()])
+        .unwrap();
+    let model = cx.read(|cx| rig.view.read(cx).model().clone());
+    model.update(cx, |model, cx| model.reload(cx));
+    cx.run_until_parked();
+    assert!(!cx.read(|cx| panel.read(cx).use_24h));
+}
+
+#[gpui_kit::test]
 fn a_task_dropped_on_the_hours_stays_a_task_and_takes_the_time(cx: &mut TestAppContext) {
     let rig = Rig::open(ViewKind::Week, &[], cx);
     rig.seed_tasks(vec![task("t1", "Tax return ~45m", None)], cx);
