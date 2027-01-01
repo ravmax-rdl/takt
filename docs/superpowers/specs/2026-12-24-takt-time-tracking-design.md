@@ -1,7 +1,7 @@
 # takt time tracking: a timer beside the plan, and events from what was tracked
 
 Date: 2026-12-24
-Status: implemented on `feat/time-tracking`, from `feat/interface`.
+Status: implemented, released in 0.1.0.
 
 ## What it does
 

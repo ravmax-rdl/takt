@@ -1,7 +1,7 @@
 # takt insights: where the time goes
 
 Date: 2026-12-24
-Status: implemented on `feat/insights`, from `feat/interface`.
+Status: implemented, released in 0.1.0.
 
 ## What it does
 

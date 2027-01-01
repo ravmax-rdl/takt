@@ -1,5 +1,7 @@
 # takt Recurrence Editing Implementation Plan
 
+> Archived: the work shipped in 0.1.0. The steps below were never ticked. The spec's done criteria 3 and 4 (real calendar) are still unchecked.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Let takt set a repeat rule and apply an edit, delete, drag or reply to "this event", "this and following events" or "all events" of a series, with the results the Google Calendar web UI produces.

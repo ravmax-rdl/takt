@@ -1,5 +1,7 @@
 # takt Foundation Implementation Plan
 
+> Archived: the work shipped in 0.1.0. The steps below were never ticked. The hand checks against real Google accounts are not recorded as done.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build takt's read-only foundation: multi-account Google sign-in, Calendar and Tasks clients, a SQLite cache with local recurrence expansion, a polling sync engine, and a GPUI agenda window.

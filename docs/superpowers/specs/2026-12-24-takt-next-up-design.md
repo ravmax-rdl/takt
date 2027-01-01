@@ -1,7 +1,7 @@
 # takt next up: design
 
 Date: 2026-12-24
-Status: implemented on `feat/next-up`
+Status: implemented, released in 0.1.0
 Scope: what is on now and next, joining its video call, and undo. Builds on `2026-12-23-takt-interface-design.md` (panes, theme) and `2026-12-23-takt-reminders-design.md` (tray, notifications).
 
 ## What it does

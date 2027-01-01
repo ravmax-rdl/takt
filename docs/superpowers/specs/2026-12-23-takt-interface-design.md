@@ -1,7 +1,7 @@
 # takt interface: Linear-style components, themes, frosted glass
 
 Date: 2026-12-23
-Status: implemented on `feat/linear-ui`, from `main` at `cc7e2ba`. Approved in conversation (option 1 of three, plus themes and fonts); glass for floating cards was asked for afterwards.
+Status: implemented, released in 0.1.0. Approved in conversation (option 1 of three, plus themes and fonts); glass for floating cards was asked for afterwards.
 
 ## Why
 
@@ -146,7 +146,7 @@ Themes and settings file, frosted window, top bar, components, grid, details, se
 
 ## Second pass, 24 December
 
-Status: implemented on `feat/interface`. Measured against the Linear app as installed on this day: its create panel, an issue page, its pickers and its board.
+Status: implemented, released in 0.1.0. Measured against the Linear app as installed on this day: its create panel, an issue page, its pickers and its board.
 
 - **Properties without boxes.** Linear shows a property as an icon and a value, and only a hover or the focus shows that it can be changed. The editor does the same (`quiet_field`, `property`), its title is plain large text, and what is on or off is a pill (`pill`). The old form had eleven outlined boxes in view.
 - **Set into the window.** Linear's canvas (`#151515`) is darker than its chrome (`#1f1f1f`). A dark theme whose base is light enough (OKLCH lightness over 0.2) now gets a surface below the base instead of above. takt Dark moved from `#0d0d0f` to `#1b1b1d` for this; the old one is kept as Black.

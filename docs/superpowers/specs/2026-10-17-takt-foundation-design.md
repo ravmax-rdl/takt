@@ -1,7 +1,7 @@
 # takt foundation: design
 
 Date: 2026-10-17
-Status: approved in conversation, pending written-spec review
+Status: implemented, released in 0.1.0
 Scope: sub-project 1 of 6
 Changed since: the look and the window's layout, by `2026-12-23-takt-interface-design.md`. Colours come from a chosen theme, and details float over the calendar.
 
