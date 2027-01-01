@@ -4,6 +4,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-01
+
+Documentation only: takt itself behaves as it did in 0.2.0.
+
+### Changed
+
+- The README's notes on the recurrence golden test and on capturing its fixtures are back under Tests.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
@@ -77,6 +85,7 @@ The first release.
 - Reading a week with 300 repeating events that began years ago takes a third of the time.
 - Release builds start about a fifth quicker.
 
-[Unreleased]: https://github.com/ravmax-rdl/takt/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ravmax-rdl/takt/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/ravmax-rdl/takt/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ravmax-rdl/takt/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ravmax-rdl/takt/releases/tag/v0.1.0
