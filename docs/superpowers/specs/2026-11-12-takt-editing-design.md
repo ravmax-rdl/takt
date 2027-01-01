@@ -1,7 +1,7 @@
 # takt single-event editing: design
 
 Date: 2026-11-12
-Status: implemented on `feat/editing`
+Status: implemented, released in 0.1.0
 Scope: sub-project 3 of 6. It builds on `2026-10-17-takt-foundation-design.md` and `2026-11-11-takt-views-design.md`.
 Changed since, by `2026-12-23-takt-interface-design.md`: details are a card over the calendar, so the editor has the right-hand side to itself, and the toolbar is part of the title bar.
 

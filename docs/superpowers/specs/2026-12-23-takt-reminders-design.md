@@ -1,7 +1,7 @@
 # takt reminders and tray: design
 
 Date: 2026-12-23
-Status: implemented on `feat/reminders`
+Status: implemented, released in 0.1.0
 Scope: sub-project 6 of 6 (ENG-56, ENG-57). It builds on `2026-10-17-takt-foundation-design.md`, which promises "OS notifications, system tray. Replaces the browser tab's notifications".
 
 ## Decisions

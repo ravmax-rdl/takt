@@ -1,7 +1,7 @@
 # takt tasks: design
 
 Date: 2026-12-23
-Status: implemented on `feat/tasks`
+Status: implemented, released in 0.1.0
 Scope: sub-project 5 of 6. It builds on `2026-10-17-takt-foundation-design.md` and `2026-11-12-takt-editing-design.md`, whose write path it copies: UI → `Command` → sync → Google → store → `Changed`. The UI never writes the cache.
 
 ## Purpose

@@ -1,7 +1,7 @@
 # takt quick add: one line becomes an event or a task
 
 Date: 2026-12-24
-Status: implemented on `feat/quick-add`, from `feat/interface`.
+Status: implemented, released in 0.1.0.
 
 ## What it does
 

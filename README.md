@@ -371,10 +371,6 @@ cargo test --workspace
 
 GitHub Actions runs the formatter, Clippy and these tests on Windows and Ubuntu for every push.
 
-## Releases
-
-Pushing a tag such as `v0.1.0` builds takt for Windows (x64), Linux (x64) and macOS (Apple silicon) and attaches the archives to a draft GitHub release, to be published by hand. The builds are not signed.
-
 The recurrence golden test (`crates/takt-recur/tests/golden.rs`) compares takt's expansion with Google's `events.instances` output for the series captured in `crates/takt-recur/tests/fixtures`.
 
 To capture them again or add a series, sign in with takt, create the series in a calendar named `takt-fixtures`, then run:
@@ -384,6 +380,10 @@ cargo run -p takt-google --example capture -- --config "<path to config.toml>" -
 ```
 
 The capture keeps only an allowlist of event fields (`id`, `status`, `summary`, `start`, `end`, `recurrence`, `recurringEventId`, `originalStartTime`, `iCalUID`, `eventType`, `kind`) and drops every other field, so attendees, descriptions and locations never land in the repository. As a safety net, any value left under an `email` key (such as `creator.email` or `organizer.email`, if they were ever allowlisted) is replaced with a placeholder; email addresses elsewhere, for example inside a kept `summary`, are not. Still, review the files before committing them.
+
+## Releases
+
+Pushing a tag such as `v0.1.0` builds takt for Windows (x64), Linux (x64) and macOS (Apple silicon) and attaches the archives to a draft GitHub release, to be published by hand. The builds are not signed.
 
 ## Known limits
 
