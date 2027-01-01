@@ -2059,8 +2059,11 @@ mod tests {
             assert_eq!(month.order.len(), 12);
         });
 
-        // Selecting a day keeps the month; its number opens the day.
-        let first = today.with_day(1).unwrap();
+        // Selecting a day keeps the month; its number opens the day. Not
+        // today's: a click in the middle of its full cell lands on an event.
+        let first = today
+            .with_day(if today.day() == 1 { 2 } else { 1 })
+            .unwrap();
         grid.click(format!("day-{first}"), cx);
         assert_eq!(grid.shown(cx), (ViewKind::Month, first));
         grid.click(format!("more-{today}"), cx);

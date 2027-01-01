@@ -427,9 +427,11 @@ fn the_year_arrows_and_brackets_change_the_year_until_the_calendar_moves(cx: &mu
     rig.press("]", cx);
     rig.press("]", cx);
     assert_eq!(shown(&rig, cx), year + 1);
-    // Moving the calendar goes back to its own year.
+    // Moving the calendar goes back to its own year, which in the first week
+    // of January is no longer this one.
     rig.press("k", cx);
-    assert_eq!(shown(&rig, cx), year);
+    let anchor = cx.read(|cx| rig.view.read(cx).model().read(cx).anchor());
+    assert_eq!(shown(&rig, cx), anchor.year());
 }
 
 #[gpui_kit::test]
